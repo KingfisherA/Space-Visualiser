@@ -453,6 +453,24 @@ namespace SV
 		}
 	}
 
+	PlanetRenderer::MapLoadProgress PlanetRenderer::GetMapLoadProgress() const
+	{
+		MapLoadProgress progress;
+		for (const sRef<Planet>& planet : planets)
+		{
+			for (const sRef<AsyncTexture>* map : { &planet->GetDiffuseMap(), &planet->GetSpecularMap(), &planet->GetCloudsMap(),
+												   &planet->GetNightMap(), &planet->GetRingMap(), &planet->GetDustMap() })
+			{
+				if (*map == nullptr)
+					continue;
+				progress.total++;
+				if (!(*map)->IsPending())
+					progress.loaded++;
+			}
+		}
+		return progress;
+	}
+
 	void PlanetRenderer::RenderRings(DH::CommandList& cmd, const DH::PolygonMode polygonMode, const glm::vec3& cameraPosition, const bool isBack)
 	{
 		bool pipelineBound = false;

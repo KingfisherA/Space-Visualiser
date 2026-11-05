@@ -13,6 +13,8 @@ function(sv_add_executable TARGET)
     main.cpp
     Application/Application.cpp
     Application/Application.hpp
+    Application/SplashScreen.cpp
+    Application/SplashScreen.hpp
     Atmosphere/Atmosphere.cpp
     Atmosphere/Atmosphere.hpp
     Atmosphere/AtmospherePrecomputer.cpp
@@ -70,6 +72,9 @@ function(sv_add_executable TARGET)
       ${SV_SHADER_DIR}/Precompute/IndirectIrradiance.frag
       ${SV_SHADER_DIR}/Precompute/MultipleScattering.frag
   )
+
+  # The splash screen's icon (see Application/SplashScreen.cpp)
+  sv_embed_files(${TARGET} "${SV_ICON_DIR}/SpaceVisualiser Icon.png")
 
   target_include_directories(${TARGET} PRIVATE ${PROJECT_SOURCE_DIR}/src)
   target_compile_definitions(${TARGET} PRIVATE

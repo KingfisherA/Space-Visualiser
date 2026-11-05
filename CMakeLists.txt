@@ -46,4 +46,7 @@ message(STATUS "Using Dahlia from \"${SV_DAHLIA_DIR}\"")
 add_subdirectory("${SV_DAHLIA_DIR}" Dahlia)
 
 # ---- Space Visualiser -----------------------------------------------------------------------------
+list(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake)
+include(SVEmbedFile)
+
 add_subdirectory(src/SV SV)
