@@ -198,10 +198,14 @@ namespace SV
 		sun->Scale(glm::vec3{ 15.0f });
 		solarSystem->Add(sun);
 
+		// The planets orbit anticlockwise (seen from above) in the grid's plane
+		constexpr double EARTH_DISTANCE = 20.0;
 		const sRef<Earth> earth = make<Earth>();
-		earth->Translate(glm::vec3(20.0f, 0.0f, 0.0f));
-		earth->SetVelocity({ 0.0, 24000, 0.0 });
+		earth->Translate(glm::vec3((float)EARTH_DISTANCE, 0.0f, 0.0f));
+		earth->SetVelocity({ 0.0, 0.0, -Universe::PlanetarySystem::CircularOrbitSpeed(sun->GetMass(), EARTH_DISTANCE) });
 		solarSystem->Add(earth);
+
+		solarSystem->ZeroMomentum(sun);
 
 		namedBodies = { { "Sun", sun }, { "Earth", earth } };
 
