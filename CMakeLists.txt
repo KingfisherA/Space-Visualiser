@@ -2,6 +2,7 @@
 #
 #   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 #   cmake --build build                  # build/SV/SV
+#   cmake --build build --target SVApp   # build/SV/Space Visualiser.app (macOS)
 #
 # The Dahlia graphics engine is built from source alongside Space Visualiser, into build/Dahlia.
 

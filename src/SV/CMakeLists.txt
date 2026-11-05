@@ -1,8 +1,11 @@
 # Space Visualiser, built into build/SV
 #
 #   SV      plain executable (default build)
+#   SVApp   macOS only: "Space Visualiser.app" with the Space Visualiser icon and libDahlia embedded
+#           (cmake --build build --target SVApp)
 
 set(SV_SHADER_DIR ${PROJECT_SOURCE_DIR}/Shaders)
+set(SV_ICON_DIR ${PROJECT_SOURCE_DIR}/Icons)
 
 #   sv_add_executable(<target> [add_executable options and extra sources...])
 function(sv_add_executable TARGET)
@@ -96,5 +99,34 @@ if(WIN32)
   add_custom_command(TARGET SV POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:SV> $<TARGET_FILE_DIR:SV>
     COMMAND_EXPAND_LISTS
+  )
+endif()
+
+# ---- Space Visualiser.app -------------------------------------------------------------------------
+if(APPLE)
+  set(SV_APP_ICON ${SV_ICON_DIR}/SpaceVisualiser.icns)
+  set_source_files_properties(${SV_APP_ICON} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+
+  sv_add_executable(SVApp MACOSX_BUNDLE EXCLUDE_FROM_ALL ${SV_APP_ICON})
+  set_target_properties(SVApp PROPERTIES
+    OUTPUT_NAME "Space Visualiser"
+    MACOSX_BUNDLE_INFO_PLIST ${PROJECT_SOURCE_DIR}/cmake/SVInfo.plist.in
+    MACOSX_BUNDLE_BUNDLE_NAME "Space Visualiser"
+    MACOSX_BUNDLE_GUI_IDENTIFIER com.kingfishera.SpaceVisualiser
+    MACOSX_BUNDLE_ICON_FILE SpaceVisualiser.icns
+    MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
+    MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
+    # Load libDahlia from the bundle's Frameworks folder rather than the build tree
+    BUILD_WITH_INSTALL_RPATH ON
+    INSTALL_RPATH @executable_path/../Frameworks
+  )
+
+  set(SV_BUNDLE_FRAMEWORKS $<TARGET_BUNDLE_CONTENT_DIR:SVApp>/Frameworks)
+  add_custom_command(TARGET SVApp POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${SV_BUNDLE_FRAMEWORKS}
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Dahlia> ${SV_BUNDLE_FRAMEWORKS}
+    # Ad-hoc sign the bundle so its contents (Info.plist, icon, embedded dylib) are sealed
+    COMMAND codesign --force --sign - $<TARGET_BUNDLE_DIR:SVApp>
+    VERBATIM
   )
 endif()
