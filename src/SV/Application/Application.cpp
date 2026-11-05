@@ -23,7 +23,7 @@
 #include "SV/Graphics/AsyncTexture.hpp"
 #include "SV/Graphics/ShaderSources.hpp"
 #include "SV/Platform/Trackpad.hpp"
-#include "SV/Universe/Planetary System.h"
+#include "SV/Universe/PlanetarySystem.hpp"
 #include "SV/Universe/SolarSystem.hpp"
 
 namespace SV

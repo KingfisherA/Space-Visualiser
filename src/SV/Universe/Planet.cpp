@@ -236,11 +236,6 @@ namespace SV
 				  (float)(OUTER_KM / RADIUS_KM) };
 	}
 
-	// Titan has no surface map: its thick atmosphere is drawn over a black surface
-	Titan::Titan() : Planet(1.3452E23, make<SV::Atmosphere::TitanAtmosphere>())
-	{
-	}
-
 #pragma endregion
 
 #pragma region Planet New Renderer

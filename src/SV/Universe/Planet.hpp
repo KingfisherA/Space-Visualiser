@@ -133,12 +133,6 @@ namespace SV
 		Neptune();
 	};
 
-	class Titan : public Planet
-	{
-	public:
-		Titan();
-	};
-
 #pragma endregion
 
 	// Draws planets: the surface with its atmosphere in one pass over a spheroid, and rings as two
