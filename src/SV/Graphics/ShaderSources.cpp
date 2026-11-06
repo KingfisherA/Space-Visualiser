@@ -63,6 +63,9 @@ namespace
 	const uint32_t kCompactObjectFrag[] =
 #include "CompactObject.frag.inc"
 		;
+	const uint32_t kNebulaFrag[] =
+#include "Nebula.frag.inc"
+		;
 	const uint32_t kBloomCompositeFrag[] =
 #include "BloomComposite.frag.inc"
 		;
@@ -113,6 +116,7 @@ namespace
 		{ "GalaxyStars.frag", kGalaxyStarsFrag },
 		{ "GalaxyComposite.frag", kGalaxyCompositeFrag },
 		{ "CompactObject.frag", kCompactObjectFrag },
+		{ "Nebula.frag", kNebulaFrag },
 		{ "BloomComposite.frag", kBloomCompositeFrag },
 		{ "BloomDownsample.frag", kBloomDownsampleFrag },
 		{ "BloomBlur.frag", kBloomBlurFrag },

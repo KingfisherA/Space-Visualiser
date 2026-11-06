@@ -26,6 +26,8 @@ namespace SV
 	class CompactObjectRenderer;
 	class GalaxyRenderer;
 	enum class GalaxyType;
+	class NebulaRenderer;
+	enum class NebulaType;
 	class StarRenderer;
 	class PlanetRenderer;
 	class SplashScreen;
@@ -37,8 +39,8 @@ namespace SV
 
 	// Space Visualiser: renders a planetary system into Dahlia's ImGui viewport. The scene loads over
 	// the first few frames, behind a splash screen. The galaxy test shows a galaxy (the Milky Way,
-	// the Whirlpool or Andromeda) in place of the solar system, and the black hole and pulsar tests a
-	// black hole or a neutron star.
+	// the Whirlpool or Andromeda) in place of the solar system, the black hole and pulsar tests a
+	// black hole or a neutron star, and the nebula test a nebula (the Crab or Orion).
 	class Application final : public DH::GraphicsApp
 	{
 	public:
@@ -81,6 +83,7 @@ namespace SV
 			Galaxy,   // The galaxy test: only a galaxy, in parsecs around its centre
 			BlackHole, // The black hole test: only a black hole, in Schwarzschild radii around it
 			Pulsar,    // The pulsar test: only a neutron star, in Schwarzschild radii around it
+			Nebula,    // The nebula test: only a nebula, in parsecs around its centre
 			Count
 		};
 
@@ -149,6 +152,15 @@ namespace SV
 		void RenderCompactObjectTest(DH::CommandList& cmd, FrameUniforms& frame, double deltaTime);
 		void RenderCompactObjectControls();
 
+		// Shows another nebula: its parameters, from its first view
+		void SetNebulaType(NebulaType type);
+		// A nebula's first view (and "Reset camera"): the whole nebula, as it is usually seen
+		[[nodiscard]] static CameraState GetNebulaOverview(NebulaType type);
+		void RenderNebulaTest(DH::CommandList& cmd, FrameUniforms& frame, double deltaTime);
+		void RenderNebulaControls();
+		// Names the nebula's stars over the viewport (inside its ImGui window)
+		void DrawNebulaLabels();
+
 		// The current scene's first view (for "Reset camera" in the test scenes)
 		[[nodiscard]] CameraState GetTestOverview() const;
 		// The angle a pixel of the viewport subtends (radians) with a field of view (degrees)
@@ -192,9 +204,11 @@ namespace SV
 		uRef<GalaxyRenderer> galaxyRenderer;
 		uRef<CompactObjectRenderer> blackHoleRenderer;
 		uRef<CompactObjectRenderer> pulsarRenderer;
+		NebulaType nebulaType{}; // The Crab
+		uRef<NebulaRenderer> nebulaRenderer;
 		std::array<CameraState, (size_t)SceneMode::Count> sceneCameras{
 			CameraState{}, GetGalaxyOverview(galaxyType), GetCompactObjectOverview(SceneMode::BlackHole),
-			GetCompactObjectOverview(SceneMode::Pulsar) };
+			GetCompactObjectOverview(SceneMode::Pulsar), GetNebulaOverview(nebulaType) };
 
 		// Whether the cursor is over the viewport window (updated each ImGui frame)
 		bool isViewportHovered = false;

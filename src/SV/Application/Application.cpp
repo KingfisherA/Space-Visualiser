@@ -34,6 +34,7 @@
 #include "SV/Universe/CompactObject.hpp"
 #include "SV/Universe/Galaxy.hpp"
 #include "SV/Universe/MoonData.hpp"
+#include "SV/Universe/Nebula.hpp"
 #include "SV/Universe/PlanetarySystem.hpp"
 #include "SV/Universe/SolarSystem.hpp"
 
@@ -108,6 +109,10 @@ namespace SV
 		constexpr float BLACK_HOLE_OVERVIEW_PITCH = 3.0f;
 		constexpr float PULSAR_OVERVIEW_ZOOM = 45.0f;
 		constexpr float PULSAR_OVERVIEW_PITCH = 12.0f;
+
+		// The nebula test works in parsecs (each nebula's first view is in its NebulaPreset)
+		constexpr float NEBULA_MIN_ZOOM = 0.2f;
+		constexpr float NEBULA_MAX_ZOOM = 300.0f;
 
 		// Camera3D can only be turned by input, which it eases out over the following frames, so
 		// turn it with one impulse and run the easing to its end: the angle turned is the impulse's
@@ -376,6 +381,7 @@ namespace SV
 		galaxyRenderer.reset();
 		blackHoleRenderer.reset();
 		pulsarRenderer.reset();
+		nebulaRenderer.reset();
 		namedBodies.clear();
 		lightSource.reset();
 		solarSystem.reset();
@@ -399,10 +405,11 @@ namespace SV
 		// Fit the near and far planes to the bodies (in render coordinates, around the camera), so
 		// the depth buffer's precision is spent where the nearest body is
 		const glm::vec3& eye = camera.GetActualPosition();
-		if (sceneMode == SceneMode::BlackHole || sceneMode == SceneMode::Pulsar)
+		if (sceneMode == SceneMode::BlackHole || sceneMode == SceneMode::Pulsar || sceneMode == SceneMode::Nebula)
 		{
-			// Only the frame's camera is used (each pixel's ray is traced), so the planes are nominal
-			projectionMatrix = glm::perspective(glm::radians(COMPACT_OBJECT_FOV), width / height, MIN_NEAR_PLANE, 10.0f * GetMaxZoom());
+			// Only the frame's camera is used (each pixel's ray is traced or marched), so the planes are nominal
+			const float fieldOfView = sceneMode == SceneMode::Nebula ? GetNebulaPreset(nebulaType).fieldOfView : COMPACT_OBJECT_FOV;
+			projectionMatrix = glm::perspective(glm::radians(fieldOfView), width / height, MIN_NEAR_PLANE, 10.0f * GetMaxZoom());
 			return;
 		}
 		if (sceneMode == SceneMode::Galaxy)
@@ -458,6 +465,8 @@ namespace SV
 			return BLACK_HOLE_MIN_ZOOM;
 		if (sceneMode == SceneMode::Pulsar)
 			return PULSAR_MIN_ZOOM;
+		if (sceneMode == SceneMode::Nebula)
+			return NEBULA_MIN_ZOOM;
 		const sRef<CelestrialBody>& body = isTravelling ? travelBody : followBody;
 		return body != nullptr ? std::max(MIN_ZOOM, MIN_ZOOM_PER_RADIUS * GetOuterRadius(*body)) : MIN_ZOOM;
 	}
@@ -471,6 +480,8 @@ namespace SV
 		case SceneMode::BlackHole:
 		case SceneMode::Pulsar:
 			return COMPACT_OBJECT_MAX_ZOOM;
+		case SceneMode::Nebula:
+			return NEBULA_MAX_ZOOM;
 		default:
 			return MAX_ZOOM;
 		}
@@ -614,6 +625,11 @@ namespace SV
 			RenderCompactObjectTest(cmd, frame, frameTime);
 			return;
 		}
+		if (sceneMode == SceneMode::Nebula)
+		{
+			RenderNebulaTest(cmd, frame, frameTime);
+			return;
+		}
 		SetOccluders(frame);
 		frameUniformBuffer->Update(&frame, sizeof(frame));
 
@@ -704,6 +720,8 @@ namespace SV
 					selectedBody.reset();
 					if (sceneMode == SceneMode::Galaxy && showLabels)
 						DrawGalaxyLabels();
+					if (sceneMode == SceneMode::Nebula && showLabels)
+						DrawNebulaLabels();
 				}
 				else
 				{
@@ -1068,6 +1086,8 @@ namespace SV
 			blackHoleRenderer = umake<CompactObjectRenderer>(sceneContext, GetBlackHolePreset());
 		if (mode == SceneMode::Pulsar && pulsarRenderer == nullptr)
 			pulsarRenderer = umake<CompactObjectRenderer>(sceneContext, GetPulsarPreset());
+		if (mode == SceneMode::Nebula && nebulaRenderer == nullptr)
+			nebulaRenderer = umake<NebulaRenderer>(sceneContext, GetNebulaPreset(nebulaType).parameters);
 
 		// Each scene keeps its own camera, so switching back returns to where it was
 		sceneCameras[(size_t)sceneMode] = CameraState{ camera, cameraOrigin, followBody, isTravelling, travelBody, travelZoom };
@@ -1216,6 +1236,8 @@ namespace SV
 		{
 		case SceneMode::Galaxy:
 			return GetGalaxyOverview(galaxyType);
+		case SceneMode::Nebula:
+			return GetNebulaOverview(nebulaType);
 		default:
 			return GetCompactObjectOverview(sceneMode);
 		}
@@ -1310,6 +1332,108 @@ namespace SV
 			p = isPulsar ? GetPulsarPreset() : GetBlackHolePreset();
 	}
 
+	Application::CameraState Application::GetNebulaOverview(const NebulaType type)
+	{
+		const NebulaPreset& preset = GetNebulaPreset(type);
+		CameraState state;
+		state.camera.SetZoom(preset.overviewZoom);
+		TurnCamera(state.camera, preset.overviewPitch, preset.overviewYaw);
+		return state;
+	}
+
+	void Application::SetNebulaType(const NebulaType type)
+	{
+		nebulaType = type;
+		nebulaRenderer->parameters = GetNebulaPreset(type).parameters;
+		const CameraState overview = GetNebulaOverview(type);
+		camera = overview.camera;
+		cameraOrigin = overview.origin;
+		UpdateProjectionMatrix();
+	}
+
+	void Application::RenderNebulaTest(DH::CommandList& cmd, FrameUniforms& frame, const double deltaTime)
+	{
+		// Nothing casts shadows, and the Sun isn't drawn
+		frame.occluderCount = glm::vec4(0.0f);
+		frameUniformBuffer->Update(&frame, sizeof(frame));
+
+		// The solar system's textures keep loading while it is hidden
+		planetRenderer->Prepare(cmd);
+
+		nebulaRenderer->Update(deltaTime);
+		const float pixelAngle = GetPixelAngle(GetNebulaPreset(nebulaType).fieldOfView);
+		nebulaRenderer->Render(cmd, *mViewportFramebuffer, NebulaView{ glm::vec3(-cameraOrigin), pixelAngle });
+	}
+
+	void Application::RenderNebulaControls()
+	{
+		if (!ImGui::CollapsingHeader("Nebula", ImGuiTreeNodeFlags_DefaultOpen))
+			return;
+
+		NebulaParameters& p = nebulaRenderer->parameters;
+		const bool isRemnant = p.kind == NebulaKind::SupernovaRemnant;
+		ImGui::Checkbox("Show labels (L)", &showLabels);
+		ImGui::SliderFloat("Brightness", &p.brightness, 0.05f, 20.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+		ImGui::SliderFloat("Bloom", &p.bloom, 0.0f, 2.0f);
+
+		ImGui::SeparatorText("Emission");
+		ImGui::Checkbox("Hubble palette", &p.hubblePalette);
+		ImGui::SetItemTooltip("Show the emission lines as in many of Hubble's images: [S II] as red, hydrogen as green and [O III] as blue.\n"
+							  "Otherwise they are shown in their own colours.");
+		ImGui::SliderFloat("Hydrogen", &p.hydrogen, 0.0f, 3.0f);
+		ImGui::SetItemTooltip("H-alpha (red) and H-beta (blue-green), from hydrogen atoms recombining");
+		ImGui::SliderFloat("Oxygen", &p.oxygen, 0.0f, 3.0f);
+		ImGui::SetItemTooltip("[O III] (green-blue), from doubly ionised oxygen: where the light ionising the gas is hardest");
+		ImGui::SliderFloat("Nitrogen and sulphur", &p.sulphur, 0.0f, 3.0f);
+		ImGui::SetItemTooltip("[N II] and [S II] (deep red)");
+		if (p.kind != NebulaKind::Pillars)
+		{
+			ImGui::SliderFloat(isRemnant ? "Synchrotron" : "Scattered starlight", &p.continuum, 0.0f, 3.0f);
+			ImGui::SetItemTooltip(isRemnant ? "The blue-white glow of electrons spiralling in the magnetic field, spun up by the pulsar"
+											: "The stars' light scattered off the dust (blue)");
+		}
+		ImGui::SliderFloat("Dust", &p.dust, 0.0f, 4.0f);
+		ImGui::SetItemTooltip("How much the dust dims (and reddens) what is behind it");
+
+		ImGui::SeparatorText("Structure");
+		ImGui::SliderFloat("Detail", &p.detail, 0.1f, 1.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+		ImGui::SetItemTooltip("Larger for finer structure in the gas");
+		ImGui::SliderFloat("Turbulence", &p.turbulence, 0.0f, 2.0f, "%.2f pc");
+		if (isRemnant)
+		{
+			ImGui::SliderFloat("Filaments", &p.filaments, 0.0f, 3.0f);
+			ImGui::SliderFloat("Filament sharpness", &p.filamentSharpness, 2.0f, 30.0f, "%.0f");
+		}
+		ImGui::SliderFloat("Stars", &p.starFieldBrightness, 0.0f, 10.0f, "%.2f");
+		ImGui::SliderFloat("Resolution", &p.renderScale, 0.25f, 1.0f, "%.2f");
+		ImGui::SetItemTooltip("The fraction of the viewport's resolution the gas is raymarched at");
+
+		if (ImGui::Button("Defaults"))
+			p = GetNebulaPreset(nebulaType).parameters;
+	}
+
+	void Application::DrawNebulaLabels()
+	{
+		const glm::vec2 origin = GetViewportImageOrigin();
+		const glm::vec2 size((float)mViewportFramebuffer->GetWidth(), (float)mViewportFramebuffer->GetHeight());
+		ImDrawList* drawList = ImGui::GetWindowDrawList();
+		const float fontSize = ImGui::GetFontSize();
+		for (const NebulaStar& star : nebulaRenderer->parameters.stars)
+		{
+			if (star.name.empty())
+				continue;
+			const glm::vec4 clip = viewProjection * glm::vec4(star.position - glm::vec3(cameraOrigin), 1.0f);
+			if (clip.w <= 0.0f)
+				continue;
+			const glm::vec2 ndc = glm::vec2(clip) / clip.w;
+			const glm::vec2 point = origin + glm::vec2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f) * size;
+			const ImU32 colour = IM_COL32(220, 220, 220, 210);
+			const float ringRadius = LABEL_DOT_RADIUS * 2.5f;
+			drawList->AddCircle(ImVec2(point.x, point.y), ringRadius, colour, 0, 1.5f);
+			drawList->AddText(ImVec2(point.x + ringRadius + 4.0f, point.y - fontSize * 0.5f), colour, star.name.c_str());
+		}
+	}
+
 	void Application::RenderControlsPanel()
 	{
 		if (!ImGui::Begin("Space Visualiser"))
@@ -1320,12 +1444,12 @@ namespace SV
 
 		if (ImGui::CollapsingHeader("Scene", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			constexpr const char* SCENE_NAMES[] = { "Solar System", "Galaxy Test", "Black Hole Test", "Pulsar Test" };
+			constexpr const char* SCENE_NAMES[] = { "Solar System", "Galaxy Test", "Black Hole Test", "Pulsar Test", "Nebula Test" };
 			static_assert(std::size(SCENE_NAMES) == (size_t)SceneMode::Count);
 			int mode = (int)sceneMode;
 			if (ImGui::Combo("Scene##Mode", &mode, SCENE_NAMES, (int)SceneMode::Count))
 				SetSceneMode((SceneMode)mode);
-			ImGui::SetItemTooltip("The tests show only a galaxy, a black hole or a pulsar, in place of the solar system");
+			ImGui::SetItemTooltip("The tests show only a galaxy, a black hole, a pulsar or a nebula, in place of the solar system");
 			if (sceneMode == SceneMode::Galaxy)
 			{
 				const GalaxyPreset& current = GetGalaxyPreset(galaxyType);
@@ -1337,6 +1461,23 @@ namespace SV
 						const bool selected = type == galaxyType;
 						if (ImGui::Selectable(GetGalaxyPreset(type).name.c_str(), selected) && !selected)
 							SetGalaxyType(type);
+						if (selected)
+							ImGui::SetItemDefaultFocus();
+					}
+					ImGui::EndCombo();
+				}
+			}
+			if (sceneMode == SceneMode::Nebula)
+			{
+				const NebulaPreset& current = GetNebulaPreset(nebulaType);
+				if (ImGui::BeginCombo("Nebula##Preset", current.name.c_str()))
+				{
+					for (size_t i = 0; i < (size_t)NebulaType::Count; i++)
+					{
+						const NebulaType type = (NebulaType)i;
+						const bool selected = type == nebulaType;
+						if (ImGui::Selectable(GetNebulaPreset(type).name.c_str(), selected) && !selected)
+							SetNebulaType(type);
 						if (selected)
 							ImGui::SetItemDefaultFocus();
 					}
@@ -1374,6 +1515,8 @@ namespace SV
 			RenderGalaxyControls();
 		if (sceneMode == SceneMode::BlackHole || sceneMode == SceneMode::Pulsar)
 			RenderCompactObjectControls();
+		if (sceneMode == SceneMode::Nebula)
+			RenderNebulaControls();
 
 		if (sceneMode == SceneMode::SolarSystem && ImGui::CollapsingHeader("Bodies", ImGuiTreeNodeFlags_DefaultOpen))
 		{
@@ -1446,6 +1589,11 @@ namespace SV
 				const glm::dvec3 kpc = centre / 1000.0;
 				ImGui::Text("Centre (kpc): X=%.3f, Y=%.3f, Z=%.3f", kpc.x, kpc.y, kpc.z);
 				ImGui::Text("Zoom: %.3g kpc", camera.GetZoom() / 1000.0f);
+			}
+			else if (sceneMode == SceneMode::Nebula)
+			{
+				ImGui::Text("Centre (pc): X=%.2f, Y=%.2f, Z=%.2f", centre.x, centre.y, centre.z);
+				ImGui::Text("Zoom: %.3g pc", camera.GetZoom());
 			}
 			else if (sceneMode == SceneMode::BlackHole || sceneMode == SceneMode::Pulsar)
 			{

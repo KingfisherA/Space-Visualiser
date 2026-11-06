@@ -42,6 +42,8 @@ function(sv_add_executable TARGET)
     Universe/Moon.hpp
     Universe/MoonData.cpp
     Universe/MoonData.hpp
+    Universe/Nebula.cpp
+    Universe/Nebula.hpp
     Universe/Planet.cpp
     Universe/Planet.hpp
     Universe/PlanetarySystem.cpp
@@ -83,6 +85,7 @@ function(sv_add_executable TARGET)
       ${SV_SHADER_DIR}/GalaxyStars.frag
       ${SV_SHADER_DIR}/GalaxyComposite.frag
       ${SV_SHADER_DIR}/CompactObject.frag
+      ${SV_SHADER_DIR}/Nebula.frag
       ${SV_SHADER_DIR}/BloomComposite.frag
       ${SV_SHADER_DIR}/BloomDownsample.frag
       ${SV_SHADER_DIR}/BloomBlur.frag
