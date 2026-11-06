@@ -39,6 +39,7 @@
 #include "SV/Universe/Nebula.hpp"
 #include "SV/Universe/PlanetarySystem.hpp"
 #include "SV/Universe/SolarSystem.hpp"
+#include "SV/Universe/StarSystem.hpp"
 
 namespace SV
 {
@@ -139,6 +140,13 @@ namespace SV
 		constexpr float NEBULA_MIN_ZOOM = 0.2f;
 		constexpr float NEBULA_MAX_ZOOM = 300.0f;
 
+		// The star test works in solar radii: zoom limits (outside the body followed, at least
+		// STAR_MIN_ZOOM_PER_RADIUS of its radius from its centre), and the field of view (degrees)
+		constexpr float STAR_MIN_ZOOM = 0.002f;
+		constexpr float STAR_MIN_ZOOM_PER_RADIUS = 1.15f;
+		constexpr float STAR_MAX_ZOOM = 2.0e6f;
+		constexpr float STAR_FOV = 45.0f;
+		constexpr double SOLAR_RADII_PER_AU = 215.032;
 
 		// Camera3D can only be turned by input, which it eases out over the following frames, so
 		// turn it with one impulse and run the easing to its end: the angle turned is the impulse's
@@ -416,6 +424,7 @@ namespace SV
 		blackHoleRenderer.reset();
 		pulsarRenderer.reset();
 		nebulaRenderer.reset();
+		starSystemRenderer.reset();
 		namedBodies.clear();
 		lightSource.reset();
 		solarSystem.reset();
@@ -439,10 +448,12 @@ namespace SV
 		// Fit the near and far planes to the bodies (in render coordinates, around the camera), so
 		// the depth buffer's precision is spent where the nearest body is
 		const glm::vec3& eye = camera.GetActualPosition();
-		if (sceneMode == SceneMode::BlackHole || sceneMode == SceneMode::Pulsar || sceneMode == SceneMode::Nebula)
+		if (sceneMode == SceneMode::BlackHole || sceneMode == SceneMode::Pulsar || sceneMode == SceneMode::Nebula || sceneMode == SceneMode::Stars)
 		{
 			// Only the frame's camera is used (each pixel's ray is traced or marched), so the planes are nominal
-			const float fieldOfView = sceneMode == SceneMode::Nebula ? GetNebulaPreset(nebulaType).fieldOfView : COMPACT_OBJECT_FOV;
+			const float fieldOfView = sceneMode == SceneMode::Nebula ? GetNebulaPreset(nebulaType).fieldOfView
+									  : sceneMode == SceneMode::Stars ? STAR_FOV
+																	  : COMPACT_OBJECT_FOV;
 			projectionMatrix = glm::perspective(glm::radians(fieldOfView), width / height, MIN_NEAR_PLANE, 10.0f * GetMaxZoom());
 			return;
 		}
@@ -499,6 +510,7 @@ namespace SV
 	{
 		isTravelling = false;
 		followBody = nullptr;
+		starFocus.reset();
 	}
 
 	float Application::GetMinZoom() const
@@ -511,6 +523,11 @@ namespace SV
 			return PULSAR_MIN_ZOOM;
 		if (sceneMode == SceneMode::Nebula)
 			return NEBULA_MIN_ZOOM;
+		if (sceneMode == SceneMode::Stars)
+		{
+			const float radius = starFocus.has_value() ? starSystemRenderer->GetNodeRadius(*starFocus) : 0.0f;
+			return std::max(STAR_MIN_ZOOM, STAR_MIN_ZOOM_PER_RADIUS * radius);
+		}
 		const sRef<CelestrialBody>& body = isTravelling ? travelBody : followBody;
 		float minZoom = body != nullptr ? std::max(MIN_ZOOM, MIN_ZOOM_PER_RADIUS * GetOuterRadius(*body)) : MIN_ZOOM;
 		// Outside a black hole's horizon (or a neutron star) the camera is centred on
@@ -533,6 +550,8 @@ namespace SV
 			return COMPACT_OBJECT_MAX_ZOOM;
 		case SceneMode::Nebula:
 			return NEBULA_MAX_ZOOM;
+		case SceneMode::Stars:
+			return STAR_MAX_ZOOM;
 		default:
 			return MAX_ZOOM;
 		}
@@ -600,6 +619,8 @@ namespace SV
 		{
 			if (followBody != nullptr)
 				cameraOrigin = followBody->GetPosition();
+			if (sceneMode == SceneMode::Stars && starFocus.has_value())
+				cameraOrigin = starSystemRenderer->GetNodePosition(*starFocus);
 			// Never inside the body being followed or past the solar system (travel eases into its
 			// own zoom, so is left alone)
 			camera.SetZoom(std::clamp(camera.GetZoom(), GetMinZoom(), GetMaxZoom()));
@@ -660,6 +681,8 @@ namespace SV
 		// The simulation first, so the camera follows a body to where it is this frame
 		if (simulateGravity)
 			solarSystem->Update(frameTime * daysPerSecond * SECONDS_PER_DAY);
+		if (sceneMode == SceneMode::Stars)
+			starSystemRenderer->Update(frameTime);
 		UpdateCamera(deltaTime);
 		if (sceneMode == SceneMode::SolarSystem)
 			solarSystem->SetRenderOrigin(cameraOrigin);
@@ -689,6 +712,11 @@ namespace SV
 		if (sceneMode == SceneMode::Nebula)
 		{
 			RenderNebulaTest(cmd, frame, frameTime);
+			return;
+		}
+		if (sceneMode == SceneMode::Stars)
+		{
+			RenderStarTest(cmd, frame);
 			return;
 		}
 		SetOccluders(frame);
@@ -818,6 +846,8 @@ namespace SV
 						DrawGalaxyLabels();
 					if (sceneMode == SceneMode::Nebula && showLabels)
 						DrawNebulaLabels();
+					if (sceneMode == SceneMode::Stars && showLabels)
+						DrawStarLabels();
 				}
 				else
 				{
@@ -1189,6 +1219,11 @@ namespace SV
 			pulsarRenderer = umake<CompactObjectRenderer>(sceneContext, GetPulsarPreset());
 		if (mode == SceneMode::Nebula && nebulaRenderer == nullptr)
 			nebulaRenderer = umake<NebulaRenderer>(sceneContext, GetNebulaPreset(nebulaType).parameters);
+		if (mode == SceneMode::Stars && starSystemRenderer == nullptr)
+		{
+			starSystemRenderer = umake<StarSystemRenderer>(sceneContext, GetStarSystemPreset(starSystemType));
+			starFocus = (size_t)GetStarSystemPreset(starSystemType).focus;
+		}
 
 		// Each scene keeps its own camera, so switching back returns to where it was
 		sceneCameras[(size_t)sceneMode] = CameraState{ camera, cameraOrigin, followBody, isTravelling, travelBody, travelZoom };
@@ -1339,6 +1374,8 @@ namespace SV
 			return GetGalaxyOverview(galaxyType);
 		case SceneMode::Nebula:
 			return GetNebulaOverview(nebulaType);
+		case SceneMode::Stars:
+			return GetStarSystemOverview(starSystemType);
 		default:
 			return GetCompactObjectOverview(sceneMode);
 		}
@@ -1532,6 +1569,114 @@ namespace SV
 			const float ringRadius = LABEL_DOT_RADIUS * 2.5f;
 			drawList->AddCircle(ImVec2(point.x, point.y), ringRadius, colour, 0, 1.5f);
 			drawList->AddText(ImVec2(point.x + ringRadius + 4.0f, point.y - fontSize * 0.5f), colour, star.name.c_str());
+		}
+	}
+
+	Application::CameraState Application::GetStarSystemOverview(const StarSystemType type)
+	{
+		const StarSystemPreset& preset = GetStarSystemPreset(type);
+		CameraState state;
+		state.camera.SetZoom(preset.overviewZoom);
+		TurnCamera(state.camera, preset.overviewPitch, 0.0f);
+		return state;
+	}
+
+	void Application::SetStarSystemType(const StarSystemType type)
+	{
+		starSystemType = type;
+		const StarSystemPreset& preset = GetStarSystemPreset(type);
+		starSystemRenderer->SetSystem(preset);
+		starFocus = (size_t)preset.focus;
+		const CameraState overview = GetStarSystemOverview(type);
+		camera = overview.camera;
+		cameraOrigin = starSystemRenderer->GetNodePosition((size_t)preset.focus);
+		UpdateProjectionMatrix();
+	}
+
+	void Application::RenderStarTest(DH::CommandList& cmd, FrameUniforms& frame)
+	{
+		// Nothing casts shadows, and the Sun isn't drawn
+		frame.occluderCount = glm::vec4(0.0f);
+		frameUniformBuffer->Update(&frame, sizeof(frame));
+
+		// The solar system's textures keep loading while it is hidden
+		planetRenderer->Prepare(cmd);
+
+		// (The system was advanced before the camera, so the camera follows its bodies to where they are)
+		starSystemRenderer->Render(cmd, *mViewportFramebuffer, StarSystemView{ cameraOrigin, GetPixelAngle(STAR_FOV) });
+	}
+
+	void Application::RenderStarControls()
+	{
+		if (!ImGui::CollapsingHeader("Stars", ImGuiTreeNodeFlags_DefaultOpen))
+			return;
+
+		StarSystemRenderer& renderer = *starSystemRenderer;
+		const StarSystemPreset& system = renderer.GetSystem();
+		ImGui::Checkbox("Show labels (L)", &showLabels);
+		ImGui::SliderFloat("Brightness", &renderer.brightness, 1e-4f, 1000.0f, "%.3g", ImGuiSliderFlags_Logarithmic);
+		ImGui::SetItemTooltip("The exposure: stars' surfaces range from thousands of times fainter than the Sun's (brown dwarfs) "
+							  "to hundreds of times brighter (blue stars and white dwarfs)");
+		ImGui::SliderFloat("Bloom", &renderer.bloom, 0.0f, 2.0f);
+		ImGui::SliderFloat("Time scale", &renderer.daysPerSecond, 0.001f, 10000.0f, "%.3g days/s", ImGuiSliderFlags_Logarithmic);
+		ImGui::SliderFloat("Surface detail", &renderer.surfaceDetail, 0.0f, 1.5f);
+		ImGui::SetItemTooltip("The contrast of the convection cells, spots and cloud bands");
+		ImGui::SliderFloat("Point stars", &renderer.pointGain, 0.0f, 200.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
+		ImGui::SetItemTooltip("Raises the light of stars too far away to see as discs, so they show as points.\n"
+							  "0 gives their true share of a pixel's light, which is lost at an exposure for stars' surfaces.");
+		ImGui::SliderFloat("Background stars", &renderer.starFieldBrightness, 0.0f, 10.0f, "%.2f");
+		ImGui::TextDisabled("Day %.1f", renderer.GetTime());
+
+		// The bodies and pairs, each to follow
+		ImGui::SeparatorText("Follow");
+		for (size_t node = 0; node < system.nodes.size(); node++)
+		{
+			const StarSystemNode& n = system.nodes[node];
+			ImGui::PushID((int)node);
+			const bool following = starFocus == node;
+			if (ImGui::RadioButton("##Follow", following) && !following)
+				starFocus = node;
+			ImGui::SameLine();
+			if (n.body >= 0)
+			{
+				const StellarBody& body = system.bodies[(size_t)n.body];
+				ImGui::Text("%s", body.name.c_str());
+				ImGui::SetItemTooltip("%s\n%.0f K, %.3g solar radii (%.3g km), %.3g solar masses", body.description.c_str(), body.temperature,
+									  body.radius, body.radius * 695700.0, body.mass);
+			}
+			else
+			{
+				ImGui::Text("%s (centre of mass)", n.name.c_str());
+				ImGui::SetItemTooltip("%.3g AU apart (%.3g solar radii), every %.4g days", n.separation / SOLAR_RADII_PER_AU, n.separation, n.period);
+			}
+			ImGui::PopID();
+		}
+
+		if (ImGui::Button("Defaults"))
+			SetStarSystemType(starSystemType);
+	}
+
+	void Application::DrawStarLabels()
+	{
+		const glm::vec2 origin = GetViewportImageOrigin();
+		const glm::vec2 size((float)mViewportFramebuffer->GetWidth(), (float)mViewportFramebuffer->GetHeight());
+		ImDrawList* drawList = ImGui::GetWindowDrawList();
+		const float fontSize = ImGui::GetFontSize();
+		const StarSystemPreset& system = starSystemRenderer->GetSystem();
+		for (size_t node = 0; node < system.nodes.size(); node++)
+		{
+			const int body = system.nodes[node].body;
+			if (body < 0)
+				continue;
+			const glm::vec4 clip = viewProjection * glm::vec4(glm::vec3(starSystemRenderer->GetNodePosition(node) - cameraOrigin), 1.0f);
+			if (clip.w <= 0.0f)
+				continue;
+			const glm::vec2 ndc = glm::vec2(clip) / clip.w;
+			// Beside the body's disc (at least a ring's width out)
+			const float discPixels = system.bodies[(size_t)body].radius / clip.w * projectionMatrix[1][1] * 0.5f * size.y;
+			const glm::vec2 point = origin + glm::vec2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f) * size;
+			const float offset = std::max(discPixels, LABEL_DOT_RADIUS * 2.5f) + 4.0f;
+			drawList->AddText(ImVec2(point.x + offset, point.y - fontSize * 0.5f), IM_COL32(220, 220, 220, 210), system.bodies[(size_t)body].name.c_str());
 		}
 	}
 
@@ -1935,12 +2080,12 @@ namespace SV
 
 		if (ImGui::CollapsingHeader("Scene", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			constexpr const char* SCENE_NAMES[] = { "Solar System", "Galaxy Test", "Black Hole Test", "Pulsar Test", "Nebula Test" };
+			constexpr const char* SCENE_NAMES[] = { "Solar System", "Galaxy Test", "Black Hole Test", "Pulsar Test", "Nebula Test", "Star Test" };
 			static_assert(std::size(SCENE_NAMES) == (size_t)SceneMode::Count);
 			int mode = (int)sceneMode;
 			if (ImGui::Combo("Scene##Mode", &mode, SCENE_NAMES, (int)SceneMode::Count))
 				SetSceneMode((SceneMode)mode);
-			ImGui::SetItemTooltip("The tests show only a galaxy, a black hole, a pulsar or a nebula, in place of the solar system");
+			ImGui::SetItemTooltip("The tests show only a galaxy, a black hole, a pulsar, a nebula or stars, in place of the solar system");
 			if (sceneMode == SceneMode::Galaxy)
 			{
 				const GalaxyPreset& current = GetGalaxyPreset(galaxyType);
@@ -1952,6 +2097,23 @@ namespace SV
 						const bool selected = type == galaxyType;
 						if (ImGui::Selectable(GetGalaxyPreset(type).name.c_str(), selected) && !selected)
 							SetGalaxyType(type);
+						if (selected)
+							ImGui::SetItemDefaultFocus();
+					}
+					ImGui::EndCombo();
+				}
+			}
+			if (sceneMode == SceneMode::Stars)
+			{
+				const StarSystemPreset& current = GetStarSystemPreset(starSystemType);
+				if (ImGui::BeginCombo("Stars##Preset", current.name.c_str()))
+				{
+					for (size_t i = 0; i < (size_t)StarSystemType::Count; i++)
+					{
+						const StarSystemType type = (StarSystemType)i;
+						const bool selected = type == starSystemType;
+						if (ImGui::Selectable(GetStarSystemPreset(type).name.c_str(), selected) && !selected)
+							SetStarSystemType(type);
 						if (selected)
 							ImGui::SetItemDefaultFocus();
 					}
@@ -2008,6 +2170,8 @@ namespace SV
 			RenderCompactObjectControls();
 		if (sceneMode == SceneMode::Nebula)
 			RenderNebulaControls();
+		if (sceneMode == SceneMode::Stars)
+			RenderStarControls();
 
 		if (sceneMode == SceneMode::SolarSystem)
 			RenderUniverseControls();
@@ -2084,6 +2248,13 @@ namespace SV
 				ImGui::Text("Centre (kpc): X=%.3f, Y=%.3f, Z=%.3f", kpc.x, kpc.y, kpc.z);
 				ImGui::Text("Zoom: %.3g kpc", camera.GetZoom() / 1000.0f);
 			}
+			else if (sceneMode == SceneMode::Stars)
+			{
+				ImGui::Text("Centre (solar radii): X=%.4g, Y=%.4g, Z=%.4g", centre.x, centre.y, centre.z);
+				ImGui::Text("Zoom: %.3g solar radii (%.3g AU)", camera.GetZoom(), camera.GetZoom() / SOLAR_RADII_PER_AU);
+				if (starFocus.has_value())
+					ImGui::Text("Following %s", starSystemRenderer->GetSystem().nodes[*starFocus].name.c_str());
+			}
 			else if (sceneMode == SceneMode::Nebula)
 			{
 				ImGui::Text("Centre (pc): X=%.2f, Y=%.2f, Z=%.2f", centre.x, centre.y, centre.z);
@@ -2132,6 +2303,8 @@ namespace SV
 					const CameraState overview = GetTestOverview();
 					camera = overview.camera;
 					cameraOrigin = overview.origin;
+					if (sceneMode == SceneMode::Stars)
+						starFocus = (size_t)GetStarSystemPreset(starSystemType).focus;
 				}
 				else
 				{

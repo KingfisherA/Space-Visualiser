@@ -34,6 +34,8 @@ namespace SV
 	class StarRenderer;
 	class PlanetRenderer;
 	class SplashScreen;
+	class StarSystemRenderer;
+	enum class StarSystemType;
 
 	namespace Universe
 	{
@@ -44,7 +46,8 @@ namespace SV
 	// of the star, galaxy, nebula and pulsar catalogues (seen as the camera zooms out past the solar
 	// system). The scene loads over the first few frames, behind a splash screen. The galaxy test shows a galaxy (the Milky Way,
 	// the Whirlpool or Andromeda) in place of the solar system, the black hole and pulsar tests a
-	// black hole or a neutron star, and the nebula test a nebula.
+	// black hole or a neutron star, the nebula test a nebula, and the star test stars of each kind
+	// (single, binary and triple).
 	class Application final : public DH::GraphicsApp
 	{
 	public:
@@ -88,6 +91,7 @@ namespace SV
 			BlackHole, // The black hole test: only a black hole, in Schwarzschild radii around it
 			Pulsar,    // The pulsar test: only a neutron star, in Schwarzschild radii around it
 			Nebula,    // The nebula test: only a nebula, in parsecs around its centre
+			Stars,     // The star test: a star or star system, in solar radii
 			Count
 		};
 
@@ -195,6 +199,14 @@ namespace SV
 		// Names the nebula's stars over the viewport (inside its ImGui window)
 		void DrawNebulaLabels();
 
+		// Shows another star system: from its start, and its first view
+		void SetStarSystemType(StarSystemType type);
+		[[nodiscard]] static CameraState GetStarSystemOverview(StarSystemType type);
+		void RenderStarTest(DH::CommandList& cmd, FrameUniforms& frame);
+		void RenderStarControls();
+		// Names the star system's bodies over the viewport (inside its ImGui window)
+		void DrawStarLabels();
+
 		// The current scene's first view (for "Reset camera" in the test scenes)
 		[[nodiscard]] CameraState GetTestOverview() const;
 		// The angle a pixel of the viewport subtends (radians) with a field of view (degrees)
@@ -240,9 +252,13 @@ namespace SV
 		uRef<CompactObjectRenderer> pulsarRenderer;
 		NebulaType nebulaType{}; // The Crab
 		uRef<NebulaRenderer> nebulaRenderer;
+		StarSystemType starSystemType{}; // A red dwarf
+		uRef<StarSystemRenderer> starSystemRenderer;
+		// The star system's node (a body, or a pair's centre of mass) the camera follows, if any
+		std::optional<size_t> starFocus;
 		std::array<CameraState, (size_t)SceneMode::Count> sceneCameras{
 			CameraState{}, GetGalaxyOverview(galaxyType), GetCompactObjectOverview(SceneMode::BlackHole),
-			GetCompactObjectOverview(SceneMode::Pulsar), GetNebulaOverview(nebulaType) };
+			GetCompactObjectOverview(SceneMode::Pulsar), GetNebulaOverview(nebulaType), GetStarSystemOverview(starSystemType) };
 
 		// The catalogues, parsed on a worker thread from the start, then drawn by universeRenderer
 		std::future<Catalogue> pendingCatalogue;

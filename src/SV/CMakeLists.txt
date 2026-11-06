@@ -56,6 +56,8 @@ function(sv_add_executable TARGET)
     Universe/SolarSystem.hpp
     Universe/Star.cpp
     Universe/Star.hpp
+    Universe/StarSystem.cpp
+    Universe/StarSystem.hpp
     Universe/UniverseRenderer.cpp
     Universe/UniverseRenderer.hpp
   )
@@ -90,6 +92,7 @@ function(sv_add_executable TARGET)
       ${SV_SHADER_DIR}/GalaxyComposite.frag
       ${SV_SHADER_DIR}/CompactObject.frag
       ${SV_SHADER_DIR}/Nebula.frag
+      ${SV_SHADER_DIR}/StarSystem.frag
       ${SV_SHADER_DIR}/BloomComposite.frag
       ${SV_SHADER_DIR}/BloomDownsample.frag
       ${SV_SHADER_DIR}/BloomBlur.frag
