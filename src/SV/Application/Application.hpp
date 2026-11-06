@@ -22,6 +22,8 @@ namespace DH
 namespace SV
 {
 	class CelestrialBody;
+	class GalaxyRenderer;
+	enum class GalaxyType;
 	class StarRenderer;
 	class PlanetRenderer;
 	class SplashScreen;
@@ -32,7 +34,8 @@ namespace SV
 	}
 
 	// Space Visualiser: renders a planetary system into Dahlia's ImGui viewport. The scene loads over
-	// the first few frames, behind a splash screen.
+	// the first few frames, behind a splash screen. The galaxy test shows a galaxy (the Milky Way,
+	// the Whirlpool or Andromeda) in place of the solar system.
 	class Application final : public DH::GraphicsApp
 	{
 	public:
@@ -68,6 +71,18 @@ namespace SV
 			Loaded        // The splash screen is fading out (or gone)
 		};
 
+		// Where the camera is and what it is doing, kept for the view not being shown (the solar system's
+		// during the galaxy test, and the galaxy's otherwise)
+		struct CameraState
+		{
+			DH::Camera3D camera;
+			glm::dvec3 origin{ 0.0 };
+			sRef<CelestrialBody> followBody;
+			bool isTravelling = false;
+			sRef<CelestrialBody> travelBody;
+			float travelZoom = 0.0f;
+		};
+
 		void CreateScene();
 		// Clears the viewport framebuffer, for frames before the scene is rendered
 		void ClearViewport(DH::CommandList& cmd);
@@ -80,8 +95,9 @@ namespace SV
 		// Travel to the body, then follow it
 		void MoveTo(const sRef<CelestrialBody>& body, float zoom);
 		void StopFollowing();
-		// The closest zoom allowed: outside the body being followed
+		// The closest zoom allowed: outside the body being followed (or the galaxy test's limit)
 		[[nodiscard]] float GetMinZoom() const;
+		[[nodiscard]] float GetMaxZoom() const;
 		// Zoom in (positive) or out by a fraction of the current distance
 		void ZoomBy(float amount);
 		void RenderGrid(DH::CommandList& cmd);
@@ -100,6 +116,19 @@ namespace SV
 		void SetOccluders(FrameUniforms& frame) const;
 		// Marks the camera's orbit centre over the viewport (inside its ImGui window)
 		void DrawCrosshair();
+
+		// Shows the galaxy in place of the solar system (or back again), swapping the camera to the
+		// other view's
+		void SetGalaxyTest(bool enabled);
+		// Shows another galaxy: its parameters and stars, from its first view
+		void SetGalaxyType(GalaxyType type);
+		// A galaxy's first view (and "Reset camera"): the whole galaxy, as it is usually seen
+		[[nodiscard]] static CameraState GetGalaxyOverview(GalaxyType type);
+		void RenderGalaxyTest(DH::CommandList& cmd, FrameUniforms& frame);
+		void RenderGalaxyControls();
+		// Marks the galaxy's centre, companions and (in the Milky Way) the Sun over the viewport
+		// during the galaxy test (inside its ImGui window)
+		void DrawGalaxyLabels();
 
 		// The camera works in render coordinates: world positions relative to cameraOrigin (kept at
 		// the camera's centre each frame), which keeps them small enough for floats
@@ -131,6 +160,13 @@ namespace SV
 		float daysPerSecond = 1.0f;
 		bool showGrid = true;
 		bool showLabels = true;
+
+		// The galaxy test: only the galaxy is drawn, and the camera works in parsecs around the
+		// galactic centre. The renderer is created the first time the test is shown.
+		bool showGalaxyTest = false;
+		GalaxyType galaxyType{}; // The Milky Way
+		uRef<GalaxyRenderer> galaxyRenderer;
+		CameraState otherCameraState = GetGalaxyOverview(galaxyType);
 
 		// Whether the cursor is over the viewport window (updated each ImGui frame)
 		bool isViewportHovered = false;
