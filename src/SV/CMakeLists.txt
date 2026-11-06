@@ -21,6 +21,8 @@ function(sv_add_executable TARGET)
     Atmosphere/AtmospherePrecomputer.hpp
     Graphics/AsyncTexture.cpp
     Graphics/AsyncTexture.hpp
+    Graphics/BloomCompositor.cpp
+    Graphics/BloomCompositor.hpp
     Graphics/ModalPipeline.cpp
     Graphics/ModalPipeline.hpp
     Graphics/NoiseVolume.cpp
@@ -31,6 +33,8 @@ function(sv_add_executable TARGET)
     Platform/Trackpad.hpp
     Scene/Transformation.hpp
     Universe/CelestrialBody.hpp
+    Universe/CompactObject.cpp
+    Universe/CompactObject.hpp
     Universe/Coordinates.hpp
     Universe/Galaxy.cpp
     Universe/Galaxy.hpp
@@ -78,6 +82,10 @@ function(sv_add_executable TARGET)
       ${SV_SHADER_DIR}/GalaxyStars.vert
       ${SV_SHADER_DIR}/GalaxyStars.frag
       ${SV_SHADER_DIR}/GalaxyComposite.frag
+      ${SV_SHADER_DIR}/CompactObject.frag
+      ${SV_SHADER_DIR}/BloomComposite.frag
+      ${SV_SHADER_DIR}/BloomDownsample.frag
+      ${SV_SHADER_DIR}/BloomBlur.frag
       ${SV_SHADER_DIR}/Precompute/Fullscreen.vert
       ${SV_SHADER_DIR}/Precompute/Transmittance.frag
       ${SV_SHADER_DIR}/Precompute/DirectIrradiance.frag
