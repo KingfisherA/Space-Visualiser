@@ -23,6 +23,8 @@ function(sv_add_executable TARGET)
     Graphics/AsyncTexture.hpp
     Graphics/ModalPipeline.cpp
     Graphics/ModalPipeline.hpp
+    Graphics/NoiseVolume.cpp
+    Graphics/NoiseVolume.hpp
     Graphics/SceneContext.hpp
     Graphics/ShaderSources.cpp
     Graphics/ShaderSources.hpp
