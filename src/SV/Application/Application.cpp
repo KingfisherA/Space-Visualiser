@@ -379,6 +379,7 @@ namespace SV
 	void Application::MoveTo(const sRef<CelestrialBody>& body, const float zoom)
 	{
 		travelBody = body;
+		travelBodyPosition = body->GetPosition();
 		travelZoom = zoom;
 		isTravelling = true;
 		followBody = nullptr;
@@ -421,9 +422,13 @@ namespace SV
 
 		if (isTravelling)
 		{
-			// Towards the body (which may be moving), zooming in proportion
+			// Carried along with the body, then towards it, zooming in proportion. Easing towards a
+			// moving body alone would trail it by a distance proportional to its speed (tens of its
+			// radii at higher time scales), never arriving.
 			const double t = 1.0 - std::pow(1.0 - TRAVEL_RATE, deltaTime * 60.0);
 			const glm::dvec3& target = travelBody->GetPosition();
+			cameraOrigin += target - travelBodyPosition;
+			travelBodyPosition = target;
 			cameraOrigin = glm::mix(cameraOrigin, target, t);
 			const float zoom = (float)std::exp(glm::mix(std::log((double)camera.GetZoom()), std::log((double)travelZoom), t));
 

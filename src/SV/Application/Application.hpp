@@ -136,6 +136,8 @@ namespace SV
 		// Smooth camera travel to a body ("Go to"), which the camera then follows
 		bool isTravelling = false;
 		sRef<CelestrialBody> travelBody;
+		// Where travelBody was when the camera last moved towards it, so the camera moves with it
+		glm::dvec3 travelBodyPosition{ 0.0 };
 		float travelZoom = 0.0f;
 		sRef<CelestrialBody> followBody;
 	};
