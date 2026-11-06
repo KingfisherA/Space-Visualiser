@@ -714,11 +714,228 @@ namespace SV
 			preset.fieldOfView = 15.0f;
 			return preset;
 		}
+
+		// Arp 273: UGC 1810, a large spiral pulled by the close passage of its smaller companion UGC
+		// 1813 into a rose: tightly wound arms, studded with pink nebulae and blue clusters, and an
+		// outer arm looping round it like a ring. UGC 1813 lies below it, nearly edge-on, bright with
+		// young stars at its centre, joined to UGC 1810 by a faint bridge of stars pulled out between them.
+		GalaxyPreset RoseGalaxy()
+		{
+			GalaxyPreset preset;
+			preset.name = "Rose Galaxy (Arp 273)";
+			GalaxyParameters& p = preset.parameters;
+			p.barAngle = 20.0f;
+			p.barHalfLength = 1800.0f;
+			p.barWidthRatio = 0.55f;
+			p.barHeightRatio = 0.45f;
+			p.bulgeRadius = 600.0f;
+			p.barShare = 0.2f;
+			p.armCount = 2;
+			p.armPitch = 11.0f;
+			p.armRadius = 2500.0f;
+			p.armWidth = 650.0f;
+			p.minorArmStrength = 0.8f;
+			p.ringRadius = 15000.0f;
+			p.ringWidth = 1400.0f;
+			p.ringStrength = 1.0f;
+			p.discScaleLength = 5000.0f;
+			p.discScaleHeight = 300.0f;
+			p.discRadius = 21000.0f;
+			p.youngScaleHeight = 90.0f;
+			p.dustScaleHeight = 110.0f;
+			p.dustLaneOffset = 280.0f;
+			p.bulgeGlow = 4.0f;
+			p.discGlow = 0.7f;
+			p.armGlow = 2.0f;
+			p.nebulaGlow = 2.0f;
+			p.dustDepth = 1.5f;
+			p.bulgeTemperature = 4500.0f;
+			p.discTemperature = 5200.0f;
+			p.youngTemperature = 19000.0f;
+			p.starCount = 300000;
+
+			// UGC 1813 (in front of and below UGC 1810, from the first view), drawn out along its
+			// disc, and the bridge of stars between them
+			const glm::vec3 companion(6000.0f, -5000.0f, 29000.0f);
+			const glm::vec3 edge(3000.0f, 0.0f, 17000.0f);
+			p.companions = {
+				{ "UGC 1813", companion, 1000.0f, glm::vec3(3500.0f, 300.0f, -800.0f), 0.7f, 7000.0f, 1.2f },
+				{ "", 0.5f * (edge + companion), 1100.0f, 0.35f * (companion - edge), 0.12f, 9000.0f, 0.0f },
+			};
+			preset.markers = { { "UGC 1810", glm::vec3(0.0f) } };
+			preset.overviewPitch = 55.0f;
+			preset.overviewYaw = 0.0f;
+			preset.overviewZoom = 160000.0f;
+			preset.fieldOfView = 30.0f;
+			return preset;
+		}
+
+		// M101: a large, face-on spiral (about 50 kpc across) with a small bulge and many loosely
+		// wound arms, crowded with giant H II regions
+		GalaxyPreset Pinwheel()
+		{
+			GalaxyPreset preset;
+			preset.name = "Pinwheel (M101)";
+			GalaxyParameters& p = preset.parameters;
+			p.barAngle = 0.0f;
+			p.barHalfLength = 1200.0f;
+			p.barWidthRatio = 0.6f;
+			p.barHeightRatio = 0.5f;
+			p.bulgeRadius = 350.0f;
+			p.barShare = 0.1f;
+			p.armCount = 4;
+			p.armPitch = 24.0f;
+			p.armRadius = 2000.0f;
+			p.armWidth = 750.0f;
+			p.minorArmStrength = 0.8f;
+			p.discScaleLength = 6000.0f;
+			p.discScaleHeight = 300.0f;
+			p.discRadius = 26000.0f;
+			p.dustLaneOffset = 250.0f;
+			p.bulgeGlow = 2.0f;
+			p.discGlow = 0.5f;
+			p.armGlow = 2.2f;
+			p.nebulaGlow = 1.8f;
+			p.dustDepth = 3.0f;
+			p.bulgeTemperature = 4600.0f;
+			p.discTemperature = 5300.0f;
+			p.youngTemperature = 20000.0f;
+			p.starCount = 350000;
+			preset.markers = { { "Nucleus", glm::vec3(0.0f) } };
+			preset.overviewPitch = 90.0f;
+			preset.overviewYaw = 0.0f;
+			preset.overviewZoom = 125000.0f;
+			preset.fieldOfView = 30.0f;
+			return preset;
+		}
+
+		// NGC 1300: the archetypal barred spiral. A long bar, with dust lanes along its leading
+		// edges, and two grand design arms sweeping from its ends half way round the galaxy.
+		GalaxyPreset Ngc1300()
+		{
+			GalaxyPreset preset;
+			preset.name = "NGC 1300";
+			GalaxyParameters& p = preset.parameters;
+			p.barAngle = 35.0f;
+			p.barHalfLength = 6500.0f;
+			p.barWidthRatio = 0.2f;
+			p.barHeightRatio = 0.2f;
+			p.bulgeRadius = 500.0f;
+			p.barShare = 0.85f;
+			p.armCount = 2;
+			p.armPitch = 20.0f;
+			p.armRadius = 6500.0f;
+			p.armWidth = 750.0f;
+			p.minorArmStrength = 0.1f;
+			p.discScaleLength = 5000.0f;
+			p.discScaleHeight = 300.0f;
+			p.discRadius = 17000.0f;
+			p.dustLaneOffset = 250.0f;
+			p.bulgeGlow = 4.0f;
+			p.discGlow = 0.35f;
+			p.armGlow = 3.0f;
+			p.nebulaGlow = 1.0f;
+			p.dustDepth = 3.0f;
+			p.bulgeTemperature = 4400.0f;
+			p.discTemperature = 5000.0f;
+			p.youngTemperature = 17000.0f;
+			preset.markers = { { "Nucleus", glm::vec3(0.0f) } };
+			preset.overviewPitch = 55.0f;
+			preset.overviewYaw = 0.0f;
+			preset.overviewZoom = 75000.0f;
+			preset.fieldOfView = 30.0f;
+			return preset;
+		}
+
+		// M33: a small (18 kpc), nearly bulgeless spiral with patchy, loosely wound arms and bright H
+		// II regions, seen 54 degrees from face-on
+		GalaxyPreset Triangulum()
+		{
+			GalaxyPreset preset;
+			preset.name = "Triangulum (M33)";
+			GalaxyParameters& p = preset.parameters;
+			p.barAngle = 0.0f;
+			p.barHalfLength = 500.0f;
+			p.barWidthRatio = 0.6f;
+			p.barHeightRatio = 0.5f;
+			p.bulgeRadius = 150.0f;
+			p.barShare = 0.0f;
+			p.armCount = 2;
+			p.armPitch = 26.0f;
+			p.armRadius = 900.0f;
+			p.armWidth = 650.0f;
+			p.minorArmStrength = 0.7f;
+			p.discScaleLength = 1800.0f;
+			p.discScaleHeight = 250.0f;
+			p.discRadius = 9500.0f;
+			p.youngScaleHeight = 100.0f;
+			p.dustScaleHeight = 120.0f;
+			p.dustLaneOffset = 150.0f;
+			p.bulgeGlow = 1.2f;
+			p.discGlow = 1.0f;
+			p.armGlow = 1.6f;
+			p.nebulaGlow = 2.2f;
+			p.dustDepth = 2.0f;
+			p.bulgeTemperature = 4800.0f;
+			p.discTemperature = 5600.0f;
+			p.youngTemperature = 20000.0f;
+			preset.markers = { { "Nucleus", glm::vec3(0.0f) } };
+			preset.overviewPitch = 36.0f;
+			preset.overviewYaw = 0.0f;
+			preset.overviewZoom = 42000.0f;
+			preset.fieldOfView = 30.0f;
+			return preset;
+		}
+
+		// M104: a huge, bright bulge of old stars, cut across by a ring of dust in its thin disc,
+		// seen just 6 degrees from edge-on: the brim of the hat
+		GalaxyPreset Sombrero()
+		{
+			GalaxyPreset preset;
+			preset.name = "Sombrero (M104)";
+			GalaxyParameters& p = preset.parameters;
+			p.barAngle = 0.0f;
+			p.barHalfLength = 1500.0f;
+			p.barWidthRatio = 0.8f;
+			p.barHeightRatio = 0.7f;
+			p.bulgeRadius = 1300.0f;
+			p.barShare = 0.0f;
+			p.armCount = 2;
+			p.armPitch = 6.0f;
+			p.armRadius = 5000.0f;
+			p.armWidth = 500.0f;
+			p.minorArmStrength = 0.5f;
+			p.ringRadius = 8500.0f;
+			p.ringWidth = 900.0f;
+			p.ringStrength = 1.5f;
+			p.discScaleLength = 5000.0f;
+			p.discScaleHeight = 250.0f;
+			p.discRadius = 15000.0f;
+			p.youngScaleHeight = 80.0f;
+			p.dustScaleHeight = 150.0f;
+			p.dustLaneOffset = 200.0f;
+			p.bulgeGlow = 10.0f;
+			p.discGlow = 0.9f;
+			p.armGlow = 0.15f;
+			p.nebulaGlow = 0.1f;
+			p.dustDepth = 8.0f;
+			p.bulgeTemperature = 4300.0f;
+			p.discTemperature = 4700.0f;
+			p.youngTemperature = 9000.0f;
+			p.brightness = 0.5f;
+			preset.markers = { { "Nucleus", glm::vec3(0.0f) } };
+			preset.overviewPitch = 6.0f;
+			preset.overviewYaw = 0.0f;
+			preset.overviewZoom = 65000.0f;
+			preset.fieldOfView = 25.0f;
+			return preset;
+		}
 	}
 
 	const GalaxyPreset& GetGalaxyPreset(const GalaxyType type)
 	{
-		static const std::array<GalaxyPreset, (size_t)GalaxyType::Count> presets = { MilkyWay(), Whirlpool(), Andromeda() };
+		static const std::array<GalaxyPreset, (size_t)GalaxyType::Count> presets = { MilkyWay(), Whirlpool(), Andromeda(), RoseGalaxy(),
+																								 Pinwheel(), Ngc1300(), Triangulum(), Sombrero() };
 		return presets[std::min((size_t)type, presets.size() - 1)];
 	}
 }
