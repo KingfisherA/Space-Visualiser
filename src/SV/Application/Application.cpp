@@ -6,7 +6,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -97,6 +99,12 @@ namespace SV
 		constexpr float LABEL_DOT_RADIUS = 2.5f;
 		constexpr float LABEL_MAX_DISC_FRACTION = 0.25f;
 		constexpr float LABEL_PADDING = 3.0f;
+
+		// Selecting a body by clicking it: bodies smaller than this on screen (pixels, as a radius)
+		// are picked within it, and the selected body is ringed this far outside its disc
+		constexpr float PICK_RADIUS_PIXELS = 6.0f;
+		constexpr float SELECTION_RING_GAP = 4.0f;
+		constexpr const char* BODY_MENU = "BodyMenu";
 
 		// The radius of everything drawn of a body's sphere: its atmosphere's top for planets and moons
 		float GetOuterRadius(const CelestrialBody& body)
@@ -606,10 +614,13 @@ namespace SV
 			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
 			if (ImGui::Begin(mViewportName.c_str()))
 			{
-				isViewportHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
+				// (Not over the popups opened from it, such as a body's menu)
+				isViewportHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_NoPopupHierarchy);
+				labelRects.clear();
 				if (showLabels)
 					DrawLabels();
 				DrawCrosshair();
+				UpdateBodySelection();
 			}
 			else
 			{
@@ -777,11 +788,115 @@ namespace SV
 			if (overlaps)
 				continue;
 			placed.push_back(rect);
+			labelRects.push_back({ glm::vec4(rect.x, rect.y, rect.z, rect.w), i });
 
 			const ImU32 labelColour = namedBody.parent.empty() ? colour : moonColour;
 			if (discRadius < LABEL_DOT_RADIUS)
 				drawList->AddCircleFilled(ImVec2(point.x, point.y), namedBody.parent.empty() ? LABEL_DOT_RADIUS : LABEL_DOT_RADIUS * 0.7f, labelColour);
 			drawList->AddText(ImVec2(point.x + offset, point.y - fontSize * 0.5f), labelColour, namedBody.name.c_str());
+		}
+	}
+
+	std::optional<size_t> Application::PickBody(const glm::vec2 point) const
+	{
+		// The ray through the point, in render coordinates (in doubles: bodies far from the camera
+		// are tiny next to their distances)
+		const glm::vec2 ndc(point.x * 2.0f - 1.0f, 1.0f - point.y * 2.0f);
+		const glm::dvec3 eye(camera.GetActualPosition());
+		const glm::dvec3 direction = glm::normalize(glm::dvec3(glm::mat3(camera.GetInverseViewMatrix()) *
+			glm::vec3(ndc.x / projectionMatrix[0][0], ndc.y / projectionMatrix[1][1], -1.0f)));
+		// The size of a pixel per unit of distance
+		const double pixelAngle = 2.0 / (projectionMatrix[1][1] * (double)mViewportFramebuffer->GetHeight());
+
+		// The first sphere the ray enters, each grown to at least PICK_RADIUS_PIXELS on screen, so a
+		// small moon in front of its planet is picked by clicking near it, but not one behind it
+		std::optional<size_t> picked;
+		double nearest = std::numeric_limits<double>::max();
+		for (size_t i = 0; i < namedBodies.size(); i++)
+		{
+			const CelestrialBody& body = *namedBodies[i].body;
+			const glm::dvec3 toCentre = glm::dvec3(body.GetTranslation()) - eye;
+			const double distance = glm::length(toCentre);
+			const double radius = std::max((double)GetOuterRadius(body), PICK_RADIUS_PIXELS * pixelAngle * distance);
+			const double along = glm::dot(toCentre, direction);
+			const double missSquared = glm::length2(toCentre - along * direction);
+			if (missSquared > radius * radius)
+				continue;
+			const double halfChord = std::sqrt(radius * radius - missSquared);
+			if (along + halfChord <= 0.0)
+				continue; // Behind the camera
+			const double entry = std::max(along - halfChord, 0.0);
+			if (entry < nearest)
+			{
+				nearest = entry;
+				picked = i;
+			}
+		}
+		return picked;
+	}
+
+	void Application::UpdateBodySelection()
+	{
+		const glm::vec2 origin = GetViewportImageOrigin();
+		const glm::vec2 size((float)mViewportFramebuffer->GetWidth(), (float)mViewportFramebuffer->GetHeight());
+		const ImGuiIO& io = ImGui::GetIO();
+		auto OverImage = [&](const ImVec2& p)
+		{
+			return p.x >= origin.x && p.y >= origin.y && p.x < origin.x + size.x && p.y < origin.y + size.y;
+		};
+
+		// A click (not a drag, which turns the camera) that starts and ends over the viewport selects
+		// the body under the cursor: by its label if one is there, otherwise along the ray. (Popups
+		// opened from the viewport, such as the body's menu, count as over it unless excluded.)
+		if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_NoPopupHierarchy) && ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
+			!ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left) && OverImage(io.MouseClickedPos[ImGuiMouseButton_Left]) &&
+			OverImage(io.MousePos) && size.x > 0.0f && size.y > 0.0f)
+		{
+			const glm::vec2 mouse(io.MousePos.x, io.MousePos.y);
+			selectedBody.reset();
+			for (const auto& [rect, index] : labelRects)
+			{
+				if (mouse.x >= rect.x && mouse.x <= rect.z && mouse.y >= rect.y && mouse.y <= rect.w)
+				{
+					selectedBody = index;
+					break;
+				}
+			}
+			if (!selectedBody)
+				selectedBody = PickBody((mouse - origin) / size);
+			if (selectedBody)
+				ImGui::OpenPopup(BODY_MENU);
+		}
+
+		if (!selectedBody || !ImGui::IsPopupOpen(BODY_MENU))
+		{
+			selectedBody.reset();
+			return;
+		}
+		const NamedBody& namedBody = namedBodies[*selectedBody];
+
+		// Ring the selected body while its menu is open (a dark outline under a light line)
+		const glm::vec4 clip = viewProjection * glm::vec4(namedBody.body->GetTranslation(), 1.0f);
+		if (clip.w > 0.0f)
+		{
+			const glm::vec2 ndc = glm::vec2(clip) / clip.w;
+			const ImVec2 centre(origin.x + (ndc.x * 0.5f + 0.5f) * size.x, origin.y + (0.5f - ndc.y * 0.5f) * size.y);
+			const float discRadius = GetOuterRadius(*namedBody.body) / clip.w * projectionMatrix[1][1] * size.y * 0.5f;
+			const float ringRadius = std::max(discRadius, LABEL_DOT_RADIUS) + SELECTION_RING_GAP;
+			ImDrawList* drawList = ImGui::GetWindowDrawList();
+			drawList->AddCircle(centre, ringRadius, IM_COL32(0, 0, 0, 140), 0, 3.5f);
+			drawList->AddCircle(centre, ringRadius, IM_COL32(235, 235, 235, 230), 0, 1.5f);
+		}
+
+		if (ImGui::BeginPopup(BODY_MENU))
+		{
+			ImGui::TextUnformatted(namedBody.name.c_str());
+			if (!namedBody.parent.empty())
+				ImGui::TextDisabled("Moon of %s", namedBody.parent.c_str());
+			ImGui::Separator();
+			if (ImGui::MenuItem("Go to object"))
+				MoveTo(namedBody.body, GO_TO_ZOOM * GetOuterRadius(*namedBody.body));
+			ImGui::EndPopup();
 		}
 	}
 

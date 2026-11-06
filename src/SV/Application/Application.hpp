@@ -1,5 +1,7 @@
 #pragma once
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -86,6 +88,13 @@ namespace SV
 		void RenderControlsPanel();
 		// Names the bodies over the viewport (inside its ImGui window)
 		void DrawLabels();
+		// Clicking a body (or its label) in the viewport selects it and opens a menu for it at the
+		// cursor (inside the viewport's ImGui window)
+		void UpdateBodySelection();
+		// The named body (an index into namedBodies) nearest the camera along the ray through a
+		// point in the viewport (in [0, 1] from its top left). Small bodies are picked within a few
+		// pixels of them.
+		[[nodiscard]] std::optional<size_t> PickBody(glm::vec2 point) const;
 		// The bodies whose shadows are drawn this frame: those that look largest from the camera's
 		// centre (the body in view, its planet and neighbouring moons)
 		void SetOccluders(FrameUniforms& frame) const;
@@ -125,6 +134,12 @@ namespace SV
 
 		// Whether the cursor is over the viewport window (updated each ImGui frame)
 		bool isViewportHovered = false;
+
+		// The labels drawn this frame (min x, min y, max x, max y in screen coordinates), and the
+		// named body each is for, so a label can be clicked to select its body
+		std::vector<std::pair<glm::vec4, size_t>> labelRects;
+		// The body whose menu is open (an index into namedBodies)
+		std::optional<size_t> selectedBody;
 
 		LoadStage loadStage = LoadStage::Start;
 		uRef<SplashScreen> splashScreen;
