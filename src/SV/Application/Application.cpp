@@ -726,6 +726,8 @@ namespace SV
 		{
 			ImGui::DragFloat("Exposure (-/=)", &exposure, 0.1f, 0.0f, 100.0f);
 			ImGui::SliderFloat("H-alpha emission", &starRenderer->hydrogenEmission, 0.0f, 4.0f);
+			ImGui::SliderFloat("Solar flares", &starRenderer->solarFlares, 0.0f, 2.0f);
+			ImGui::SetItemTooltip("Brightness of the flares on the Sun's surface and in the loops over its limb (0 for none)");
 			ImGui::SliderFloat("Sun flare", &starRenderer->flareIntensity, 0.0f, 2.0f);
 			ImGui::SetItemTooltip("The Sun's glare and lens flare when it is far away (0 for none)");
 			ImGui::SliderFloat("Faint ring gain", &planetRenderer->diffuseRingGain, 0.0f, 3000.0f, "%.0f",
