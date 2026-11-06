@@ -75,6 +75,18 @@ namespace
 	const uint32_t kBloomBlurFrag[] =
 #include "BloomBlur.frag.inc"
 		;
+	const uint32_t kUniversePointsVert[] =
+#include "UniversePoints.vert.inc"
+		;
+	const uint32_t kUniversePointsFrag[] =
+#include "UniversePoints.frag.inc"
+		;
+	const uint32_t kUniverseSpritesVert[] =
+#include "UniverseSprites.vert.inc"
+		;
+	const uint32_t kUniverseSpritesFrag[] =
+#include "UniverseSprites.frag.inc"
+		;
 	const uint32_t kFullscreenVert[] =
 #include "Fullscreen.vert.inc"
 		;
@@ -120,6 +132,10 @@ namespace
 		{ "BloomComposite.frag", kBloomCompositeFrag },
 		{ "BloomDownsample.frag", kBloomDownsampleFrag },
 		{ "BloomBlur.frag", kBloomBlurFrag },
+		{ "UniversePoints.vert", kUniversePointsVert },
+		{ "UniversePoints.frag", kUniversePointsFrag },
+		{ "UniverseSprites.vert", kUniverseSpritesVert },
+		{ "UniverseSprites.frag", kUniverseSpritesFrag },
 		{ "Fullscreen.vert", kFullscreenVert },
 		{ "Transmittance.frag", kTransmittanceFrag },
 		{ "DirectIrradiance.frag", kDirectIrradianceFrag },
