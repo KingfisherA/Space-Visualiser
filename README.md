@@ -220,7 +220,9 @@ following it.
 To go somewhere in the universe:
 - search by name in the Universe panel (stars, nebulae, galaxies, pulsars and black holes);
 - or use its shortcuts;
-- or click a label in the viewport.
+- or click a label in the viewport, or the sky near an object. Hovering over the sky rings and names
+  the object a click would select, including pulsars, black holes and small nebulae too faint or
+  small to see from the solar system.
 
 Close up, a black hole or neutron star is shown by the black hole or pulsar renderer.
 

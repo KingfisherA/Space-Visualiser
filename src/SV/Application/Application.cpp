@@ -113,6 +113,9 @@ namespace SV
 		constexpr size_t MAX_SKY_LABELS = 20;
 		// Clicking the sky picks a landmark within this many pixels
 		constexpr float LANDMARK_PICK_PIXELS = 10.0f;
+		// Landmarks near the cursor are picked by their prominence (up to this) less twice their
+		// distance from it in LANDMARK_PICK_PIXELS
+		constexpr float LANDMARK_PICK_MAX_PROMINENCE = 4.0f;
 		constexpr const char* LANDMARK_MENU = "LandmarkMenu";
 		// "Go to" a landmark: the zoom (in its radii, or parsecs for points)
 		constexpr double LANDMARK_ZOOM_RADII = 3.0;
@@ -1909,6 +1912,61 @@ namespace SV
 			if (clicked)
 				ImGui::OpenPopup(LANDMARK_MENU);
 		}
+
+		// Rings a landmark (a dark outline under a light line, as a selected body), returning the
+		// ring's centre and radius
+		auto Ring = [&](const CatalogueLandmark& landmark, const ImU32 colour) -> std::optional<glm::vec3>
+		{
+			const std::optional<glm::vec2> point = ProjectLandmark(landmark.position);
+			if (!point)
+				return std::nullopt;
+			const float pixelAngle = 2.0f / (projectionMatrix[1][1] * std::max(size.y, 1.0f));
+			const double distance = std::max(glm::distance(landmark.position, universeView.camera), 1e-12);
+			const float discRadius = (float)(landmark.radius / distance / pixelAngle);
+			const float ringRadius = std::min(std::max(discRadius, LABEL_DOT_RADIUS), 0.45f * size.y) + SELECTION_RING_GAP;
+			ImDrawList* drawList = ImGui::GetWindowDrawList();
+			drawList->AddCircle(ImVec2(point->x, point->y), ringRadius, IM_COL32(0, 0, 0, 140), 0, 3.5f);
+			drawList->AddCircle(ImVec2(point->x, point->y), ringRadius, colour, 0, 1.5f);
+			return glm::vec3(*point, ringRadius);
+		};
+
+		// Hovering over the sky rings the landmark a click there would pick, and names it, so what can
+		// be clicked on shows (many are too faint or small to see from the solar system). Not while a
+		// button is down (turning the camera), a menu is open, or over a label or a body.
+		const bool menuOpen = ImGui::IsPopupOpen(LANDMARK_MENU) || ImGui::IsPopupOpen(BODY_MENU);
+		if (!clicked && !menuOpen && showUniverse && universeRenderer != nullptr && catalogue != nullptr && OverImage(io.MousePos) &&
+			ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_NoPopupHierarchy) && !ImGui::IsAnyMouseDown())
+		{
+			const glm::vec2 mouse(io.MousePos.x, io.MousePos.y);
+			auto Over = [&](const std::vector<std::pair<glm::vec4, size_t>>& rects)
+			{
+				for (const auto& [rect, index] : rects)
+				{
+					if (mouse.x >= rect.x && mouse.x <= rect.z && mouse.y >= rect.y && mouse.y <= rect.w)
+						return true;
+				}
+				return false;
+			};
+			const bool overBody = IsSolarSystemShown() && (Over(labelRects) || PickBody((mouse - origin) / size).has_value());
+			if (!overBody && !Over(landmarkLabelRects))
+			{
+				if (const std::optional<size_t> hovered = PickLandmark(mouse))
+				{
+					const CatalogueLandmark& landmark = catalogue->landmarks[*hovered];
+					if (const std::optional<glm::vec3> ring = Ring(landmark, IM_COL32(235, 235, 235, 150)))
+					{
+						const char* kind = GetCatalogueKindName(landmark.kind);
+						const float fontSize = ImGui::GetFontSize();
+						const ImVec2 at(ring->x + ring->z + 5.0f, ring->y - fontSize * 0.5f);
+						ImDrawList* drawList = ImGui::GetWindowDrawList();
+						const std::string text = landmark.name + "  (" + kind + ")";
+						drawList->AddText(ImVec2(at.x + 1.0f, at.y + 1.0f), IM_COL32(0, 0, 0, 200), text.c_str());
+						drawList->AddText(at, IM_COL32(235, 235, 235, 230), text.c_str());
+					}
+				}
+			}
+		}
+
 		if (catalogue == nullptr || !selectedLandmark || !ImGui::IsPopupOpen(LANDMARK_MENU))
 		{
 			selectedLandmark.reset();
@@ -1916,17 +1974,8 @@ namespace SV
 		}
 		const CatalogueLandmark& landmark = catalogue->landmarks[*selectedLandmark];
 
-		// Ring the selected landmark while its menu is open (as a selected body)
-		if (const std::optional<glm::vec2> point = ProjectLandmark(landmark.position))
-		{
-			const float pixelAngle = 2.0f / (projectionMatrix[1][1] * std::max(size.y, 1.0f));
-			const double distance = std::max(glm::distance(landmark.position, universeView.camera), 1e-12);
-			const float discRadius = (float)(landmark.radius / distance / pixelAngle);
-			const float ringRadius = std::min(std::max(discRadius, LABEL_DOT_RADIUS), 0.45f * size.y) + SELECTION_RING_GAP;
-			ImDrawList* drawList = ImGui::GetWindowDrawList();
-			drawList->AddCircle(ImVec2(point->x, point->y), ringRadius, IM_COL32(0, 0, 0, 140), 0, 3.5f);
-			drawList->AddCircle(ImVec2(point->x, point->y), ringRadius, IM_COL32(235, 235, 235, 230), 0, 1.5f);
-		}
+		// Ring the selected landmark while its menu is open
+		Ring(landmark, IM_COL32(235, 235, 235, 230));
 
 		if (ImGui::BeginPopup(LANDMARK_MENU))
 		{
@@ -1977,20 +2026,30 @@ namespace SV
 		const glm::vec2 size((float)mViewportFramebuffer->GetWidth(), (float)mViewportFramebuffer->GetHeight());
 		const float pixelAngle = 2.0f / (projectionMatrix[1][1] * std::max(size.y, 1.0f));
 		const std::vector<glm::vec3> discs = IsSolarSystemShown() ? GetBodyDiscs() : std::vector<glm::vec3>();
-		std::optional<size_t> picked;
+		// Objects within a few pixels of the cursor first (the more prominent, then the nearer it),
+		// and only then one whose disc the cursor is inside (the smallest), so a star or a small
+		// nebula in front of a large galaxy is picked by clicking on it
+		std::optional<size_t> picked, pickedDisc;
 		float best = -std::numeric_limits<float>::max();
+		float smallestDisc = std::numeric_limits<float>::max();
 		for (size_t i = 0; i < catalogue->landmarks.size(); i++)
 		{
 			const CatalogueLandmark& landmark = catalogue->landmarks[i];
+			// Not one the camera is inside (the Milky Way, from the solar system): its "disc" would be
+			// the whole sky, and take every click
+			const double distance = std::max(glm::distance(landmark.position, universeView.camera), 1e-12);
+			if (distance < landmark.radius)
+				continue;
 			const std::optional<glm::vec2> where = ProjectLandmark(landmark.position);
 			if (!where)
 				continue;
-			// Within a few pixels of it, or inside its disc
-			const double distance = std::max(glm::distance(landmark.position, universeView.camera), 1e-12);
 			const float discRadius = (float)(landmark.radius / distance / pixelAngle);
 			const float miss = glm::distance(*where, point);
-			if (miss > std::max(LANDMARK_PICK_PIXELS, discRadius))
+			const bool close = miss <= LANDMARK_PICK_PIXELS;
+			if (!close && miss > discRadius)
 				continue;
+			if (!close && pickedDisc && discRadius >= smallestDisc)
+				continue; // (Cheaper than the checks below)
 			bool hidden = false;
 			for (const glm::vec3& disc : discs)
 				hidden = hidden || glm::distance(glm::vec2(disc), *where) < disc.z;
@@ -1999,16 +2058,22 @@ namespace SV
 			const float prominence = universeRenderer->GetProminence(landmark, universeView, pixelAngle, true);
 			if (prominence < 0.0f)
 				continue;
-			// The more prominent, then the nearer the cursor (in pixels, or in its disc's radii for
-			// one larger than that, so a small object over a large one is picked by clicking on it)
-			const float score = prominence - 2.0f * miss / std::max(LANDMARK_PICK_PIXELS, discRadius);
+			if (!close)
+			{
+				smallestDisc = discRadius;
+				pickedDisc = i;
+				continue;
+			}
+			// (Prominence is capped, so a very prominent object, such as Sagittarius A*, doesn't take
+			// clicks on the stars around it)
+			const float score = std::min(prominence, LANDMARK_PICK_MAX_PROMINENCE) - 2.0f * miss / LANDMARK_PICK_PIXELS;
 			if (score > best)
 			{
 				best = score;
 				picked = i;
 			}
 		}
-		return picked;
+		return picked ? picked : pickedDisc;
 	}
 
 	void Application::RenderUniverseControls()
