@@ -111,7 +111,8 @@ Zooming out of the solar system shows the universe around it, built from publish
 Close up, the galaxy, nebula, black hole and pulsar renderers of the test scenes take over:
 
 - Andromeda, Triangulum, the Whirlpool, the Pinwheel, the Sombrero, NGC 1300 and the Rose Galaxy;
-- the Crab, Orion and Eagle nebulae;
+- the Crab, Orion, Eagle, Bubble, Blue Flash, Box, Veil, North America, Carina, Rim, Rosette and
+  Flaming Star nebulae;
 - any black hole or neutron star you go to.
 
 The catalogues aren't in the repository. Space Visualiser loads them from `Data Files/Catalogues`

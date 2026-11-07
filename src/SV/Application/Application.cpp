@@ -1537,7 +1537,10 @@ namespace SV
 			return;
 
 		NebulaParameters& p = nebulaRenderer->parameters;
+		const NebulaParameters& defaults = GetNebulaPreset(nebulaType).parameters;
 		const bool isRemnant = p.kind == NebulaKind::SupernovaRemnant;
+		const bool isShell = p.kind == NebulaKind::SupernovaShell;
+		const bool isEmission = p.kind == NebulaKind::HIIRegion || p.kind == NebulaKind::EmissionNebula;
 		ImGui::Checkbox("Show labels (L)", &showLabels);
 		ImGui::SliderFloat("Brightness", &p.brightness, 0.05f, 20.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
 		ImGui::SliderFloat("Bloom", &p.bloom, 0.0f, 2.0f);
@@ -1552,7 +1555,7 @@ namespace SV
 		ImGui::SetItemTooltip("[O III] (green-blue), from doubly ionised oxygen: where the light ionising the gas is hardest");
 		ImGui::SliderFloat("Nitrogen and sulphur", &p.sulphur, 0.0f, 3.0f);
 		ImGui::SetItemTooltip("[N II] and [S II] (deep red)");
-		if (p.kind != NebulaKind::Pillars)
+		if (isRemnant || isEmission)
 		{
 			ImGui::SliderFloat(isRemnant ? "Synchrotron" : "Scattered starlight", &p.continuum, 0.0f, 3.0f);
 			ImGui::SetItemTooltip(isRemnant ? "The blue-white glow of electrons spiralling in the magnetic field, spun up by the pulsar"
@@ -1562,13 +1565,28 @@ namespace SV
 		ImGui::SetItemTooltip("How much the dust dims (and reddens) what is behind it");
 
 		ImGui::SeparatorText("Structure");
-		ImGui::SliderFloat("Detail", &p.detail, 0.1f, 1.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+		// The nebulae range from a fraction of a parsec across to tens of parsecs: the scales of
+		// their structure are set about their presets'
+		ImGui::SliderFloat("Detail", &p.detail, 0.25f * defaults.detail, 4.0f * defaults.detail, "%.3g", ImGuiSliderFlags_Logarithmic);
 		ImGui::SetItemTooltip("Larger for finer structure in the gas");
-		ImGui::SliderFloat("Turbulence", &p.turbulence, 0.0f, 2.0f, "%.2f pc");
+		ImGui::SliderFloat("Turbulence", &p.turbulence, 0.0f, 4.0f * defaults.turbulence, "%.3g pc");
 		if (isRemnant)
 		{
 			ImGui::SliderFloat("Filaments", &p.filaments, 0.0f, 3.0f);
 			ImGui::SliderFloat("Filament sharpness", &p.filamentSharpness, 2.0f, 30.0f, "%.0f");
+		}
+		else if (isShell)
+		{
+			ImGui::SliderFloat("Filaments", &p.filaments, 0.0f, 3.0f);
+			ImGui::SetItemTooltip("The glow of the gas the shock has swept up");
+			ImGui::SliderFloat("Sheet sharpness", &p.filamentSharpness, 20.0f, 200.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
+			ImGui::SetItemTooltip("How thin the shock's sheet is (its radius over its thickness): its folds seen edge on are the filaments");
+		}
+		else if (p.kind == NebulaKind::EmissionNebula)
+		{
+			ImGui::SliderFloat("Wisps", &p.filaments, 0.0f, 1.0f);
+			ImGui::SetItemTooltip("How much of the gas is drawn out into wisps rather than clumps");
+			ImGui::SliderFloat("Wisp sharpness", &p.filamentSharpness, 1.0f, 12.0f, "%.1f");
 		}
 		ImGui::SliderFloat("Stars", &p.starFieldBrightness, 0.0f, 10.0f, "%.2f");
 		ImGui::SliderFloat("Resolution", &p.renderScale, 0.25f, 1.0f, "%.2f");
