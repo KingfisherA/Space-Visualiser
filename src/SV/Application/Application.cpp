@@ -87,6 +87,9 @@ namespace SV
 		// Pan speed per unit of zoom distance, so panning moves the view by a similar amount at
 		// any distance
 		constexpr float PAN_ACCELERATION_PER_ZOOM = 6.0f;
+		// W/A/S/D move the camera's centre this many zooms (its distance from the centre), or distances to
+		// the nearest surface if that is nearer, per second
+		constexpr float KEY_MOVE_SPEED = 1.0f;
 		// "Go to" zoom distance per unit of the body's radius
 		constexpr float GO_TO_ZOOM = 6.0f;
 		// Fraction of the remaining distance (and log zoom) covered each 1/60 s when travelling to a body
@@ -489,6 +492,7 @@ namespace SV
 
 	void Application::MoveTo(const sRef<CelestrialBody>& body, const float zoom)
 	{
+		camera.StopKeyMovement();
 		travelBody = body;
 		travelBodyPosition = body->GetPosition();
 		travelZoom = zoom;
@@ -498,6 +502,7 @@ namespace SV
 
 	void Application::MoveTo(const glm::dvec3& point, const float zoom)
 	{
+		camera.StopKeyMovement();
 		travelBody = nullptr;
 		travelPoint = point;
 		travelBodyPosition = point;
@@ -559,14 +564,37 @@ namespace SV
 
 	void Application::UpdateCamera(const float deltaTime)
 	{
-		// W/A/S/D move the camera's centre while the viewport has focus
-		if (mIsViewportFocused && !ImGui::GetIO().WantCaptureKeyboard &&
-			(mKeyDown == DH::KeyCode::K_W || mKeyDown == DH::KeyCode::K_A ||
-			 mKeyDown == DH::KeyCode::K_S || mKeyDown == DH::KeyCode::K_D))
+		// W/A/S/D move the camera's centre relative to where it is looking (Camera3D::GetKeyDirection:
+		// forwards and backwards along its view, and to its left and right), any number held together
+		// (GraphicsApp::IsKeyHeld), at a speed in proportion to the zoom so they work at any scale. The
+		// camera eases up to speed and back to rest (Camera3D::UpdateKeyMovement, called every frame so
+		// it can slow down after the keys are released). They work while the viewport is focused or
+		// under the cursor, and no text is being typed (ImGui's WantCaptureKeyboard is set whenever any
+		// of its windows is focused, the viewport included, as keyboard navigation is enabled).
+		const ImGuiIO& io = ImGui::GetIO();
+		glm::vec3 keyDirection(0.0f);
+		if ((mIsViewportFocused || isViewportHovered) && !io.WantTextInput)
+			keyDirection = camera.GetKeyDirection(IsKeyHeld(DH::KeyCode::K_W), IsKeyHeld(DH::KeyCode::K_S), IsKeyHeld(DH::KeyCode::K_A),
+												  IsKeyHeld(DH::KeyCode::K_D));
+		float keySpeed = 0.0f;
+		if (glm::length(keyDirection) > 1e-6f)
 		{
 			StopFollowing();
-			camera.UpdateMovement(glm::vec2(0.0f), DH::MouseButton::None, mKeyDown, mKeyMods);
+			// No faster than the distance to the nearest body's surface allows, so the camera slows as
+			// it nears one (to see its surface close up) rather than flying through it
+			float distance = camera.GetZoom();
+			if (sceneMode == SceneMode::SolarSystem && solarSystem != nullptr)
+			{
+				for (const sRef<CelestrialBody>& body : solarSystem->GetBodies())
+				{
+					const float surface = glm::distance(body->GetTranslation(), camera.GetActualPosition()) - body->GetScale().x;
+					if (surface > 0.0f)
+						distance = std::min(distance, surface);
+				}
+			}
+			keySpeed = KEY_MOVE_SPEED * std::max(distance, MIN_ZOOM);
 		}
+		camera.UpdateKeyMovement(keyDirection, keySpeed, deltaTime);
 
 		// Pinch to zoom (consumed even when not over the viewport so it doesn't build up)
 		const float magnification = Trackpad::ConsumeMagnification();
@@ -2323,7 +2351,7 @@ namespace SV
 			}
 			ImGui::TextWrapped("Trackpad: two finger scroll to orbit, pinch or Cmd + scroll to zoom, Shift + scroll to pan.");
 			ImGui::TextWrapped("Mouse: drag to orbit, right drag or Option + drag to pan, wheel or Shift + drag to zoom.");
-			ImGui::TextWrapped("W/A/S/D: move. Panning or moving stops following a body.");
+			ImGui::TextWrapped("W/A/S/D: move (slowing near a surface, to see it close up). Panning or moving stops following a body.");
 		}
 
 		if (ImGui::CollapsingHeader("Renderer"))
@@ -2339,7 +2367,9 @@ namespace SV
 	bool Application::OnKeyPressed(DH::KeyPressedEvent& e)
 	{
 		GraphicsApp::OnKeyPressed(e);
-		if (ImGui::GetIO().WantCaptureKeyboard)
+		// Not while typing (WantCaptureKeyboard would also block them whenever any window, the
+		// viewport included, is focused, as ImGui's keyboard navigation is enabled)
+		if (ImGui::GetIO().WantTextInput)
 			return false;
 
 		switch (e.GetKeyCode())

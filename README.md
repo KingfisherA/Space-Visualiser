@@ -208,7 +208,7 @@ or `~/.config/space-visualiser` elsewhere. Delete it to restore the default layo
 | Drag / two-finger scroll                | Orbit                                    |
 | Right drag, Option + drag / Shift + scroll | Pan                                   |
 | Mouse wheel, Shift + drag / pinch, Cmd + scroll | Zoom                             |
-| W / A / S / D                           | Move                                     |
+| W / A / S / D                           | Move (slowing as you near a surface)     |
 | `-` / `=`                               | Decrease / increase exposure             |
 | 1 / 2 / 3                               | Solid / wireframe / points               |
 | G / L                                   | Toggle the grid / labels                 |
