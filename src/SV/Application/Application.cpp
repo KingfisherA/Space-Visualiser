@@ -1614,13 +1614,14 @@ namespace SV
 		StarSystemRenderer& renderer = *starSystemRenderer;
 		const StarSystemPreset& system = renderer.GetSystem();
 		ImGui::Checkbox("Show labels (L)", &showLabels);
-		ImGui::SliderFloat("Brightness", &renderer.brightness, 1e-4f, 1000.0f, "%.3g", ImGuiSliderFlags_Logarithmic);
-		ImGui::SetItemTooltip("The exposure: stars' surfaces range from thousands of times fainter than the Sun's (brown dwarfs) "
-							  "to hundreds of times brighter (blue stars and white dwarfs)");
+		ImGui::SliderFloat("Brightness", &renderer.brightness, 1e-4f, 1e8f, "%.3g", ImGuiSliderFlags_Logarithmic);
+		ImGui::SetItemTooltip("The exposure: in visible light, stars' surfaces range from millions of times fainter than the Sun's "
+							  "(brown dwarfs, which give out almost all their light in the infrared) to tens of times brighter "
+							  "(blue stars and white dwarfs)");
 		ImGui::SliderFloat("Bloom", &renderer.bloom, 0.0f, 2.0f);
 		ImGui::SliderFloat("Time scale", &renderer.daysPerSecond, 0.001f, 10000.0f, "%.3g days/s", ImGuiSliderFlags_Logarithmic);
 		ImGui::SliderFloat("Surface detail", &renderer.surfaceDetail, 0.0f, 1.5f);
-		ImGui::SetItemTooltip("The contrast of the convection cells, spots and cloud bands");
+		ImGui::SetItemTooltip("The contrast of the granulation, spots and cloud bands. The Sun's granules are tiny: zoom in close to its surface to see them.");
 		ImGui::SliderFloat("Point stars", &renderer.pointGain, 0.0f, 200.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
 		ImGui::SetItemTooltip("Raises the light of stars too far away to see as discs, so they show as points.\n"
 							  "0 gives their true share of a pixel's light, which is lost at an exposure for stars' surfaces.");
@@ -2141,6 +2142,15 @@ namespace SV
 			if (sceneMode == SceneMode::SolarSystem)
 			{
 				ImGui::DragFloat("Exposure (-/=)", &exposure, 0.1f, 0.0f, 100.0f);
+				int surfaceView = (int)starRenderer->surfaceView;
+				const char* surfaceViews[] = { "Visible light", "Extreme ultraviolet" };
+				if (ImGui::Combo("Sun's surface", &surfaceView, surfaceViews, 2))
+					starRenderer->surfaceView = (StarSurfaceView)surfaceView;
+				ImGui::SetItemTooltip("Visible light: the photosphere as through a solar filter, darker and redder towards the limb, "
+									  "with sunspots, faculae and granulation (zoom in close to see the granules).\n"
+									  "Extreme ultraviolet: the hot, glowing chromosphere and corona above it, as SDO sees them.");
+				if (starRenderer->surfaceView == StarSurfaceView::VisibleLight)
+					ImGui::SliderFloat("Sunspots", &starRenderer->sunspots, 0.0f, 1.5f);
 				ImGui::SliderFloat("H-alpha emission", &starRenderer->hydrogenEmission, 0.0f, 4.0f);
 				ImGui::SliderFloat("Solar flares", &starRenderer->solarFlares, 0.0f, 2.0f);
 				ImGui::SetItemTooltip("Brightness of the flares on the Sun's surface and in the loops over its limb (0 for none)");

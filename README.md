@@ -16,7 +16,9 @@ under simulated N-body gravity. It renders:
   ([Bruneton](https://github.com/ebruneton/precomputed_atmospheric_scattering)), tuned for each planet
 - Ring systems with shadows and forward scattering: Saturn's main rings from Cassini imagery, plus
   the faint dusty rings of Jupiter, Uranus and Neptune
-- The Sun's animated surface, chromosphere and corona, with a lens flare when it is far away
+- The Sun's photosphere in visible light (limb darkening and reddening from its temperature,
+  granulation, sunspots and faculae), or its chromosphere in extreme ultraviolet, and its corona,
+  with a lens flare when it is far away
 - Earth's specular oceans, clouds and night lights
 
 The interface lets you fly to any body, change the time scale, exposure and render style, and
