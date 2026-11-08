@@ -244,7 +244,7 @@ namespace SV
 			{ "M1", NebulaType::Crab }, { "M42", NebulaType::Orion }, { "M16", NebulaType::PillarsOfCreation },
 			{ "NGC7635", NebulaType::Bubble }, { "NGC6905", NebulaType::BlueFlash }, { "NGC6309", NebulaType::Box },
 			{ "NGC6960", NebulaType::Veil }, { "NGC7000", NebulaType::NorthAmerica }, { "NGC3372", NebulaType::Carina },
-			{ "NGC6188", NebulaType::Rim }, { "NGC2238", NebulaType::Rosette }, { "IC405", NebulaType::FlamingStar } };
+			{ "NGC6188", NebulaType::Rim }, { "NGC2238", NebulaType::Rosette }, { "IC405", NebulaType::FlamingStar }, { "M8", NebulaType::Lagoon } };
 
 		// Whether a designation ("M31 / NGC 224, ...") includes an id ("M31"), ignoring spaces
 		bool HasDesignation(const std::string& designation, const char* id)
