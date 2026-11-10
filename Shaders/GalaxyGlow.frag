@@ -64,6 +64,8 @@ void main()
         GalaxyPoint g = LocateInGalaxy(p);
         vec3 emission = GlowEmissionAt(p, g);
         float dust = abs(p.y) < DustHalfThickness() ? DustDensityAt(p, g) : 0.0;
+        if (dust > 0.0)
+            emission += DustScatteredLight(p, g, dust);
         vec3 depth = uGalaxy.dust.x * dust * dt * DUST_REDDENING;
         vec3 stepTransmittance = exp(-depth);
         // The light given off along the step, dimmed by the dust in front of it within the step:
