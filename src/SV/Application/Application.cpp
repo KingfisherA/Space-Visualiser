@@ -1534,6 +1534,10 @@ void Application::RenderCompactObjectControls() {
   ImGui::SliderFloat("Bloom", &p.bloom, 0.0f, 2.0f);
   ImGui::SetItemTooltip(
       "The glow around the brightest light, as scattered in a camera's lens");
+  ImGui::SliderFloat("Bloom spread", &p.bloomSpread, 0.0f, 1.0f);
+  ImGui::SetItemTooltip(
+      "0 keeps the glow tight around the light, 1 spreads it into a wide halo");
+  ImGui::ColorEdit3("Bloom tint", &p.bloomTint.x, ImGuiColorEditFlags_NoInputs);
   ImGui::SliderFloat("Time scale", &p.timeScale, 0.0f, 50.0f, "%.1f",
                      ImGuiSliderFlags_Logarithmic);
   ImGui::SetItemTooltip(
@@ -1589,6 +1593,18 @@ void Application::RenderCompactObjectControls() {
   ImGui::SeparatorText("Accretion disc");
   ImGui::Checkbox("Show disc", &p.showDisc);
   ImGui::BeginDisabled(!p.showDisc);
+  int discModel = (int)p.discModel;
+  if (ImGui::Combo("Disc model", &discModel, "Thin sheet\0Volumetric\0"))
+    p.discModel = (DiscModel)discModel;
+  ImGui::SetItemTooltip(
+      "Thin sheet: infinitely thin, with hard edges (fastest).\n"
+      "Volumetric: a flared slab of gas, soft-edged and glowing edge-on "
+      "(slower).");
+  ImGui::BeginDisabled(p.discModel != DiscModel::Volumetric);
+  ImGui::SliderFloat("Thickness", &p.discThickness, 0.005f, 0.15f, "%.3f",
+                     ImGuiSliderFlags_Logarithmic);
+  ImGui::SetItemTooltip("The gas's scale height, as a fraction of the radius");
+  ImGui::EndDisabled();
   ImGui::SliderFloat("Doppler beaming", &p.dopplerBeaming, 0.0f, 1.0f);
   ImGui::SetItemTooltip(
       "The side of the disc turning towards the camera is brighter and bluer, "
@@ -1601,6 +1617,12 @@ void Application::RenderCompactObjectControls() {
       "The disc's hottest gas, just outside its inner edge, as it is emitted");
   ImGui::SliderFloat("Disc brightness", &p.discBrightness, 0.05f, 20.0f, "%.2f",
                      ImGuiSliderFlags_Logarithmic);
+  ImGui::SliderFloat("Brightness falloff", &p.discFalloff, 0.5f, 4.0f, "%.2f");
+  ImGui::SetItemTooltip("How fast the disc dims outwards: 4 as it would be "
+                        "seen (T^4), less for a broader, more even disc");
+  ImGui::SliderFloat("Colour saturation", &p.discSaturation, 0.0f, 1.0f);
+  ImGui::SetItemTooltip("1 is a blackbody's colour at the gas's temperature, 0 "
+                        "white (as in Interstellar)");
   ImGui::SliderFloat("Opacity", &p.discOpacity, 0.0f, 1.0f);
   ImGui::SliderFloat("Turbulence", &p.discTurbulence, 0.0f, 1.0f);
   ImGui::SliderFloat("Inner radius", &p.discInnerRadius, 1.5f, 20.0f,
@@ -2434,7 +2456,7 @@ void Application::RenderControlsPanel() {
   }
 
   if (ImGui::CollapsingHeader("Scene", ImGuiTreeNodeFlags_DefaultOpen)) {
-    constexpr const char *SCENE_NAMES[] = {"Solar System",    "Galaxy Test",
+    constexpr const char *SCENE_NAMES[] = {"Universe",        "Galaxy Test",
                                            "Black Hole Test", "Pulsar Test",
                                            "Nebula Test",     "Star Test"};
     static_assert(std::size(SCENE_NAMES) == (size_t)SceneMode::Count);

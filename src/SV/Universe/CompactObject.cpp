@@ -33,6 +33,7 @@ namespace SV
 			glm::vec4 surface;  // xyz = a unit vector across the magnetic axis, turning with the star, w = surface detail
 			glm::vec4 glare;    // x = brightness, y = size
 			glm::vec4 skyMap;   // x = the angle across a texel of the sky map's first level (0 until it is baked), y = its last level
+			glm::vec4 discShape; // x = half thickness (0 for a thin sheet), y = brightness falloff, z = colour saturation
 			std::array<glm::vec4, BLACKBODY_TABLE_SIZE> blackbody;
 		};
 
@@ -144,7 +145,19 @@ namespace SV
 
 	CompactObjectParameters GetBlackHolePreset()
 	{
-		return CompactObjectParameters{};
+		CompactObjectParameters p;
+		// A thick disc, white and bright across its width, in a wide, cool glow. Its beaming is
+		// softened so its receding side still glows (as Interstellar's, which had none).
+		p.discModel = DiscModel::Volumetric;
+		p.discFalloff = 1.5f;
+		p.discSaturation = 0.6f;
+		p.discTemperature = 6500.0f;
+		p.dopplerBeaming = 0.45f;
+		p.showJets = false;
+		p.bloom = 1.0f;
+		p.bloomSpread = 0.7f;
+		p.bloomTint = glm::vec3(0.85f, 0.92f, 1.0f);
+		return p;
 	}
 
 	CompactObjectParameters GetPulsarPreset()
@@ -230,6 +243,7 @@ namespace SV
 			glm::vec4(acrossAxis, p.surfaceDetail),
 			glm::vec4(p.glareBrightness, std::max(p.glareSize, 0.05f), 0.0f, 0.0f),
 			glm::vec4(skyMap->IsReady() ? skyMap->GetTexelAngle() : 0.0f, (float)skyMap->GetLevelCount() - 1.0f, 0.0f, 0.0f),
+			glm::vec4(p.discModel == DiscModel::Volumetric ? std::max(p.discThickness, 0.005f) : 0.0f, p.discFalloff, p.discSaturation, 0.0f),
 			BlackbodyTable()
 		};
 		uniformBuffer->Update(&uniforms, sizeof(uniforms));
@@ -245,6 +259,9 @@ namespace SV
 		cmd.Draw(3);
 		cmd.EndRenderPass();
 
-		compositor.Composite(cmd, target, p.brightness, p.bloom, compositeMode, opacity);
+		// The bloom's weight moves from its narrowest level to its widest as it spreads
+		const float spread = std::clamp(p.bloomSpread, 0.0f, 1.0f);
+		const BloomShape bloomShape{ glm::mix(glm::vec3(0.5f, 0.3f, 0.2f), glm::vec3(0.15f, 0.3f, 0.55f), spread), p.bloomTint };
+		compositor.Composite(cmd, target, p.brightness, p.bloom, compositeMode, opacity, bloomShape);
 	}
 }

@@ -2,6 +2,8 @@
 #include <array>
 #include <cstddef>
 
+#include <glm/glm.hpp>
+
 #include "Dahlia/Graphics/GraphicsTypes.h"
 #include "Dahlia/Utilities/Memory.h"
 #include "SV/Graphics/SceneContext.hpp"
@@ -23,6 +25,13 @@ namespace SV
 		Add      // Adds to it (times the opacity), for light over a scene
 	};
 
+	// The bloom's shape: how much each of its levels (narrowest first) adds, and its colour
+	struct BloomShape
+	{
+		glm::vec3 weights{ 0.5f, 0.3f, 0.2f };
+		glm::vec3 tint{ 1.0f };
+	};
+
 	// The last stage of the test scenes: they render HDR radiance into its scene target, which it
 	// blooms (downsampled and blurred at three scales, each wider) and tone maps into a viewport
 	// framebuffer
@@ -42,7 +51,7 @@ namespace SV
 		// Outside a render pass, after the scene target has been rendered; ends with `target`
 		// rendered. `bloom` is the bloom's brightness relative to the scene's.
 		void Composite(DH::CommandList& cmd, DH::Framebuffer& target, float exposure, float bloom,
-					   CompositeMode mode = CompositeMode::Replace, float opacity = 1.0f);
+					   CompositeMode mode = CompositeMode::Replace, float opacity = 1.0f, const BloomShape& shape = {});
 
 	private:
 		static constexpr size_t BLOOM_LEVELS = 3;

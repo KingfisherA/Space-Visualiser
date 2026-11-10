@@ -28,6 +28,8 @@ namespace SV
 		{
 			glm::vec4 params; // x = exposure, y = bloom, zw = 1 / the target's size
 			glm::vec4 blend;  // x = alpha, y = colour scale
+			glm::vec4 levels; // xyz = each bloom level's weight
+			glm::vec4 tint;   // rgb = the bloom's colour
 		};
 
 		constexpr DH::Format HDR_FORMAT = DH::Format::RGBA16F;
@@ -130,7 +132,7 @@ namespace SV
 	}
 
 	void BloomCompositor::Composite(DH::CommandList& cmd, DH::Framebuffer& target, const float exposure, const float bloom,
-									const CompositeMode mode, const float opacity)
+									const CompositeMode mode, const float opacity, const BloomShape& shape)
 	{
 		DH::RenderPassDesc pass;
 		pass.clearColour = glm::vec4(0.0f);
@@ -173,7 +175,8 @@ namespace SV
 		const glm::vec4 output = mode == CompositeMode::Blend ? glm::vec4(opacity, 1.0f, 0.0f, 0.0f)
 								 : mode == CompositeMode::Add ? glm::vec4(1.0f, opacity, 0.0f, 0.0f)
 															  : glm::vec4(1.0f);
-		cmd.PushConstants(CompositePushConstants{ glm::vec4(exposure, bloom, 1.0f / (float)target.GetWidth(), 1.0f / (float)target.GetHeight()), output });
+		cmd.PushConstants(CompositePushConstants{ glm::vec4(exposure, bloom, 1.0f / (float)target.GetWidth(), 1.0f / (float)target.GetHeight()), output,
+														glm::vec4(shape.weights, 0.0f), glm::vec4(shape.tint, 0.0f) });
 		cmd.Draw(3);
 		cmd.EndRenderPass();
 	}

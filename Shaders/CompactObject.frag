@@ -23,10 +23,10 @@ layout(location = 0) out vec4 fragColour;
 // from the object, until it falls through the horizon, lands on the neutron star or leaves for the sky.
 //
 // Along the way it collects the light of:
-//   - the accretion disc, a thin disc in the XZ plane, wherever the ray crosses the plane. Rays
-//     crossing it more than once show the disc's far side bent over and under the object, and
-//     (around a black hole) the thin rings of light that circled it close to the photon sphere
-//     (r = 1.5).
+//   - the accretion disc in the XZ plane: either a thin sheet, wherever the ray crosses the plane,
+//     or a flared slab of gas sampled along the ray as it passes through. Rays crossing it more
+//     than once show the disc's far side bent over and under the object, and (around a black
+//     hole) the thin rings of light that circled it close to the photon sphere (r = 1.5).
 //   - a black hole's jets: glowing gas flowing out from the poles along the y axis
 //   - a neutron star's beams, out from its magnetic poles, and the plasma glowing along its
 //     magnetic field lines
@@ -47,13 +47,15 @@ layout(std140, set = 1, binding = 0) uniform CompactObjectUniforms
     vec4 surface;  // xyz = a unit vector across the magnetic axis, turning with the star, w = surface detail
     vec4 glare;    // x = brightness, y = size
     vec4 skyMap;   // x = the angle across a texel of the sky map's first level (0 until it is baked), y = its last level
+    vec4 discShape; // x = half thickness (scale height / radius; 0 for a thin sheet), y = brightness falloff, z = colour saturation
     vec4 blackbody[BLACKBODY_SAMPLES]; // rgb = colour (luminance 1)
 } uObject;
 
 // The sky, baked (see SkyMap.glsl)
 layout(set = 1, binding = 1) uniform sampler2D uSkyMap;
 
-const int MAX_STEPS = 500;
+// Enough for rays that graze a thick disc, which take short steps through it
+const int MAX_STEPS = 700;
 // Each step moves the ray this fraction of its distance from the object
 const float STEP = 0.05;
 
@@ -65,6 +67,13 @@ const float FLOW_PERIOD = 30.0;
 // log r). Long, thin streaks.
 const float STREAK_LENGTH = 0.8;
 const float STREAK_WIDTH = 0.045;
+// Finer filaments over them, much longer and thinner, for the disc's concentric grain
+const float FILAMENT_LENGTH = 3.0;
+const float FILAMENT_WIDTH = 0.012;
+// A thick disc's gas is sampled out to this many scale heights from its midplane, in steps of this
+// fraction of one
+const float DISC_REACH = 4.0;
+const float DISC_STEP = 0.5;
 // Peak of the thin disc temperature profile x^-3/4 (1 - x^-1/2)^1/4 (x = r / inner radius), at x = 49/36
 const float PROFILE_PEAK = 0.4877;
 
@@ -169,12 +178,17 @@ float DopplerFactor(float speed, vec3 motion, vec3 towardsCamera)
     return 1.0 / (gamma * (1.0 - speed * dot(motion, towardsCamera)));
 }
 
-// How dense the disc's gas is at radius r and angle phi: streaks carried round with the gas
-float DiscStructure(float r, float phi)
+float Resolved(float frequency, float footprint);
+
+// How dense the disc's gas is at radius r and angle phi (about 0 to 1): streaks carried round with
+// the gas, grained with finer filaments while they are larger than `footprint` (a pixel's size at
+// the object)
+float DiscStructure(float r, float phi, float footprint)
 {
     // Kepler: the angular speed of a circular orbit (GM = 1/2 in these units)
     float angularSpeed = sqrt(0.5 / (r * r * r));
-    float density = 0.0;
+    float streaks = 0.0;
+    float filaments = 0.0;
     for (int layer = 0; layer < 2; layer++)
     {
         float t = uObject.centre.w + float(layer) * 0.5 * FLOW_PERIOD;
@@ -182,31 +196,39 @@ float DiscStructure(float r, float phi)
         float age = t - cycle * FLOW_PERIOD;
         float weight = 1.0 - abs(2.0 * age / FLOW_PERIOD - 1.0);
         float angle = phi - angularSpeed * age;
+        vec3 seed = fract(cycle * vec3(0.1373, 0.7311, 0.5197)) * 97.0;
         // Around the orbit on a circle (so it joins up), across it in log r
-        vec3 q = vec3(cos(angle) / STREAK_LENGTH, sin(angle) / STREAK_LENGTH, log(r) / STREAK_WIDTH) +
-                 fract(cycle * vec3(0.1373, 0.7311, 0.5197)) * 97.0;
-        density += weight * Fbm(q);
+        vec2 around = vec2(cos(angle), sin(angle));
+        vec3 q = vec3(around / STREAK_LENGTH, log(r) / STREAK_WIDTH) + seed;
+        streaks += weight * Fbm(q);
+        vec3 f = vec3(around / FILAMENT_LENGTH, log(r) / FILAMENT_WIDTH) + seed.zxy;
+        filaments += weight * (0.65 * Noise(f) + 0.35 * Noise(f * vec3(1.0, 1.0, 2.3) + 31.7));
     }
-    return density;
+    filaments = mix(0.5, filaments, Resolved(1.0 / (FILAMENT_WIDTH * r), footprint));
+    return smoothstep(0.2, 0.8, streaks) * (0.55 + 0.9 * filaments);
 }
 
-// Adds the disc's light where the ray (heading in `direction`) crosses it at `hit`, and dims what
-// is behind it
-void AddDisc(vec3 hit, vec3 direction, inout vec3 light, inout float transmittance)
+// The disc's gas at radius r (in its plane, at angle phi), seen along `direction`: rgb = the light it
+// gives off (as seen, with a whole vertical crossing's worth of gas), a = the opacity of a vertical
+// crossing (0 outside the disc)
+vec4 DiscGas(float r, float phi, vec3 direction, float footprint)
 {
     float inner = uObject.disc.x;
     float outer = uObject.disc.y;
-    float r = length(hit.xz);
     if (r < inner || r > outer)
-        return;
+        return vec4(0.0);
 
-    // The streaks vary the gas's brightness more than its opacity, so the disc stays mostly solid
-    float edges = smoothstep(inner, inner * 1.12, r) * (1.0 - smoothstep(mix(inner, outer, 0.4), outer, r));
-    float structure = smoothstep(0.2, 0.8, DiscStructure(r, atan(hit.z, hit.x)));
+    float structure = DiscStructure(r, phi, footprint);
     float turbulence = uObject.discLook.w;
-    float alpha = clamp(uObject.disc.z * edges * mix(1.0, 0.4 + 0.6 * structure, turbulence), 0.0, 1.0);
+    // Fading out towards the outer edge, where (as it does) the gas breaks up into the densest
+    // streaks, trailing wisps
+    float fade = 1.0 - smoothstep(mix(inner, outer, 0.4), outer, r);
+    float wisps = smoothstep(0.85 - fade, 1.25 - fade, structure) * (1.0 - smoothstep(0.92 * outer, outer, r));
+    float edges = smoothstep(inner, inner * 1.12, r) * mix(fade, wisps, turbulence);
+    // The streaks vary the gas's brightness more than its opacity, so the disc stays mostly solid
+    float alpha = clamp(uObject.disc.z * edges * mix(1.0, 0.4 + 0.6 * structure, turbulence), 0.0, 0.999);
     if (alpha <= 0.0)
-        return;
+        return vec4(0.0);
 
     // The thin disc's temperature: falling outwards, and to nothing at the inner edge (where the gas
     // stops orbiting and falls in)
@@ -216,18 +238,50 @@ void AddDisc(vec3 hit, vec3 direction, inout vec3 light, inout float transmittan
 
     // Seen from the camera: shifted by the gas's orbital motion (anticlockwise seen from +y, at its
     // speed measured by an observer at rest there) and by climbing out of the gravity
-    vec3 orbit = vec3(-hit.z, 0.0, hit.x) / r;
+    vec3 orbit = vec3(-sin(phi), 0.0, cos(phi));
     float speed = min(sqrt(0.5 / max(r - 1.0, 1e-3)), 0.99);
     float doppler = DopplerFactor(speed, orbit, -direction);
     float gravity = sqrt(1.0 - 1.0 / r);
     float shift = mix(1.0, doppler, uObject.discLook.x) * mix(1.0, gravity, uObject.discLook.y);
 
-    // A blackbody's colour at the shifted temperature, and its brightness (bolometric, as T^4: the
-    // shift's fourth power is the beaming)
+    // Its brightness: as the temperature profile to the falloff's power (4, the bolometric T^4,
+    // as it would be seen; less for a broader disc), times the shift's fourth power (the beaming).
+    // Its colour: a blackbody's at the shifted temperature, whitened by the saturation.
     float observed = temperature * shift;
-    float brightness = pow(observed / uObject.discLook.z, 4.0) * mix(1.0, 0.25 + 1.5 * structure, turbulence);
-    light += transmittance * alpha * uObject.disc.w * brightness * Blackbody(observed);
-    transmittance *= 1.0 - alpha;
+    float brightness = pow(profile, uObject.discShape.y) * pow(shift, 4.0) * mix(1.0, 0.25 + 1.5 * structure, turbulence);
+    vec3 colour = mix(vec3(1.0), Blackbody(observed), uObject.discShape.z);
+    return vec4(uObject.disc.w * brightness * colour, alpha);
+}
+
+// A thin disc: adds its light where the ray (heading in `direction`) crosses it at `hit`, and dims
+// what is behind it
+void AddDiscSheet(vec3 hit, vec3 direction, float footprint, inout vec3 light, inout float transmittance)
+{
+    vec4 gas = DiscGas(length(hit.xz), atan(hit.z, hit.x), direction, footprint);
+    light += transmittance * gas.a * gas.rgb;
+    transmittance *= 1.0 - gas.a;
+}
+
+// A thick disc: adds the light of its gas along a step of the ray (`segment` long, heading in
+// `direction`) sampled at p, and dims what is behind it. Its gas falls off from the midplane as a
+// Gaussian, its scale height growing with the radius (the disc flares), and a vertical crossing of
+// it is as opaque as the thin disc.
+void AddDiscVolume(vec3 p, vec3 direction, float segment, float footprint, inout vec3 light, inout float transmittance)
+{
+    float r = length(p.xz);
+    float height = uObject.discShape.x * r;
+    if (abs(p.y) > DISC_REACH * height)
+        return;
+    vec4 gas = DiscGas(r, atan(p.z, p.x), direction, footprint);
+    if (gas.a <= 0.0)
+        return;
+    // Extinction per unit length: the Gaussian, normalised so its column is the vertical crossing's
+    // optical depth
+    float y = p.y / height;
+    float extinction = -log(1.0 - gas.a) * exp(-0.5 * y * y) / (2.5066283 * height);
+    float a = 1.0 - exp(-extinction * segment);
+    light += transmittance * a * gas.rgb;
+    transmittance *= 1.0 - a;
 }
 
 // The jets' width at height h above the disc
@@ -579,6 +633,10 @@ void main()
     bool jets = uObject.jets.x > 0.0;
     bool pulsar = uObject.star.x > 0.0;
     bool magnetosphere = uObject.beams.w > 0.0;
+    bool disc = uObject.disc.y > 0.0;
+    bool thickDisc = disc && uObject.discShape.x > 0.0;
+    // A pixel's size at the object, for the disc's finest detail
+    float discFootprint = uObject.sky.z * length(position);
     // A black hole's horizon, or the neutron star's surface
     float surface = max(uObject.star.x, 1.0);
     float dither = Dither(gl_FragCoord.xy);
@@ -617,6 +675,14 @@ void main()
             float width = JetWidth(abs(position.y));
             stepLength = min(stepLength, max(0.4 * width, length(position.xz) - 2.5 * width));
         }
+        // Short enough in a thick disc to follow its gas's fall from the midplane (and not to step
+        // over it)
+        float discR = length(position.xz);
+        if (thickDisc && discR > 0.8 * uObject.disc.x && discR < 1.3 * uObject.disc.y)
+        {
+            float height = uObject.discShape.x * discR;
+            stepLength = min(stepLength, max(DISC_STEP * height, abs(position.y) - (DISC_REACH - 1.0) * height));
+        }
         // The field lines are sampled where each step starts, with steps short enough near them to
         // follow their profile (and not to step over them)
         vec3 lines = vec3(0.0);
@@ -649,10 +715,14 @@ void main()
             light += transmittance * JetEmission(midpoint, normalize(velocity)) * segment;
         if (pulsar)
             light += transmittance * (lines + (uObject.beams.x > 0.0 ? BeamEmission(midpoint) : vec3(0.0))) * segment;
-        if (position.y * next.y < 0.0)
+        if (thickDisc)
+        {
+            AddDiscVolume(midpoint, normalize(velocity), segment, discFootprint, light, transmittance);
+        }
+        else if (disc && position.y * next.y < 0.0)
         {
             float f = position.y / (position.y - next.y);
-            AddDisc(mix(position, next, f), normalize(mix(velocity, nextVelocity, f)), light, transmittance);
+            AddDiscSheet(mix(position, next, f), normalize(mix(velocity, nextVelocity, f)), discFootprint, light, transmittance);
         }
 
         position = next;

@@ -26,6 +26,12 @@ namespace SV
 		NeutronStar, // A pulsar
 	};
 
+	enum class DiscModel
+	{
+		ThinSheet,  // Infinitely thin, shaded where each ray crosses its plane
+		Volumetric, // A flared slab of gas, sampled along each ray
+	};
+
 	// The look of a black hole or a neutron star, its accretion disc and its jets or beams. Lengths are
 	// in Schwarzschild radii (a black hole's horizon has a radius of 1) and times in the time light
 	// takes to cross one. The object is at the origin, with the disc in the XZ plane, turning
@@ -71,6 +77,15 @@ namespace SV
 		float discOpacity = 0.85f;
 		// How much the gas's clumps and streaks show (0 for a smooth disc)
 		float discTurbulence = 0.6f;
+		// A thin sheet, or a flared slab of gas sampled along each ray (softer, with a glowing band
+		// edge-on, but slower), and the slab's scale height as a fraction of the radius
+		DiscModel discModel = DiscModel::ThinSheet;
+		float discThickness = 0.03f;
+		// How fast its brightness falls outwards: as the temperature to this power (4, its T^4, as it
+		// would be seen; less for a broader, more even disc)
+		float discFalloff = 4.0f;
+		// Its colour: a blackbody's at its temperature (1), or whiter (0, as in Interstellar)
+		float discSaturation = 1.0f;
 		// Simulated time per real second: how fast the disc turns and the jets flow
 		float timeScale = 8.0f;
 
@@ -93,13 +108,16 @@ namespace SV
 
 		// The glow of the brightest light (as scattered in a camera's lens), and the exposure
 		float bloom = 0.5f;
+		// How far the glow spreads: 0 tight, 1 a wide halo (over the black hole's shadow too)
+		float bloomSpread = 0.0f;
+		glm::vec3 bloomTint{ 1.0f };
 		float brightness = 1.0f;
 
 		// The fraction of the viewport's resolution the rays are traced at
 		float renderScale = 1.0f;
 	};
 
-	// A black hole with a disc and jets, as in Interstellar (with its jets)
+	// A black hole with a thick, white disc in a wide glow, as in Interstellar (but Doppler beamed)
 	[[nodiscard]] CompactObjectParameters GetBlackHolePreset();
 	// A pulsar feeding from a disc (an X-ray pulsar), with its beams and magnetosphere
 	[[nodiscard]] CompactObjectParameters GetPulsarPreset();

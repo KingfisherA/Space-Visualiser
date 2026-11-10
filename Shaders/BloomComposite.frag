@@ -13,6 +13,8 @@ layout(push_constant) uniform CompositePushConstants
 {
     vec4 params; // x = exposure, y = bloom, zw = 1 / the target's size
     vec4 blend;  // x = alpha (to blend over the target), y = colour scale (to add to it)
+    vec4 levels; // xyz = each bloom level's weight (narrowest first)
+    vec4 tint;   // rgb = the bloom's colour
 } uComposite;
 
 layout(location = 0) out vec4 fragColour;
@@ -20,7 +22,8 @@ layout(location = 0) out vec4 fragColour;
 void main()
 {
     vec2 uv = gl_FragCoord.xy * uComposite.params.zw;
-    vec3 bloom = 0.5 * texture(uBloom0, uv).rgb + 0.3 * texture(uBloom1, uv).rgb + 0.2 * texture(uBloom2, uv).rgb;
+    vec3 bloom = uComposite.tint.rgb * (uComposite.levels.x * texture(uBloom0, uv).rgb + uComposite.levels.y * texture(uBloom1, uv).rgb +
+                                        uComposite.levels.z * texture(uBloom2, uv).rgb);
     vec3 radiance = texture(uScene, uv).rgb + uComposite.params.y * bloom;
     vec3 colour = pow(vec3(1.0) - exp(-max(radiance, vec3(0.0)) * uComposite.params.x), vec3(1.0 / 2.2));
     fragColour = vec4(colour * uComposite.blend.y, uComposite.blend.x);
