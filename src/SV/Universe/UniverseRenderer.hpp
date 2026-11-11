@@ -9,6 +9,7 @@
 #include "SV/Graphics/BloomCompositor.hpp"
 #include "SV/Graphics/SceneContext.hpp"
 #include "SV/Universe/Catalogue.hpp"
+#include "SV/Universe/Exoplanets.hpp"
 
 namespace DH
 {
@@ -43,6 +44,7 @@ namespace SV
 		float zoom = 1.0f;           // The camera's distance from its centre (pc)
 		double time = 0.0;           // Seconds, for the pulsars
 		double deltaTime = 0.0;      // Since the last frame (s), for the close-ups' motion
+		double days = 0.0;           // The simulation's date (days since J2000.0), for exoplanets' orbits
 		// How much of the Sun to draw as a point: 0 while the solar system draws it
 		float sunVisibility = 0.0f;
 		// For the stars close up: the scene's animation times (FrameUniforms::times) and exposure
@@ -124,6 +126,11 @@ namespace SV
 		bool showNeutronStars = true;
 		bool showBlackHoles = true;
 		bool showCloseUps = true;
+		bool showClusters = true;
+		float clusterBrightness = 1.0f;
+		bool showExoplanets = true;
+		// The planetary systems (the one nearest the camera drawn close up)
+		[[nodiscard]] const ExoplanetRenderer* GetExoplanets() const { return exoplanets.get(); }
 		// Draws the catalogue's stars close up (as the solar system draws the Sun): set to show them
 		sRef<StarRenderer> starRenderer;
 
@@ -224,6 +231,29 @@ namespace SV
 		size_t galaxyCount = 0;
 		sRef<DH::Buffer> nebulaBuffer;
 		size_t nebulaCount = 0;
+		sRef<DH::Buffer> clusterBuffer;
+		size_t clusterCount = 0;
+		sRef<DH::GraphicsPipeline> clusterPipeline;
+
+		// The globular cluster the camera is nearest (in its radii), drawn close up as stars in 3D
+		// (a Plummer sphere, CLUSTER_STARS of them around a unit radius in clusterStarBuffer)
+		struct GlobularPoint
+		{
+			glm::dvec3 position{ 0.0 };
+			float radius = 1.0f;     // Half-light (pc)
+			float luminosity = 1.0f;
+			glm::vec3 colour{ 1.0f };
+		};
+		std::vector<GlobularPoint> globulars;
+		sRef<DH::Buffer> clusterStarBuffer;
+		size_t clusterStarCount = 0;
+		sRef<DH::GraphicsPipeline> clusterStarPipeline;
+		// The globular shown close up this frame, and how far it has faded in
+		const GlobularPoint* closeUpGlobular = nullptr;
+		float globularPresence = 0.0f;
+
+		uRef<ExoplanetRenderer> exoplanets;
+		LocalFrame exoplanetFrame;
 
 		sRef<DH::Buffer> uniformBuffer;
 		sRef<DH::Texture3D> noiseTexture;

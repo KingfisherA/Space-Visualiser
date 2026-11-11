@@ -32,16 +32,23 @@ layout(std140, set = 0, binding = 0) uniform UniverseUniforms
     // The stars shown close up (xyz = their positions' high parts), and how much of each of their
     // points is still drawn (w)
     vec4 hiddenStars[MAX_STAR_CLOSE_UPS];
+    vec4 clusters;      // x = star clusters' surface gain, y = their points' gain
+    // The globular cluster shown close up (xyz = its position's high part), and how much of its
+    // sprite's stars is still drawn (w)
+    vec4 hiddenCluster;
 } uUniverse;
 
 // Four channels of tileable fBm, each spread evenly over [0, 1] (shared with the galaxy and nebulae)
 layout(set = 0, binding = 1) uniform sampler3D uNoise;
 
-// Mirrors UniversePushConstants in src/SV/Universe/UniverseRenderer.cpp
+// Mirrors UniversePushConstants in src/SV/Universe/UniverseRenderer.cpp (shaders with push constants
+// of their own define UNIVERSE_CUSTOM_PUSH_CONSTANTS first)
+#ifndef UNIVERSE_CUSTOM_PUSH_CONSTANTS
 layout(push_constant) uniform UniversePushConstants
 {
     vec4 pass; // x = which pass (PASS_*)
 } uPass;
+#endif
 
 const int PASS_POINTS = 0;         // Stars, the Sun, neutron stars and black holes
 const int PASS_GALAXY_POINTS = 1;  // Galaxies too small to see as sprites
@@ -49,6 +56,8 @@ const int PASS_GALAXY_DISCS = 2;   // Spiral and irregular galaxies' discs
 const int PASS_GALAXY_SPHEROIDS = 3; // Elliptical galaxies, and spirals' bulges
 const int PASS_NEBULA_POINTS = 4;
 const int PASS_NEBULA_SPRITES = 5;
+const int PASS_CLUSTER_POINTS = 6;  // Star clusters too small to see as sprites
+const int PASS_CLUSTER_SPRITES = 7;
 
 // Mirrors SV::SpriteShape in src/SV/Universe/Catalogue.hpp
 const int SHAPE_SPIRAL = 0;

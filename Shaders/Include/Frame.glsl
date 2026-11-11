@@ -1,6 +1,8 @@
 #ifndef SV_FRAME_GLSL
 #define SV_FRAME_GLSL
 
+#include "ToneMapping.glsl"
+
 // Bodies that can cast shadows (eclipses), at most this many
 const int MAX_OCCLUDERS = 16;
 
@@ -14,7 +16,7 @@ layout(std140, set = 0, binding = 0) uniform FrameUniforms
     vec4 cameraCentre;   // xyz = the point the camera orbits
     vec4 sun;            // xyz = the Sun's position in world space, w = the Sun's radius
     vec4 times;          // x = planet animation time, y = star animation time
-    vec4 display;        // x = exposure
+    vec4 display;        // x = exposure, z = aurorae's brightness, w = tone map operator (TONE_MAP_*)
     vec4 occluderCount;  // x = the number of occluders
     // xyz = centre in world space, w = radius (negative for a body whose atmosphere bends reddened
     // sunlight into its shadow, like Earth's in a lunar eclipse)
@@ -24,7 +26,7 @@ layout(std140, set = 0, binding = 0) uniform FrameUniforms
 // Maps scene radiance to display colour
 vec3 ToneMap(vec3 radiance)
 {
-    return pow(vec3(1.0) - exp(-radiance * uFrame.display.x), vec3(1.0 / 2.2));
+    return ApplyToneMap(radiance, uFrame.display.x, uFrame.display.w);
 }
 
 // Sunlight reaching `point` past the bodies between it and the Sun: 1 in full sunlight, falling

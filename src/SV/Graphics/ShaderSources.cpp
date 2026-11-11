@@ -93,6 +93,36 @@ namespace
 	const uint32_t kUniverseSpritesFrag[] =
 #include "UniverseSprites.frag.inc"
 		;
+	const uint32_t kOrbitVert[] =
+#include "Orbit.vert.inc"
+		;
+	const uint32_t kOrbitFrag[] =
+#include "Orbit.frag.inc"
+		;
+	const uint32_t kCometVert[] =
+#include "Comet.vert.inc"
+		;
+	const uint32_t kCometFrag[] =
+#include "Comet.frag.inc"
+		;
+	const uint32_t kUniverseClustersVert[] =
+#include "UniverseClusters.vert.inc"
+		;
+	const uint32_t kUniverseClustersFrag[] =
+#include "UniverseClusters.frag.inc"
+		;
+	const uint32_t kClusterStarsVert[] =
+#include "ClusterStars.vert.inc"
+		;
+	const uint32_t kExposureMeterFrag[] =
+#include "ExposureMeter.frag.inc"
+		;
+	const uint32_t kExoplanetVert[] =
+#include "Exoplanet.vert.inc"
+		;
+	const uint32_t kExoplanetFrag[] =
+#include "Exoplanet.frag.inc"
+		;
 	const uint32_t kFullscreenVert[] =
 #include "Fullscreen.vert.inc"
 		;
@@ -144,6 +174,16 @@ namespace
 		{ "UniversePoints.frag", kUniversePointsFrag },
 		{ "UniverseSprites.vert", kUniverseSpritesVert },
 		{ "UniverseSprites.frag", kUniverseSpritesFrag },
+		{ "Orbit.vert", kOrbitVert },
+		{ "Orbit.frag", kOrbitFrag },
+		{ "Comet.vert", kCometVert },
+		{ "Comet.frag", kCometFrag },
+		{ "UniverseClusters.vert", kUniverseClustersVert },
+		{ "UniverseClusters.frag", kUniverseClustersFrag },
+		{ "ClusterStars.vert", kClusterStarsVert },
+		{ "ExposureMeter.frag", kExposureMeterFrag },
+		{ "Exoplanet.vert", kExoplanetVert },
+		{ "Exoplanet.frag", kExoplanetFrag },
 		{ "Fullscreen.vert", kFullscreenVert },
 		{ "Transmittance.frag", kTransmittanceFrag },
 		{ "DirectIrradiance.frag", kDirectIrradianceFrag },

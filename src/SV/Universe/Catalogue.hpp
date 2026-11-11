@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -32,6 +33,9 @@ namespace SV
 		HIIRegion,
 		SupernovaRemnant,
 		Galaxy,
+		OpenCluster,
+		GlobularCluster,
+		PlanetarySystem, // A star with known exoplanets
 		Count
 	};
 
@@ -107,6 +111,56 @@ namespace SV
 		float luminosity = 0.0f;  // Solar luminosities (stars and nebulae: V band, galaxies: B band)
 		// Which landmarks are labelled first where they would overlap (higher first)
 		float priority = 0.0f;
+		float temperature = 0.0f; // Stars' surfaces (K; 0 if unknown)
+	};
+
+	// A star cluster: an open cluster (Hunt & Reffert 2023) or a globular cluster (Harris 2010)
+	struct StarCluster
+	{
+		glm::dvec3 position{ 0.0 };
+		bool globular = false;
+		float radius = 1.0f;      // Half-light radius (pc)
+		float coreRadius = 0.0f;  // Globulars' King core radius (pc)
+		float tidalRadius = 0.0f; // Out to where its stars are bound (pc)
+		float luminosity = 1.0f;  // V band, in solar luminosities (after the dust in front of it)
+		float temperature = 6000.0f; // The colour of its light (K)
+		float seed = 0.0f;        // [0, 1): varies its stars
+		// Open clusters near enough that their bright stars are the catalogue's own (drawn only as
+		// those stars)
+		bool resolvedByStars = false;
+	};
+
+	// A planet of another star (NASA Exoplanet Archive). Values it doesn't measure are assumed, and
+	// flagged.
+	struct Exoplanet
+	{
+		std::string name;
+		double semiMajorAxis = 0.0;  // AU
+		double eccentricity = 0.0;
+		double period = 0.0;         // Days
+		double inclination = 90.0;   // Degrees, of its orbit to the sky (90 seen edge on, as transiting planets are)
+		double argumentOfPeriastron = 0.0; // Degrees
+		double transitTime = 0.0;    // A transit's middle (days since J2000.0), if it transits
+		bool transits = false;
+		float radius = 1.0f;         // Earth radii
+		float mass = 0.0f;           // Earth masses (0 if unknown)
+		float temperature = 0.0f;    // Equilibrium (K)
+		int discoveryYear = 0;
+		std::string discoveryMethod;
+		bool assumedRadius = false, assumedEccentricity = false, assumedInclination = false, assumedTemperature = false,
+			 assumedOrbit = false;
+	};
+
+	// A star with known planets
+	struct PlanetarySystemEntry
+	{
+		std::string host;
+		glm::dvec3 position{ 0.0 }; // pc (the catalogue star's, if it is one of them)
+		float starRadius = 1.0f;    // Solar radii
+		float starTemperature = 5772.0f;
+		float starMass = 1.0f;      // Solar masses
+		float starLuminosity = 1.0f; // Bolometric, solar
+		std::vector<Exoplanet> planets;
 	};
 
 	// Everything parsed from the catalogue files (see Tools/Catalogues/download_catalogues.py)
@@ -117,6 +171,12 @@ namespace SV
 		std::vector<ExtendedObject> nebulae;
 		std::vector<ExtendedObject> galaxies;
 		std::vector<CatalogueLandmark> landmarks;
+		std::vector<StarCluster> clusters;
+		std::vector<PlanetarySystemEntry> planetarySystems;
+		// The stars by their Hipparcos and Henry Draper numbers (indices into stars), for matching
+		// other catalogues' stars to them
+		std::unordered_map<long, size_t> starsByHip;
+		std::unordered_map<long, size_t> starsByHd;
 		// What was loaded (or couldn't be), one line per file
 		std::vector<std::string> report;
 	};

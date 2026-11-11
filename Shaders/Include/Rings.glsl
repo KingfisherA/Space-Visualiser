@@ -5,8 +5,8 @@
 // shadows and ringshine).
 //
 // Before including, define:
-//   RING_MAP                 sampler2D: the ring map, a radial profile of the rings of macroscopic
-//                            particles from the inner to the outer radius (only v = 0.5 is read).
+//   RING_MAP                 sampler2D: the ring map (half floats), a radial profile of the rings of
+//                            macroscopic particles from the inner to the outer radius (only v = 0.5 is read).
 //                            A = opacity seen face on, RGB = the particles' albedo (gamma 2.2)
 //                            multiplied by the opacity. See src/SV/Universe/Rings.hpp.
 //   TRANSMITTANCE_TEXTURE    the planet's precomputed atmospheric transmittance
@@ -41,7 +41,15 @@ float HenyeyGreenstein(float cosTheta, float g)
 //  - Micron sized dust, which diffracts light strongly forwards. Dusty, optically thin regions (the
 //    D, C and F rings and the Cassini Division) therefore glow when seen against the Sun, while the
 //    dense B ring blocks the light and goes dark (as in Cassini's "In Saturn's Shadow" mosaic).
-const float RING_PARTICLE_G = -0.35;
+//
+// The macroscopic particles scatter as Lambert spheres (full when seen from the Sun's direction,
+// crescents at high phase), plus a little light scattered between particles that softens the dark
+// crescents. Seen with the Sun behind, the rings brighten sharply: the opposition surge, from the
+// particles hiding their own shadows and coherent backscattering (Hapke 2002; Saturn's rings
+// brighten by about half in the last few degrees, French et al. 2007).
+const float RING_PARTICLE_DIFFUSE = 0.15;
+const float RING_SURGE_AMPLITUDE = 0.6;
+const float RING_SURGE_WIDTH = 0.03; // tan(phase / 2) at the half width
 const float RING_DUST_G = 0.6;
 const float RING_DUST_ALBEDO = 0.8;
 // Fraction of the dust's scattering in its narrow diffraction peak (the aureole)
@@ -54,6 +62,23 @@ float DustPhase(float cosTheta, float sunAngularRadius)
 {
     float gAureole = 1.0 - max(2.0 * sunAngularRadius, 0.05);
     return mix(HenyeyGreenstein(cosTheta, RING_DUST_G), HenyeyGreenstein(cosTheta, gAureole), RING_DUST_AUREOLE);
+}
+
+// Phase function of the macroscopic particles, normalised to an average of 1 over the sphere.
+// cosTheta is the cosine of the scattering angle (as for HenyeyGreenstein).
+float ParticlePhase(float cosTheta)
+{
+    float phaseAngle = min(acos(clamp(-cosTheta, -1.0, 1.0)), PI - 1e-3);
+    float lambertSphere = 8.0 / (3.0 * PI) * (sin(phaseAngle) + (PI - phaseAngle) * cos(phaseAngle));
+    float surge = 1.0 + RING_SURGE_AMPLITUDE / (1.0 + tan(0.5 * phaseAngle) / RING_SURGE_WIDTH);
+    return mix(lambertSphere, 1.0, RING_PARTICLE_DIFFUSE) * surge;
+}
+
+// Chandrasekhar's H function for isotropic scattering, per colour channel (Hapke's approximation,
+// within 4%)
+vec3 ChandrasekharH(float x, vec3 albedo)
+{
+    return (1.0 + 2.0 * x) / (1.0 + 2.0 * x * sqrt(max(1.0 - albedo, 0.0)));
 }
 
 struct RingSample
@@ -73,7 +98,8 @@ RingSample SampleRings(float radius, float innerRadius, float outerRadius, float
     RingSample ring;
     float opacity = min(texel.a, 0.995);
     ring.opticalDepth = -log(1.0 - opacity);
-    ring.albedo = min(pow(texel.rgb / max(texel.a, 0.02), vec3(2.2)), vec3(0.9));
+    // (The map is of half floats, so the albedo holds however thin the ring)
+    ring.albedo = min(pow(texel.rgb / max(texel.a, 1e-4), vec3(2.2)), vec3(0.9));
     // Thin rings are dustier than dense ones. Rings of dark particles (Uranus' and Neptune's) are
     // dust poor where they are dense; their dust is in the dust map.
     ring.dustFraction = (0.02 + 0.28 * (1.0 - smoothstep(0.05, 0.6, ring.opticalDepth))) *
@@ -81,11 +107,14 @@ RingSample SampleRings(float radius, float innerRadius, float outerRadius, float
     return ring;
 }
 
-// Bidirectional reflectance of a ring layer as I/F, from single scattering in a thin plane
-// parallel slab (Chandrasekhar 1960; as used for Saturn's rings by Cuzzi et al.).
+// Bidirectional reflectance of a ring layer as I/F, from scattering in a thin plane parallel slab
+// (Chandrasekhar 1960; as used for Saturn's rings by Cuzzi et al.).
 //   toSun, toViewer: unit vectors in planet space (the ring normal is +-y)
 // Light reaching the viewer on the lit face is diffusely reflected; on the unlit face it is
-// diffusely transmitted through the layer.
+// diffusely transmitted through the layer. Single scattering is exact for the slab; light
+// scattered more than once (which brightens the dense, bright B ring by a third or more) is that
+// of a semi-infinite isotropic layer, H(mu) H(mu0) - 1, faded out as the layer thins (as tau^2,
+// the chance of a second scattering) and, on the unlit face, as the light diffuses through it.
 vec3 RingReflectance(RingSample ring, vec3 toSun, vec3 toViewer, float sunAngularRadius)
 {
     float mu0 = max(abs(toSun.y), 1e-3);    // Incidence
@@ -94,25 +123,30 @@ vec3 RingReflectance(RingSample ring, vec3 toSun, vec3 toViewer, float sunAngula
 
     // Scattering angle: 0 when looking towards the Sun through the rings (forward scattering)
     float cosTheta = -dot(toSun, toViewer);
-    vec3 albedoPhase = (1.0 - ring.dustFraction) * ring.albedo * HenyeyGreenstein(cosTheta, RING_PARTICLE_G) +
+    vec3 particleAlbedo = (1.0 - ring.dustFraction) * ring.albedo;
+    vec3 albedoPhase = particleAlbedo * ParticlePhase(cosTheta) +
                        ring.dustFraction * RING_DUST_ALBEDO * DustPhase(cosTheta, sunAngularRadius);
 
+    bool litFace = toSun.y * toViewer.y > 0.0;
     float slab;
-    if (toSun.y * toViewer.y > 0.0)
+    if (litFace)
     {
-        // Lit face
         slab = mu0 / (mu + mu0) * (1.0 - exp(-tau * (1.0 / mu + 1.0 / mu0)));
     }
     else if (abs(mu - mu0) > 1e-3)
     {
-        // Unlit face
         slab = mu0 / (mu - mu0) * (exp(-tau / mu) - exp(-tau / mu0));
     }
     else
     {
         slab = tau / mu * exp(-tau / mu);
     }
-    return albedoPhase * 0.25 * slab;
+
+    float thickness = 1.0 - exp(-tau * (1.0 / mu + 1.0 / mu0));
+    float multipleShare = thickness * thickness * (litFace ? 1.0 : exp(-tau));
+    vec3 multiple = particleAlbedo * mu0 / (mu + mu0) *
+                    (ChandrasekharH(mu, particleAlbedo) * ChandrasekharH(mu0, particleAlbedo) - 1.0);
+    return 0.25 * (albedoPhase * slab + multiple * multipleShare);
 }
 
 // Fraction of light from the planet's Sun-facing side that passes the ring layer, seen at emission
@@ -164,6 +198,119 @@ vec3 RingShadow(vec3 p, vec3 toSun, float innerRadius, float outerRadius, float 
     float lod = log2(max(blur * float(textureSize(RING_MAP, 0).x), 1.0));
     RingSample ring = SampleRings(hitRadius, innerRadius, outerRadius, lod);
     return vec3(RingTransmittance(ring, abs(toSun.y)));
+}
+
+// The planet's mean albedo (linear), from its diffuse map's coarsest mip level (a texel of the map's
+// mean display colour) and the map's albedo scale. Lights the rings with planetshine.
+vec3 GlobeAlbedo(sampler2D diffuseMap, float albedoScale)
+{
+    return pow(textureLod(diffuseMap, vec2(0.5), 16.0).rgb, vec3(2.2)) * albedoScale;
+}
+
+// I/F of the rings at p (planet space, in the ring plane) lit by the planet's day side
+// ("Saturnshine"), relative to the solar irradiance. The planet is a Lambert sphere of albedo
+// `globeAlbedo`, so its geometric albedo is 2/3 of that; it lights the point with its phase at the
+// point. The half of its disc above the ring plane lights the north face and the half below the
+// south face, each from the elevation of its centroid (4 / 3 pi of the disc's angular radius).
+// This is most of the light on the unlit face near the planet, and on rings in the planet's shadow.
+vec3 PlanetshineReflectance(RingSample ring, vec3 p, vec3 toSun, vec3 toViewer, vec3 globeAlbedo)
+{
+    float d = max(length(p), 1.0);
+    vec3 outwards = p / d;
+    float phaseAngle = acos(clamp(dot(toSun, outwards), -1.0, 1.0));
+    float phase = (sin(phaseAngle) + (PI - phaseAngle) * cos(phaseAngle)) / PI;
+    vec3 irradiance = (2.0 / 3.0) * globeAlbedo * phase / (d * d);
+
+    float discRadius = asin(1.0 / d);
+    float elevation = tan(4.0 / (3.0 * PI) * discRadius);
+    vec3 fromAbove = normalize(vec3(-outwards.x, elevation, -outwards.z));
+    vec3 fromBelow = normalize(vec3(-outwards.x, -elevation, -outwards.z));
+    // (The disc's size, rather than the Sun's, blurs the dust's forward peak, up to its broad lobe)
+    float sourceRadius = min(discRadius, 0.25);
+    return 0.5 * irradiance * (RingReflectance(ring, fromAbove, toViewer, sourceRadius) +
+                               RingReflectance(ring, fromBelow, toViewer, sourceRadius));
+}
+
+// The light the main rings at p (planet space) send towards the viewer: rgb = radiance (in the
+// units ToneMap expects), a = opacity. `sunlight` is the sunlight reaching p past the planet
+// (PlanetShadow).
+vec4 RingLight(RingSample ring, vec3 p, vec3 toSun, vec3 toViewer, float sunAngularRadius, vec3 sunlight, vec3 globeAlbedo)
+{
+    vec3 reflectance = RingReflectance(ring, toSun, toViewer, sunAngularRadius) * sunlight +
+                       PlanetshineReflectance(ring, p, toSun, toViewer, globeAlbedo);
+    vec3 radiance = reflectance * ATMOSPHERE.solar_irradiance / PI;
+    return vec4(radiance, 1.0 - RingTransmittance(ring, abs(toViewer.y)));
+}
+
+// The ray from the camera through `point` (both in planet space), camera + s (point - camera),
+// against the planet (the unit sphere in sphere space). s is unchanged by squashing to sphere space,
+// so the ring shader (point on the rings, s = 1) and the planet shader agree on what is in front.
+//   sGround: where the ray reaches the ground, or (if it misses) its closest approach
+//   closest: the closest approach to the planet's centre, in radii (in sphere space)
+void GlobeRay(vec3 camera, vec3 point, float polarRatio, out float sGround, out float closest)
+{
+    vec3 origin = ToSphereSpace(camera, polarRatio);
+    vec3 along = ToSphereSpace(point - camera, polarRatio);
+    float a = max(dot(along, along), 1e-20);
+    float b = dot(origin, along);
+    float sClosest = -b / a;
+    closest = length(origin + along * sClosest);
+    float halfChord2 = (1.0 - closest * closest) / a;
+    sGround = halfChord2 >= 0.0 ? sClosest - sqrt(halfChord2) : sClosest;
+}
+
+// The share of a pixel covered by the planet's ground, from the ray's closest approach and its
+// change across the pixel (fwidth, taken in uniform control flow), so the limb is antialiased
+float GroundCoverage(float sGround, float closest, float closestWidth)
+{
+    if (sGround <= 0.0)
+        return 0.0; // Behind the camera
+    return clamp((1.0 - closest) / max(closestWidth, 1e-7) + 0.5, 0.0, 1.0);
+}
+
+// Random numbers in [0, 1) from integers (Hugo Elias' hash)
+float RingHash(int n)
+{
+    uint x = uint(n);
+    x = (x << 13u) ^ x;
+    x = x * (x * x * 15731u + 789221u) + 1376312589u;
+    return float(x & 0x7fffffffu) / 2147483647.0;
+}
+
+// Smooth 1D value noise in [-1, 1]
+float RingNoise(float x)
+{
+    float cell = floor(x);
+    float t = x - cell;
+    t = t * t * (3.0 - 2.0 * t);
+    int i = int(cell);
+    return mix(RingHash(i), RingHash(i + 1), t) * 2.0 - 1.0;
+}
+
+// The rings' structure finer than the ring map's texels (`texelWidth`, radii), which Cassini saw at
+// every scale down to a few hundred metres: a factor on the optical depth, 1 on average. Each octave
+// fades in only where it is resolved (`pixelWidth` is a pixel's radial footprint), so it doesn't
+// shimmer, and where the map's own detail has run out.
+float RingFineStructure(float radius, float texelWidth, float pixelWidth)
+{
+    const float AMPLITUDE = 0.45;
+    float frequency = 0.5 / texelWidth; // Cycles per radius
+    float amplitude = AMPLITUDE;
+    float logDepth = 0.0;
+    float variance = 0.0;
+    for (int i = 0; i < 5; i++)
+    {
+        float resolved = 1.0 - smoothstep(0.3, 0.8, frequency * pixelWidth);
+        if (resolved <= 0.0)
+            break;
+        float weight = amplitude * resolved;
+        logDepth += weight * RingNoise(radius * frequency + float(i) * 37.1);
+        variance += weight * weight;
+        frequency *= 2.3;
+        amplitude *= 0.7;
+    }
+    // (Value noise has a variance of about 0.2; this keeps the mean optical depth)
+    return exp(logDepth - 0.5 * 0.2 * variance);
 }
 
 // Irradiance on the point p (planet space, surface normal `normal`) from sunlight scattered by the

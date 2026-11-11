@@ -5,10 +5,13 @@
 layout(set = 1, binding = 0) uniform sampler2D uGlow;
 layout(set = 1, binding = 1) uniform sampler2D uStars;
 
+#include "ToneMapping.glsl"
+
 // Mirrors CompositePushConstants in src/SV/Universe/Galaxy.cpp
 layout(push_constant) uniform CompositePushConstants
 {
-    vec4 params; // x = exposure, y = 1 to add the radiance (times the exposure) to an HDR target instead
+    vec4 params; // x = exposure, y = 1 to add the radiance (times the exposure) to an HDR target instead,
+                 // z = tone map operator (TONE_MAP_*)
 } uComposite;
 
 layout(location = 0) out vec4 fragColour;
@@ -57,7 +60,7 @@ void main()
     }
     else
     {
-        vec3 colour = pow(vec3(1.0) - exp(-max(radiance, vec3(0.0)) * uComposite.params.x), vec3(1.0 / 2.2));
+        vec3 colour = ApplyToneMap(radiance, uComposite.params.x, uComposite.params.z);
         // Dithered by less than one level, so the halo's smooth falloff doesn't band in 8 bits
         fragColour = vec4(colour + vec3((Dither(gl_FragCoord.xy) - 0.5) / 255.0), 1.0);
     }

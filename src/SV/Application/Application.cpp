@@ -6,10 +6,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <iostream>
 #include <limits>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -28,14 +30,17 @@
 #include "Dahlia/Graphics/GraphicsPipeline.h"
 #include "Dahlia/Graphics/Texture.h"
 #include "Dahlia/Maths/Geometry.h"
+#include "Dahlia/Maths/Maths.h"
 #include "Dahlia/Platform/GPUContext.h"
 #include "SV/Application/SplashScreen.hpp"
 #include "SV/Graphics/AsyncTexture.hpp"
+#include "SV/Graphics/DisplaySettings.hpp"
 #include "SV/Graphics/ShaderSources.hpp"
 #include "SV/Platform/Trackpad.hpp"
 #include "SV/Universe/CompactObject.hpp"
 #include "SV/Universe/Galaxy.hpp"
 #include "SV/Universe/MoonData.hpp"
+#include "SV/Universe/Moon.hpp"
 #include "SV/Universe/Nebula.hpp"
 #include "SV/Universe/PlanetarySystem.hpp"
 #include "SV/Universe/SolarSystem.hpp"
@@ -69,6 +74,37 @@ constexpr float GRID_FADE_SPACINGS = 40.0f;
 // The finer scale's spacing is at most the zoom divided by this
 constexpr float GRID_SPACINGS_PER_ZOOM = 30.0f;
 constexpr float GRID_OPACITY = 0.35f;
+
+// Orbit lines: their opacity at the body (planets' and moons'), fading in as an
+// orbit grows from ORBIT_MIN_PIXELS to ORBIT_FULL_PIXELS across (its semi-major
+// axis on screen), and out as the camera comes within ORBIT_NEAR_RADII to
+// ORBIT_FAR_RADII of the body's radius (where the line would cross its disc)
+constexpr float ORBIT_OPACITY = 0.45f;
+constexpr float MOON_ORBIT_OPACITY = 0.35f;
+constexpr float ORBIT_MIN_PIXELS = 12.0f;
+constexpr float ORBIT_FULL_PIXELS = 40.0f;
+constexpr float ORBIT_NEAR_RADII = 3.0f;
+constexpr float ORBIT_FAR_RADII = 12.0f;
+const glm::vec3 PLANET_ORBIT_COLOUR(0.45f, 0.62f, 1.0f);
+const glm::vec3 DWARF_PLANET_ORBIT_COLOUR(0.78f, 0.64f, 0.46f);
+const glm::vec3 MOON_ORBIT_COLOUR(0.66f, 0.68f, 0.74f);
+const glm::vec3 COMET_ORBIT_COLOUR(0.45f, 0.85f, 0.8f);
+
+// The time scale's range (simulated days per second): up to a year a second
+constexpr float MIN_DAYS_PER_SECOND = 0.001f;
+constexpr float MAX_DAYS_PER_SECOND = 3650.0f;
+
+// The bodies of the solar system that are dwarf planets (the rest that orbit
+// the Sun are planets)
+bool IsDwarfPlanet(const std::string &name) {
+  static const char *const DWARF_PLANETS[] = {"Pluto", "Ceres", "Vesta",
+                                              "Pallas", "Eris", "Haumea",
+                                              "Makemake", "Sedna"};
+  for (const char *dwarf : DWARF_PLANETS)
+    if (name == dwarf)
+      return true;
+  return false;
+}
 
 // About 300 m: the smallest moons are a kilometre or two across
 constexpr float MIN_ZOOM = 5e-5f;
@@ -198,7 +234,8 @@ constexpr const char *BODY_MENU = "BodyMenu";
 float GetOuterRadius(const CelestrialBody &body) {
   const float radius = body.GetScale().x;
   if (body.GetType() == CelestrialBodyType::Planet ||
-      body.GetType() == CelestrialBodyType::Moon) {
+      body.GetType() == CelestrialBodyType::Moon ||
+      body.GetType() == CelestrialBodyType::Comet) {
     const auto &atmosphere =
         static_cast<const Planet &>(body).GetAtmosphere()->GetAtmosphericData();
     return radius * atmosphere.topRadius / atmosphere.bottomRadius;
@@ -227,6 +264,30 @@ std::string FormatDate(const double days) {
   std::snprintf(text, sizeof(text), "%04ld-%02ld-%02ld %02ld:%02ld UTC", year,
                 month, day, minutes / 60, minutes % 60);
   return text;
+}
+
+// Days since J2000.0 (UTC) of a calendar date and time (Fliegel and Van
+// Flandern; the divisions truncate, as in C)
+double DaysFromDate(const long year, const long month, const long day,
+                    const long hour, const long minute) {
+  const long a = (month - 14) / 12;
+  const long julianDayNumber = (1461 * (year + 4800 + a)) / 4 +
+                               (367 * (month - 2 - 12 * a)) / 12 -
+                               (3 * ((year + 4900 + a) / 100)) / 4 + day -
+                               32075;
+  return (double)julianDayNumber - 0.5 + (hour + minute / 60.0) / 24.0 -
+         2451545.0;
+}
+
+// Reads "YYYY-MM-DD" or "YYYY-MM-DD HH:MM" (UTC) as days since J2000.0
+std::optional<double> ParseDate(const char *text) {
+  int year = 0, month = 0, day = 0, hour = 0, minute = 0;
+  const int read = std::sscanf(text, " %d-%d-%d %d:%d", &year, &month, &day,
+                               &hour, &minute);
+  if ((read != 3 && read != 5) || month < 1 || month > 12 || day < 1 ||
+      day > 31 || hour < 0 || hour > 23 || minute < 0 || minute > 59)
+    return std::nullopt;
+  return DaysFromDate(year, month, day, hour, minute);
 }
 
 constexpr double ANIMATION_SPEED = 0.2;
@@ -404,6 +465,8 @@ void Application::CreateScene() {
   gridDesc.bindGroupLayouts = {sceneContext.frameLayout};
   gridDesc.pushConstantSize = sizeof(GridPushConstants);
   gridPipeline = DH::GraphicsPipeline::Create(gridDesc);
+  orbitRenderer = umake<OrbitRenderer>(sceneContext);
+  cometRenderer = umake<CometRenderer>(sceneContext);
 
   // The solar system
   starRenderer = make<StarRenderer>(sceneContext);
@@ -415,6 +478,15 @@ void Application::CreateScene() {
        Universe::CreateSolarSystem(*solarSystem, Universe::DaysSinceJ2000Now()))
     namedBodies.push_back({body.name, body.body, body.parent});
   lightSource = namedBodies.front().body;
+
+  // Start at a date (YYYY-MM-DD or YYYY-MM-DD HH:MM), paused if SV_PAUSE is set
+  if (const char *date = std::getenv("SV_DATE")) // DEBUGHOOK
+  {
+    if (const std::optional<double> days = ParseDate(date))
+      SetDate(*days);
+  }
+  if (std::getenv("SV_PAUSE")) // DEBUGHOOK
+    paused = true;
 
   // Start at Earth
   for (const NamedBody &namedBody : namedBodies) {
@@ -483,6 +555,8 @@ void Application::OnDestroy() {
   solarSystem.reset();
   planetRenderer.reset();
   starRenderer.reset();
+  orbitRenderer.reset();
+  cometRenderer.reset();
   gridPipeline.reset();
   gridMesh.reset();
   sceneContext = SceneContext{};
@@ -533,6 +607,17 @@ void Application::UpdateProjectionMatrix() {
       nearest = std::min(nearest, distance - GetOuterRadius(*body) *
                                                  BODY_SURFACE_EXTENT);
       farthest = std::max(farthest, distance + radius * BODY_BOUNDING_EXTENT);
+    }
+    // And all of each orbit drawn
+    if (showOrbits && sceneMode == SceneMode::SolarSystem) {
+      for (const OrbitRenderer::Line &line : orbitLines) {
+        if (line.opacity <= 0.0f)
+          continue;
+        const glm::vec3 centre(line.body + line.ellipse.CentreFromBody() -
+                               cameraOrigin);
+        farthest = std::max(farthest, glm::distance(centre, eye) +
+                                          (float)line.ellipse.semiMajorAxis);
+      }
     }
   }
   const float nearPlane =
@@ -766,13 +851,17 @@ void Application::OnRender(DH::CommandList &cmd) {
 
   // The simulation first, so the camera follows a body to where it is this
   // frame
-  if (simulateGravity)
-    solarSystem->Update(frameTime * daysPerSecond * SECONDS_PER_DAY);
+  if (!paused)
+    solarSystem->Update(frameTime * timeDirection * daysPerSecond *
+                        SECONDS_PER_DAY);
   if (sceneMode == SceneMode::Stars)
     starSystemRenderer->Update(frameTime);
   UpdateCamera(deltaTime);
-  if (sceneMode == SceneMode::SolarSystem)
+  UpdateExposureAdaptation(deltaTime);
+  if (sceneMode == SceneMode::SolarSystem) {
     solarSystem->SetRenderOrigin(cameraOrigin);
+    UpdateOrbitLines();
+  }
   UpdateProjectionMatrix();
 
   const glm::mat4 &view = camera.GetViewMatrix();
@@ -787,7 +876,8 @@ void Application::OnRender(DH::CommandList &cmd) {
       glm::vec4(lightSource->GetTranslation(), lightSource->GetScale().x);
   frame.times =
       glm::vec4((float)animationTime, (float)animationTime * 0.05f, 0.0f, 0.0f);
-  frame.display = glm::vec4(exposure, 0.0f, 0.0f, 0.0f);
+  frame.display = glm::vec4(GetSolarSystemExposure(), 0.0f, auroraBrightness,
+                            (float)GetDisplaySettings().toneMap);
   if (sceneMode == SceneMode::Galaxy) {
     RenderGalaxyTest(cmd, frame);
     return;
@@ -819,6 +909,10 @@ void Application::OnRender(DH::CommandList &cmd) {
       std::cout << "Catalogue: " << line << '\n';
     universeRenderer = umake<UniverseRenderer>(sceneContext, *catalogue);
     universeRenderer->starRenderer = starRenderer;
+    catalogue->clusters = {};
+    catalogue->planetarySystems = {};
+    catalogue->starsByHip = {};
+    catalogue->starsByHd = {};
     // Only the landmarks are kept: the rest is on the GPU
     catalogue->stars = {};
     catalogue->compactSources = {};
@@ -884,6 +978,19 @@ void Application::OnRender(DH::CommandList &cmd) {
     RenderStars();
   }
 
+  // Over the bodies, so those in front of them hide them
+  if (showOrbits)
+    orbitRenderer->Render(cmd, orbitLines, cameraOrigin);
+  if (showCometTails) {
+    std::vector<const Comet *> comets;
+    for (const NamedBody &namedBody : namedBodies) {
+      if (namedBody.body->GetType() == CelestrialBodyType::Comet)
+        comets.push_back(static_cast<const Comet *>(namedBody.body.get()));
+    }
+    cometRenderer->Render(cmd, comets, lightSource->GetTranslation(),
+                          GetSolarSystemPresence());
+  }
+
   // The Sun's glare when it is far away, over everything (fading out as the
   // universe draws the Sun as one of its stars)
   const glm::vec2 viewportSize((float)mViewportFramebuffer->GetWidth(),
@@ -900,18 +1007,153 @@ void Application::OnRender(DH::CommandList &cmd) {
   cmd.EndRenderPass();
 }
 
+void Application::UpdateExposureAdaptation(const float deltaTime) {
+  // Auto exposure eases over about this long (s), within these limits
+  constexpr float ADAPTATION_TIME = 0.6f;
+  constexpr float MIN_ADAPTATION = 0.4f, MAX_ADAPTATION = 20.0f;
+  float target = 1.0f;
+  const sRef<CelestrialBody> &focus = isTravelling ? travelBody : followBody;
+  if (GetDisplaySettings().autoExposure && focus != nullptr &&
+      focus != lightSource) {
+    const double distance =
+        glm::distance(focus->GetPosition(), lightSource->GetPosition()) /
+        Universe::AU_IN_UNITS;
+    target = std::clamp((float)std::pow(distance, 0.7), MIN_ADAPTATION,
+                        MAX_ADAPTATION);
+  }
+  // In log space, so brightening and darkening take as long
+  const float t = 1.0f - std::exp(-deltaTime / ADAPTATION_TIME);
+  exposureAdaptation = std::exp(
+      glm::mix(std::log(exposureAdaptation), std::log(target), t));
+}
+
+void Application::DrawExoplanetLabels() {
+  const ExoplanetRenderer *exoplanets = universeRenderer->GetExoplanets();
+  if (exoplanets == nullptr || !universeRenderer->showExoplanets)
+    return;
+  const glm::vec2 origin = GetViewportImageOrigin();
+  const glm::vec2 size((float)mViewportFramebuffer->GetWidth(),
+                       (float)mViewportFramebuffer->GetHeight());
+  ImDrawList *drawList = ImGui::GetWindowDrawList();
+  const float fontSize = ImGui::GetFontSize();
+  for (const ExoplanetRenderer::Label &label : exoplanets->GetLabels()) {
+    const std::optional<glm::vec2> point = ProjectLandmark(label.position);
+    if (!point || point->x < origin.x || point->y < origin.y ||
+        point->x > origin.x + size.x || point->y > origin.y + size.y)
+      continue;
+    drawList->AddText(ImVec2(point->x + 6.0f, point->y - fontSize * 0.5f),
+                      IM_COL32(170, 230, 210, 220), label.name.c_str());
+  }
+}
+
+float Application::GetSolarSystemPresence() const {
+  const double sunDistance = GetSunDistance() / Universe::AU_IN_UNITS;
+  const double away = std::clamp((sunDistance - SUN_POINT_START) /
+                                     (SOLAR_SYSTEM_EXTENT - SUN_POINT_START),
+                                 0.0, 1.0);
+  return (float)(1.0 - away * away * (3.0 - 2.0 * away));
+}
+
+void Application::UpdateOrbitLines() {
+  using SV::Maths::Gravity::G;
+  orbitLines.clear();
+  if (!showOrbits)
+    return;
+
+  const glm::dvec3 eye =
+      cameraOrigin + glm::dvec3(camera.GetActualPosition());
+  const float pixelAngle = GetPixelAngle(FOV);
+  const float presence = GetSolarSystemPresence();
+  auto Opacity = [&](const OrbitRenderer::Line &line, const float radius) {
+    const glm::dvec3 centre = line.body + line.ellipse.CentreFromBody();
+    const double pixels =
+        line.ellipse.semiMajorAxis /
+        std::max(glm::distance(eye, centre), 1e-9) / pixelAngle;
+    const float size = glm::smoothstep(ORBIT_MIN_PIXELS, ORBIT_FULL_PIXELS,
+                                       (float)std::min(pixels, 1e6));
+    const float near =
+        glm::smoothstep(ORBIT_NEAR_RADII * radius, ORBIT_FAR_RADII * radius,
+                        (float)glm::distance(eye, line.body));
+    return presence * size * near;
+  };
+
+  // The planet the camera is at or going to (a moon's planet), whose moons'
+  // orbits are drawn
+  const sRef<CelestrialBody> &focus = isTravelling ? travelBody : followBody;
+  std::string focusPlanet;
+  for (const NamedBody &namedBody : namedBodies) {
+    if (focus != nullptr && namedBody.body == focus)
+      focusPlanet = namedBody.parent.empty() ? namedBody.name : namedBody.parent;
+  }
+
+  const CelestrialBody &sun = *lightSource;
+  const double days = solarSystem->GetTime();
+  const CelestrialBody *focusBody = nullptr;
+  for (const NamedBody &namedBody : namedBodies) {
+    const CelestrialBody &body = *namedBody.body;
+    if (namedBody.body == lightSource || !namedBody.parent.empty())
+      continue;
+    if (namedBody.name == focusPlanet)
+      focusBody = &body;
+    // The planet's system about the Sun, drawn through the planet itself (off
+    // its barycentre by its moons' pull)
+    const std::optional<OrbitEllipse> ellipse = OsculatingEllipse(
+        body.GetBarycentre() - sun.GetBarycentre(),
+        body.GetVelocity() - sun.GetVelocity(),
+        G * (sun.GetMass() + body.GetSystemMass()));
+    if (!ellipse)
+      continue;
+    OrbitRenderer::Line line;
+    line.body = body.GetPosition();
+    line.ellipse = *ellipse;
+    const bool dwarf = IsDwarfPlanet(namedBody.name);
+    const bool comet = body.GetType() == CelestrialBodyType::Comet;
+    line.colour = comet   ? COMET_ORBIT_COLOUR
+                  : dwarf ? DWARF_PLANET_ORBIT_COLOUR
+                          : PLANET_ORBIT_COLOUR;
+    line.opacity = ORBIT_OPACITY * (dwarf || comet ? 0.8f : 1.0f) *
+                   Opacity(line, body.GetScale().x);
+    orbitLines.push_back(line);
+  }
+
+  if (focusBody == nullptr)
+    return;
+  for (const NamedBody &namedBody : namedBodies) {
+    if (namedBody.parent != focusPlanet ||
+        namedBody.body->GetType() != CelestrialBodyType::Moon)
+      continue;
+    const auto &moon = static_cast<const Moon &>(*namedBody.body);
+    const Universe::MoonData &data = moon.GetData();
+    if (!data.regular && namedBody.body != focus)
+      continue;
+    // Its velocity from its orbit's offsets a little either side of now
+    const double period =
+        360.0 / std::max(std::abs(data.meanLongitudeRate), 1e-9);
+    const double step = period / 2000.0;
+    const glm::dvec3 offset = moon.GetOrbitOffset(days);
+    const glm::dvec3 velocity =
+        (moon.GetOrbitOffset(days + step) - moon.GetOrbitOffset(days - step)) /
+        (2.0 * step) * Universe::METRES_PER_UNIT / SECONDS_PER_DAY;
+    const std::optional<OrbitEllipse> ellipse = OsculatingEllipse(
+        offset, velocity, G * (focusBody->GetMass() + moon.GetMass()));
+    if (!ellipse)
+      continue;
+    OrbitRenderer::Line line;
+    line.body = moon.GetPosition();
+    line.ellipse = *ellipse;
+    line.colour = MOON_ORBIT_COLOUR;
+    line.opacity = MOON_ORBIT_OPACITY * Opacity(line, moon.GetScale().x);
+    orbitLines.push_back(line);
+  }
+}
+
 void Application::RenderGrid(DH::CommandList &cmd) {
   const double level =
       std::log10(std::max(camera.GetZoom(), MIN_ZOOM) / GRID_SPACINGS_PER_ZOOM);
   const double fineSpacing = std::pow(10.0, std::floor(level));
   // Fading out as the camera leaves the solar system (where the universe takes
   // over)
-  const double sunDistance = GetSunDistance() / Universe::AU_IN_UNITS;
-  const double away = std::clamp((sunDistance - SUN_POINT_START) /
-                                     (SOLAR_SYSTEM_EXTENT - SUN_POINT_START),
-                                 0.0, 1.0);
-  const float gridOpacity =
-      GRID_OPACITY * (float)(1.0 - away * away * (3.0 - 2.0 * away));
+  const float gridOpacity = GRID_OPACITY * GetSolarSystemPresence();
   const float fineOpacity =
       gridOpacity * (1.0f - (float)(level - std::floor(level)));
 
@@ -935,6 +1177,91 @@ void Application::RenderGrid(DH::CommandList &cmd) {
         transform,
         glm::vec4((float)(GRID_FADE_SPACINGS * spacing), opacity, 0.0f, 0.0f)});
     gridMesh->Draw(cmd);
+  }
+}
+
+void Application::SetDate(const double daysSinceJ2000) {
+  const double days = std::clamp(daysSinceJ2000, Universe::FIRST_VALID_DAY,
+                                 Universe::LAST_VALID_DAY);
+  std::vector<Universe::SolarSystemBody> bodies;
+  bodies.reserve(namedBodies.size());
+  for (const NamedBody &namedBody : namedBodies)
+    bodies.push_back({namedBody.name, namedBody.body, namedBody.parent});
+  Universe::SetSolarSystemDate(*solarSystem, bodies, days);
+}
+
+void Application::RenderTimeControls() {
+  ImGui::SeparatorText("Time");
+
+  // Reverse, pause and play, the current state's button highlighted
+  auto StateButton = [](const bool active, auto &&draw) {
+    if (active)
+      ImGui::PushStyleColor(ImGuiCol_Button,
+                            ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+    const bool pressed = draw();
+    if (active)
+      ImGui::PopStyleColor();
+    return pressed;
+  };
+  if (StateButton(!paused && timeDirection < 0, [] {
+        return ImGui::ArrowButton("##Reverse", ImGuiDir_Left);
+      })) {
+    timeDirection = -1;
+    paused = false;
+  }
+  ImGui::SetItemTooltip("Run time backwards");
+  ImGui::SameLine();
+  if (StateButton(paused, [] {
+        return ImGui::Button("||##Pause", ImVec2(ImGui::GetFrameHeight(), 0.0f));
+      }))
+    paused = !paused;
+  ImGui::SetItemTooltip("Pause (Space)");
+  ImGui::SameLine();
+  if (StateButton(!paused && timeDirection > 0, [] {
+        return ImGui::ArrowButton("##Forward", ImGuiDir_Right);
+      })) {
+    timeDirection = 1;
+    paused = false;
+  }
+  ImGui::SetItemTooltip("Run time forwards");
+  ImGui::SameLine();
+  ImGui::TextDisabled("%s", FormatDate(solarSystem->GetTime()).c_str());
+
+  ImGui::SliderFloat("Time scale", &daysPerSecond, MIN_DAYS_PER_SECOND,
+                     MAX_DAYS_PER_SECOND, "%.3g days/s",
+                     ImGuiSliderFlags_Logarithmic);
+  ImGui::SetItemTooltip(", halves it and . doubles it. The planets move "
+                        "under their gravity in steps of an hour at most.");
+
+  // Jump to a date
+  if (dateInput[0] == '\0')
+    std::snprintf(dateInput.data(), dateInput.size(), "%.16s",
+                  FormatDate(solarSystem->GetTime()).c_str());
+  ImGui::SetNextItemWidth(ImGui::CalcTextSize("0000-00-00 00:00").x +
+                          ImGui::GetStyle().FramePadding.x * 2.0f);
+  bool go = ImGui::InputText("##Date", dateInput.data(), dateInput.size(),
+                             ImGuiInputTextFlags_EnterReturnsTrue);
+  ImGui::SetItemTooltip("A date to go to (UTC): YYYY-MM-DD or YYYY-MM-DD "
+                        "HH:MM, from 1800 to 2050 (the range the planets' "
+                        "orbital elements are valid for)");
+  ImGui::SameLine();
+  go |= ImGui::Button("Go##Date");
+  ImGui::SameLine();
+  if (ImGui::Button("Now")) {
+    SetDate(Universe::DaysSinceJ2000Now());
+    std::snprintf(dateInput.data(), dateInput.size(), "%.16s",
+                  FormatDate(solarSystem->GetTime()).c_str());
+    dateInputInvalid = false;
+  }
+  if (go) {
+    const std::optional<double> days = ParseDate(dateInput.data());
+    dateInputInvalid = !days.has_value();
+    if (days)
+      SetDate(*days);
+  }
+  if (dateInputInvalid) {
+    ImGui::SameLine();
+    ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "Not a date");
   }
 }
 
@@ -967,8 +1294,10 @@ void Application::OnImGuiRender() {
         if (showLabels && IsSolarSystemShown())
           DrawLabels();
         landmarkLabelRects.clear();
-        if (showLabels && showUniverse && universeRenderer != nullptr)
+        if (showLabels && showUniverse && universeRenderer != nullptr) {
           DrawUniverseLabels();
+          DrawExoplanetLabels();
+        }
         DrawCrosshair();
         // (A click on a landmark's label doesn't select a body behind it)
         if (!UpdateLandmarkSelection() && IsSolarSystemShown())
@@ -1227,8 +1556,9 @@ void Application::UpdateBodySelection() {
     }
     if (!selectedBody)
       selectedBody = PickBody((mouse - origin) / size);
-    if (selectedBody)
+    if (selectedBody) {
       ImGui::OpenPopup(BODY_MENU);
+    }
   }
 
   if (!selectedBody || !ImGui::IsPopupOpen(BODY_MENU)) {
@@ -2015,6 +2345,7 @@ void Application::RenderUniverse(DH::CommandList &cmd, const double deltaTime) {
   view.fieldOfView = glm::radians(FOV);
   view.zoom = (float)(camera.GetZoom() / PARSEC_IN_UNITS);
   view.time = universeTime;
+  view.days = solarSystem->GetTime();
   view.deltaTime = deltaTime;
   view.times =
       glm::vec4((float)animationTime, (float)animationTime * 0.05f, 0.0f, 0.0f);
@@ -2130,6 +2461,10 @@ void Application::DrawUniverseLabels() {
       return IM_COL32(245, 190, 150, 210);
     case CatalogueKind::BlackHole:
       return IM_COL32(255, 200, 120, 230);
+    case CatalogueKind::GlobularCluster:
+      return IM_COL32(250, 228, 175, 215);
+    case CatalogueKind::OpenCluster:
+      return IM_COL32(190, 210, 255, 215);
     default:
       return IM_COL32(150, 200, 255, 210);
     }
@@ -2409,6 +2744,19 @@ void Application::RenderUniverseControls() {
   ImGui::Checkbox("Neutron stars", &universe.showNeutronStars);
   ImGui::SameLine();
   ImGui::Checkbox("Black holes", &universe.showBlackHoles);
+  ImGui::Checkbox("Star clusters", &universe.showClusters);
+  ImGui::SameLine();
+  ImGui::Checkbox("Exoplanets", &universe.showExoplanets);
+  ImGui::SetItemTooltip(
+      "The known planets of other stars (NASA Exoplanet Archive), on their "
+      "orbits as you near their stars: find a star by name (such as "
+      "TRAPPIST-1) and go to it. How they look is an artist's impression from "
+      "their sizes and temperatures.");
+  ImGui::SetItemTooltip(
+      "Open clusters (Gaia DR3, Hunt & Reffert 2023) and globular clusters "
+      "(Harris 2010). Open clusters within 300 pc are left to the catalogue's "
+      "own stars. Fly close to a globular cluster to see its stars around "
+      "you.");
   ImGui::SliderFloat("Sky exposure", &universe.exposure, 0.5f, 200.0f, "%.1f",
                      ImGuiSliderFlags_Logarithmic);
   ImGui::SliderFloat("Star brightness", &universe.starBrightness, 0.05f, 20.0f,
@@ -2426,6 +2774,8 @@ void Application::RenderUniverseControls() {
   ImGui::SliderFloat("Galaxy brightness", &universe.galaxyBrightness, 0.05f,
                      20.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
   ImGui::SliderFloat("Nebula brightness", &universe.nebulaBrightness, 0.05f,
+                     20.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+  ImGui::SliderFloat("Cluster brightness", &universe.clusterBrightness, 0.05f,
                      20.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
   ImGui::SliderFloat("Markers", &universe.markerBrightness, 0.0f, 5.0f, "%.2f");
   ImGui::SetItemTooltip("The brightness of the markers for pulsars, neutron "
@@ -2524,6 +2874,21 @@ void Application::RenderControlsPanel() {
     ImGui::SetItemTooltip(
         "The tests show only a galaxy, a black hole, a pulsar, a nebula or "
         "stars, in place of the solar system");
+    DisplaySettings &display = GetDisplaySettings();
+    int toneMap = (int)display.toneMap;
+    if (ImGui::Combo("Tone mapping", &toneMap,
+                     "Exponential\0Reinhard\0ACES\0AgX\0"))
+      display.toneMap = (ToneMapOperator)toneMap;
+    ImGui::SetItemTooltip(
+        "How the scene's light is mapped to the screen. Exponential: soft "
+        "highlights (the original look). Reinhard: gentler. ACES: filmic, "
+        "with more contrast and saturated highlights. AgX: highlights "
+        "desaturate to white, as on film.");
+    ImGui::Checkbox("Auto exposure", &display.autoExposure);
+    ImGui::SetItemTooltip(
+        "Adapts the exposure to what you are looking at, as eyes do (the "
+        "exposure sliders then brighten or darken it). In the solar system, "
+        "to the planet you are at; elsewhere, to the brightness of the view.");
     if (sceneMode == SceneMode::Galaxy) {
       const GalaxyPreset &current = GetGalaxyPreset(galaxyType);
       if (ImGui::BeginCombo("Galaxy##Preset", current.name.c_str())) {
@@ -2605,6 +2970,12 @@ void Application::RenderControlsPanel() {
       ImGui::SetItemTooltip(
           "The glare and lens flare of the Sun, and of other stars as the "
           "camera nears them, while they are small on screen (0 for none)");
+      ImGui::SliderFloat("Aurorae", &auroraBrightness, 0.0f, 5.0f, "%.2f");
+      ImGui::SetItemTooltip(
+          "The brightness of the aurorae of Earth and the giant planets (0 for "
+          "none): ovals around their magnetic poles, on their night sides. "
+          "Exaggerated: real aurorae are far too faint to see from space next "
+          "to a sunlit planet.");
       ImGui::SliderFloat("Faint ring gain", &planetRenderer->diffuseRingGain,
                          0.0f, 3000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
 
@@ -2616,11 +2987,22 @@ void Application::RenderControlsPanel() {
       ImGui::Checkbox("Show grid (G)", &showGrid);
       ImGui::SameLine();
       ImGui::Checkbox("Show labels (L)", &showLabels);
-      ImGui::Checkbox("Simulate gravity", &simulateGravity);
-      ImGui::SameLine();
-      ImGui::TextDisabled("%s", FormatDate(solarSystem->GetTime()).c_str());
-      ImGui::SliderFloat("Time scale", &daysPerSecond, 0.001f, 100.0f,
-                         "%.3g days/s", ImGuiSliderFlags_Logarithmic);
+      ImGui::Checkbox("Show orbits (O)", &showOrbits);
+      ImGui::SetItemTooltip(
+          "The planets' and dwarf planets' orbits, and the regular moons' of "
+          "the planet you are at. Each is brightest at its body, fading "
+          "around the orbit behind it.");
+      ImGui::Checkbox("Comet tails", &showCometTails);
+      ImGui::SetItemTooltip(
+          "Comets' comae, their blue ion tails (straight away from the Sun) "
+          "and their yellowish dust tails (curving back along their orbits). "
+          "They grow as a comet nears the Sun, from about 5 AU in: try Halley "
+          "in February 1986, Hale-Bopp in April 1997 or NEOWISE in July "
+          "2020.");
+      if (showCometTails)
+        ImGui::SliderFloat("Comet brightness", &cometRenderer->brightness,
+                           0.05f, 20.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+      RenderTimeControls();
     }
   }
 
@@ -2640,8 +3022,9 @@ void Application::RenderControlsPanel() {
       ImGui::CollapsingHeader("Bodies", ImGuiTreeNodeFlags_DefaultOpen)) {
     auto GoToButton = [this](const NamedBody &namedBody) {
       if (namedBody.parent.empty() ? ImGui::Button("Go to")
-                                   : ImGui::SmallButton("Go to"))
+                                   : ImGui::SmallButton("Go to")) {
         MoveTo(namedBody.body, GO_TO_ZOOM * GetOuterRadius(*namedBody.body));
+      }
       ImGui::SameLine();
     };
 
@@ -2827,6 +3210,18 @@ bool Application::OnKeyPressed(DH::KeyPressedEvent &e) {
     break;
   case DH::KeyCode::K_L:
     showLabels = !showLabels;
+    break;
+  case DH::KeyCode::K_O:
+    showOrbits = !showOrbits;
+    break;
+  case DH::KeyCode::K_SPACE:
+    paused = !paused;
+    break;
+  case DH::KeyCode::K_COMMA:
+    daysPerSecond = std::max(daysPerSecond * 0.5f, MIN_DAYS_PER_SECOND);
+    break;
+  case DH::KeyCode::K_PERIOD:
+    daysPerSecond = std::min(daysPerSecond * 2.0f, MAX_DAYS_PER_SECOND);
     break;
   default:
     break;

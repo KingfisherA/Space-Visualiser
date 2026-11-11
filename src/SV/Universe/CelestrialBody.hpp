@@ -22,7 +22,8 @@ namespace SV
 	{
 		Star = 1,
 		Planet = 2,
-		Moon = 3 // Drawn as a planet; its orbit is computed rather than integrated
+		Moon = 3, // Drawn as a planet; its orbit is computed rather than integrated
+		Comet = 4 // Drawn as a planet (its nucleus); its orbit about the Sun is computed
 	};
 
 	// A body of the gravity simulation. Its position is kept in double precision (the solar system
@@ -44,6 +45,10 @@ namespace SV
 		[[nodiscard]] double GetSystemMass() const noexcept { return systemMass; }
 		// World units (see Universe::METRES_PER_UNIT)
 		[[nodiscard]] const glm::dvec3& GetPosition() const noexcept { return position; }
+		// Of the body's system's barycentre (m/s)
+		[[nodiscard]] const glm::dvec3& GetVelocity() const noexcept { return velocity; }
+		// Where the body's system's barycentre is (world units): its position, less the pull of its moons
+		[[nodiscard]] glm::dvec3 GetBarycentre() const noexcept { return position - barycentreOffset; }
 
 		void SetPosition(const glm::dvec3& pos) { position = pos; }
 		void SetVelocity(const glm::dvec3& vel) { velocity = vel; }

@@ -1,5 +1,7 @@
 #pragma once
 #include <array>
+#include <filesystem>
+#include <functional>
 #include <future>
 #include <optional>
 #include <string>
@@ -15,6 +17,8 @@
 #include "Dahlia/Utilities/Memory.h"
 #include "SV/Graphics/SceneContext.hpp"
 #include "SV/Universe/Catalogue.hpp"
+#include "SV/Universe/Comet.hpp"
+#include "SV/Universe/OrbitLines.hpp"
 #include "SV/Universe/UniverseRenderer.hpp"
 
 namespace DH
@@ -126,7 +130,24 @@ namespace SV
 		// Zoom in (positive) or out by a fraction of the current distance
 		void ZoomBy(float amount);
 		void RenderGrid(DH::CommandList& cmd);
+		// How much of what is drawn only in the solar system (the grid, orbits) is left as the camera
+		// leaves it: 1 inside, falling to 0 as the universe takes over
+		[[nodiscard]] float GetSolarSystemPresence() const;
+		// The orbits drawn this frame (into orbitLines): the planets', and the regular moons' of the
+		// planet the camera is at (or going to)
+		void UpdateOrbitLines();
 		void RenderControlsPanel();
+		// Pause, reverse, the time scale and the date (the solar system's)
+		void RenderTimeControls();
+		// The solar system's exposure: the slider's, times the auto exposure's adaptation
+		[[nodiscard]] float GetSolarSystemExposure() const { return exposure * exposureAdaptation; }
+		// Eases the auto exposure towards the body the camera is at: as the planets' lighting falls
+		// off as d^-0.7 (see Atmosphere.cpp's DisplaySolarIrradiance), by d^0.7
+		void UpdateExposureAdaptation(float deltaTime);
+		// Moves the solar system to a date (days since J2000.0, kept to the range its planets'
+		// elements are valid for)
+		void SetDate(double daysSinceJ2000);
+
 		// Names the bodies over the viewport (inside its ImGui window)
 		void DrawLabels();
 		// Clicking a body (or its label) in the viewport selects it and opens a menu for it at the
@@ -146,6 +167,8 @@ namespace SV
 		// system itself is only drawn while the camera is near enough to see anything of it.
 		void RenderUniverse(DH::CommandList& cmd, double deltaTime);
 		void RenderUniverseControls();
+		// Names the planets of the planetary system shown close up
+		void DrawExoplanetLabels();
 		// Names the catalogue's landmarks over the viewport (the brightest, largest and best known
 		// that fit), inside its ImGui window. Clicking one opens a menu to go to it. Inside the solar
 		// system, only a few of the sky's brightest are named, around the bodies' own labels.
@@ -235,13 +258,27 @@ namespace SV
 
 		// Scene settings
 		float exposure = 10.0f;
+		float exposureAdaptation = 1.0f;
+		// The aurorae's brightness (0 for none): exaggerated, as true aurorae are too faint to see
+		// from space at a planet's exposure
+		float auroraBrightness = 1.0f;
 		DH::PolygonMode polygonMode = DH::PolygonMode::Solid;
 		double animationTime = 0.0;
-		bool simulateGravity = true;
-		// Simulated days per real second
+		// Simulated days per real second, run forwards (1) or backwards (-1) unless paused
 		float daysPerSecond = 1.0f;
+		int timeDirection = 1;
+		bool paused = false;
+		// The date typed to jump to, and whether it couldn't be read
+		std::array<char, 32> dateInput{};
+		bool dateInputInvalid = false;
 		bool showGrid = true;
 		bool showLabels = true;
+		bool showOrbits = true;
+		uRef<OrbitRenderer> orbitRenderer;
+		std::vector<OrbitRenderer::Line> orbitLines; // This frame's
+		// The comets' comae and tails
+		uRef<CometRenderer> cometRenderer;
+		bool showCometTails = true;
 
 		// The scene shown, and the camera of each scene (the one shown's is out of date). The test
 		// scenes' renderers are created the first time they are shown.

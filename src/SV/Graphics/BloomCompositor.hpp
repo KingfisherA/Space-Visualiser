@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <chrono>
 #include <cstddef>
 
 #include <glm/glm.hpp>
@@ -34,7 +35,9 @@ namespace SV
 
 	// The last stage of the test scenes: they render HDR radiance into its scene target, which it
 	// blooms (downsampled and blurred at three scales, each wider) and tone maps into a viewport
-	// framebuffer
+	// framebuffer (with the operator and auto exposure of the DisplaySettings). For auto exposure it
+	// meters the scene's log-average luminance from its widest bloom level into a 1x1 target, eased
+	// towards each frame's (as eyes adapt), which the tone map reads back on the GPU.
 	class BloomCompositor
 	{
 	public:
@@ -76,6 +79,12 @@ namespace SV
 		std::array<BloomLevel, BLOOM_LEVELS> bloomLevels;
 		sRef<DH::BindGroupLayout> compositeLayout;
 		sRef<DH::BindGroup> compositeGroup;
+
+		// The metered luminance, and how long ago it was last metered
+		sRef<DH::Framebuffer> adapted;
+		bool adaptedValid = false;
+		std::chrono::steady_clock::time_point lastMetered;
+		sRef<DH::GraphicsPipeline> meterPipeline;
 
 		sRef<DH::GraphicsPipeline> downsamplePipeline;
 		sRef<DH::GraphicsPipeline> blurPipeline;

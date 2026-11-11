@@ -23,6 +23,7 @@ function(sv_add_executable TARGET)
     Graphics/AsyncTexture.hpp
     Graphics/BloomCompositor.cpp
     Graphics/BloomCompositor.hpp
+    Graphics/DisplaySettings.hpp
     Graphics/ModalPipeline.cpp
     Graphics/ModalPipeline.hpp
     Graphics/NoiseVolume.cpp
@@ -35,9 +36,13 @@ function(sv_add_executable TARGET)
     Universe/Catalogue.cpp
     Universe/Catalogue.hpp
     Universe/CelestrialBody.hpp
+    Universe/Comet.cpp
+    Universe/Comet.hpp
     Universe/CompactObject.cpp
     Universe/CompactObject.hpp
     Universe/Coordinates.hpp
+    Universe/Exoplanets.cpp
+    Universe/Exoplanets.hpp
     Universe/Galaxy.cpp
     Universe/Galaxy.hpp
     Universe/Moon.cpp
@@ -46,6 +51,8 @@ function(sv_add_executable TARGET)
     Universe/MoonData.hpp
     Universe/Nebula.cpp
     Universe/Nebula.hpp
+    Universe/OrbitLines.cpp
+    Universe/OrbitLines.hpp
     Universe/Planet.cpp
     Universe/Planet.hpp
     Universe/PlanetarySystem.cpp
@@ -101,6 +108,16 @@ function(sv_add_executable TARGET)
       ${SV_SHADER_DIR}/UniversePoints.frag
       ${SV_SHADER_DIR}/UniverseSprites.vert
       ${SV_SHADER_DIR}/UniverseSprites.frag
+      ${SV_SHADER_DIR}/Orbit.vert
+      ${SV_SHADER_DIR}/Orbit.frag
+      ${SV_SHADER_DIR}/Comet.vert
+      ${SV_SHADER_DIR}/Comet.frag
+      ${SV_SHADER_DIR}/UniverseClusters.vert
+      ${SV_SHADER_DIR}/UniverseClusters.frag
+      ${SV_SHADER_DIR}/ClusterStars.vert
+      ${SV_SHADER_DIR}/ExposureMeter.frag
+      ${SV_SHADER_DIR}/Exoplanet.vert
+      ${SV_SHADER_DIR}/Exoplanet.frag
       ${SV_SHADER_DIR}/Precompute/Fullscreen.vert
       ${SV_SHADER_DIR}/Precompute/Transmittance.frag
       ${SV_SHADER_DIR}/Precompute/DirectIrradiance.frag

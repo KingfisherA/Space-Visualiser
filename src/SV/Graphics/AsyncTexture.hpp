@@ -26,8 +26,16 @@ namespace SV
 		// Changes a decoded RGBA8 image in place (on the decoding thread) before it is uploaded
 		using ImageProcessor = std::function<void(DH::TextureLoader& image)>;
 
+		// Turns a decoded RGBA8 image into tightly packed texels of another format, for an image of
+		// the same dimensions (on the decoding thread)
+		using ImageConverter = std::function<std::vector<unsigned char>(const DH::TextureLoader& image)>;
+
 		// relativePath is relative to the texture directory
 		explicit AsyncTexture(const std::string& relativePath, ImageProcessor process = nullptr);
+
+		// An image uploaded as texels of `format`, which `convert` makes from the decoded image (for
+		// values that need more precision or range than RGBA8 holds)
+		AsyncTexture(const std::string& relativePath, ImageConverter convert, DH::Format format);
 
 		// A texture made in memory (such as a generated ring profile), uploaded on the first Poll.
 		// `data` is tightly packed texels of `format`.
@@ -38,7 +46,7 @@ namespace SV
 
 		[[nodiscard]] bool IsReady() const { return texture != nullptr; }
 		// Still loading or waiting to be uploaded: false once ready, or if it failed to load
-		[[nodiscard]] bool IsPending() const { return !generatedData.empty() || pendingImage.valid(); }
+		[[nodiscard]] bool IsPending() const { return !generatedData.empty() || pendingImage.valid() || pendingConversion.valid(); }
 		// nullptr until the texture is ready
 		[[nodiscard]] const sRef<DH::Texture2D>& GetTexture() const { return texture; }
 
@@ -46,6 +54,14 @@ namespace SV
 		std::filesystem::path path;
 		std::future<uRef<DH::TextureLoader>> pendingImage;
 		sRef<DH::Texture2D> texture;
+
+		// Converted images: once converted they are uploaded as generated textures are
+		struct ConvertedImage
+		{
+			DH::Dimension2D dimensions{};
+			std::vector<unsigned char> data;
+		};
+		std::future<ConvertedImage> pendingConversion;
 
 		// Generated textures
 		DH::Dimension2D generatedDimensions{};

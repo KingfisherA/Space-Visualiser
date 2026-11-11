@@ -5,11 +5,15 @@
 #include <cstdint>
 #include <iterator>
 #include <limits>
+#include <map>
+#include <memory>
+#include <vector>
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtx/transform.hpp>
 
 #include "Dahlia/Graphics/BindGroup.h"
+#include "Dahlia/Graphics/Buffer.h"
 #include "Dahlia/Graphics/CommandList.h"
 #include "Dahlia/Maths/Geometry.h"
 #include "SV/Universe/Rings.hpp"
@@ -38,6 +42,32 @@ namespace SV
 		// The reflectance of the brightest point of Pluto's map, for its mean albedo of 0.55 (see
 		// Tools/Textures/make_moon_maps.py)
 		constexpr float PLUTO_ALBEDO_SCALE = 1.398f;
+
+		// Aurorae from degrees and kilometres (for a planet of this equatorial radius)
+		AuroraParameters MakeAurora(const float strength, const float tiltDegrees, const float longitudeDegrees, const float colatitudeDegrees,
+									const float widthDegrees, const float baseKm, const float thicknessKm, const float radiusKm,
+									const glm::vec3& low, const glm::vec3& high, const float dayNightAsymmetry, const float fringe)
+		{
+			const float degrees = glm::pi<float>() / 180.0f;
+			return { strength, tiltDegrees * degrees, longitudeDegrees * degrees, colatitudeDegrees * degrees, widthDegrees * degrees,
+					 baseKm / radiusKm, thicknessKm / radiusKm, low, high, dayNightAsymmetry, fringe };
+		}
+	}
+
+	sRef<AsyncTexture> GetColourTexture(const glm::vec3& colour)
+	{
+		static std::map<std::vector<unsigned char>, std::weak_ptr<AsyncTexture>> textures;
+		std::vector<unsigned char> texel(4, 255);
+		for (int c = 0; c < 3; c++)
+			texel[c] = (unsigned char)std::lround(255.0f * std::pow(colour[c], 1.0f / 2.2f)); // As a display map
+		std::weak_ptr<AsyncTexture>& cached = textures[texel];
+		sRef<AsyncTexture> texture = cached.lock();
+		if (texture == nullptr)
+		{
+			texture = make<AsyncTexture>(DH::Dimension2D(1, 1), texel, DH::Format::RGBA8);
+			cached = texture;
+		}
+		return texture;
 	}
 
 	Mercury::Mercury() : Planet(3.3011E23, make<SV::Atmosphere::MercuryAtmosphere>())
@@ -71,6 +101,11 @@ namespace SV
 		// WGS 84: 6378.137 km equatorial, 6356.752 km polar
 		polarRatio = 6356.752f / 6378.137f;
 		rotationSpeed = EARTH_ROTATION_SPEED;
+		// About the geomagnetic poles (80.7 N, 72.7 W), at 67 degrees magnetic latitude at midnight
+		// (nearer the poles towards noon): oxygen's green below 200 km, its red above, and nitrogen's
+		// purple along the lower edge
+		aurora = MakeAurora(1.0f, 9.3f, -72.7f, 23.0f, 3.5f, 100.0f, 220.0f, 6378.137f, glm::vec3(0.25f, 1.0f, 0.45f),
+							glm::vec3(1.0f, 0.25f, 0.35f), 1.0f, 1.0f);
 	}
 
 	Mars::Mars() : Planet(6.4171E23, make<SV::Atmosphere::MarsAtmosphere>())
@@ -93,6 +128,7 @@ namespace SV
 		polarRatio = 66854.0f / (float)RADIUS_KM;
 		rotationSpeed = RotationSpeed(9.925f);
 		litSurface = true;
+		bandedClouds = true;
 		surfaceAlbedo = 0.6f;
 
 		// Jupiter's rings are all dust, knocked off its inner moons by micrometeoroids, and reddish.
@@ -111,6 +147,9 @@ namespace SV
 				return halo * glm::dvec3(0.9, 0.9, 1.0) + (main + amalthea + thebe) * glm::dvec3(1.0, 0.8, 0.65);
 			});
 		rings = { 0.0f, 0.0f, (float)(92000.0 / RADIUS_KM), (float)(OUTER_KM / RADIUS_KM) };
+		// Hydrogen's pink and violet glow, ringing the magnetic poles (tilted 9.6 degrees)
+		aurora = MakeAurora(0.8f, 9.6f, 159.2f, 16.0f, 2.5f, 250.0f, 700.0f, 71492.0f, glm::vec3(1.0f, 0.45f, 0.85f),
+							glm::vec3(0.65f, 0.45f, 1.0f), 0.25f, 0.3f);
 	}
 
 	Saturn::Saturn() : Planet(5.6834E26, make<SV::Atmosphere::SaturnAtmosphere>())
@@ -125,12 +164,22 @@ namespace SV
 		// System III rotation period: 10 h 33 min 38 s
 		rotationSpeed = RotationSpeed(10.561f);
 		litSurface = true;
+		bandedClouds = true;
 		surfaceAlbedo = 0.55f;
 
 		// Radial profile of the C, B and A rings and the F ring (the 8K ring map reduced to 8192x4),
 		// spanning 71,340 km to 141,000 km: fitted to the C ring's inner edge, the B ring's inner and
-		// outer edges, the Cassini Division, the Encke Gap and the A and F rings
-		ringMap = make<AsyncTexture>("Solar System/Saturn/Saturn Rings 8192x4.png", Rings::ConvertPhotographicRingMap);
+		// outer edges, the Cassini Division, the Encke Gap and the A and F rings. Its opacities give
+		// the C ring, the Cassini Division and the A ring three to four times their measured optical
+		// depths, so those are scaled to the means of Cassini's stellar occultations (Colwell et al.
+		// 2009); the B ring's are about right. The regions are bounded at the map's own edges (its
+		// Cassini Division lies about 600 km outside the true one).
+		static constexpr Rings::RingRegion REGIONS[] = {
+			{ 74490.0, 91983.0, 0.1 },    // C ring
+			{ 118160.0, 121050.0, 0.12 }, // Cassini Division
+			{ 121050.0, 136880.0, 0.6 }   // A ring
+		};
+		ringMap = Rings::LoadPhotographicRingMap("Solar System/Saturn/Saturn Rings 8192x4.png", 71340.0, 141000.0, REGIONS);
 
 		// The dusty rings, made of micron sized ice grains: almost invisible when lit from the front,
 		// they glow when seen against the Sun (Hedman et al.)
@@ -157,6 +206,9 @@ namespace SV
 			});
 		rings = { (float)(71340.0 / RADIUS_KM), (float)(141000.0 / RADIUS_KM), (float)(66900.0 / RADIUS_KM),
 				  (float)(OUTER_KM / RADIUS_KM) };
+		// Hydrogen's glow, ringing poles almost on its axis
+		aurora = MakeAurora(0.6f, 0.0f, 0.0f, 15.0f, 3.0f, 1000.0f, 1500.0f, 60268.0f, glm::vec3(1.0f, 0.4f, 0.6f),
+							glm::vec3(0.7f, 0.4f, 1.0f), 0.6f, 0.3f);
 	}
 
 	Uranus::Uranus() : Planet(8.6813E25, make<SV::Atmosphere::UranusAtmosphere>())
@@ -205,6 +257,9 @@ namespace SV
 			});
 		rings = { (float)(41500.0 / RADIUS_KM), (float)(51300.0 / RADIUS_KM), (float)(37000.0 / RADIUS_KM),
 				  (float)(OUTER_KM / RADIUS_KM) };
+		// Faint, about magnetic poles tilted 59 degrees from its axis
+		aurora = MakeAurora(0.3f, 59.0f, 0.0f, 20.0f, 4.0f, 1000.0f, 2000.0f, 25559.0f, glm::vec3(0.6f, 0.7f, 1.0f),
+							glm::vec3(0.8f, 0.6f, 1.0f), 0.3f, 0.3f);
 	}
 
 	Neptune::Neptune() : Planet(1.02409E26, make<SV::Atmosphere::NeptuneAtmosphere>())
@@ -240,6 +295,9 @@ namespace SV
 			});
 		rings = { (float)(52000.0 / RADIUS_KM), (float)(64000.0 / RADIUS_KM), (float)(40000.0 / RADIUS_KM),
 				  (float)(OUTER_KM / RADIUS_KM) };
+		// Faint, about magnetic poles tilted 47 degrees from its axis
+		aurora = MakeAurora(0.3f, 47.0f, 0.0f, 20.0f, 4.0f, 1000.0f, 2000.0f, 24764.0f, glm::vec3(0.6f, 0.7f, 1.0f),
+							glm::vec3(0.8f, 0.6f, 1.0f), 0.3f, 0.3f);
 	}
 
 	Pluto::Pluto() : Planet(1.3030E22, make<SV::Atmosphere::PlutoAtmosphere>())
@@ -265,6 +323,28 @@ namespace SV
 		SetOrientation(glm::mat3(glm::vec3(east), glm::vec3(orbitPole), glm::vec3(forward)));
 	}
 
+	DwarfPlanet::DwarfPlanet(const DwarfPlanetData& data) : Planet(data.massKg, nullptr)
+	{
+		// The airless ones share an atmosphere (a vacuum, lit for their distance) with others as far
+		// from the Sun
+		static std::map<double, std::weak_ptr<SV::Atmosphere::IAtmosphere>> vacuums;
+		std::weak_ptr<SV::Atmosphere::IAtmosphere>& cached = vacuums[data.lightingDistance];
+		planetAtmo = cached.lock();
+		if (planetAtmo == nullptr)
+		{
+			planetAtmo = make<SV::Atmosphere::AirlessAtmosphere>(data.lightingDistance);
+			cached = planetAtmo;
+		}
+
+		// Drawn in its colour (of the few mapped, Ceres and Vesta, no map is in the data files)
+		diffuseMap = GetColourTexture(data.colour);
+		polarRatio = data.polarRatio;
+		rotationSpeed = RotationSpeed(data.rotationHours);
+		litSurface = true;
+		// As the moons without maps (see Moon::Moon)
+		surfaceAlbedo = std::min(1.25f * data.albedo, 1.0f);
+	}
+
 #pragma endregion
 
 #pragma region Planet New Renderer
@@ -276,9 +356,21 @@ namespace SV
 		{
 			glm::mat4 transform;
 			glm::vec4 axes[3];
-			glm::vec4 shape;
 		};
-		static_assert(sizeof(PlanetPushConstants) == 128);
+		static_assert(sizeof(PlanetPushConstants) == 112);
+
+		// Mirrors Shaders/Include/PlanetUniforms.glsl (std140): what of a planet doesn't change from
+		// frame to frame
+		struct PlanetUniforms
+		{
+			glm::vec4 shape;       // x = polar ratio, y, z = ring inner and outer radii, w = rotation speed
+			glm::vec4 auroraPole;  // x = magnetic tilt, y = magnetic longitude, z = oval colatitude, w = oval width
+			glm::vec4 auroraShell; // x = base height, y = thickness, z = strength, w = day-night asymmetry
+			glm::vec4 auroraLow;   // rgb, w = fringe strength
+			glm::vec4 auroraHigh;  // rgb
+			glm::vec4 mesh;        // x = the sky mesh's radius over the atmosphere's top
+		};
+		static_assert(sizeof(PlanetUniforms) == 96);
 
 		// Mirrors Shaders/Include/RingsPushConstants.glsl
 		struct RingPushConstants
@@ -294,6 +386,7 @@ namespace SV
 		constexpr int PLANET_HAS_RINGS = 4;
 		constexpr int PLANET_HAS_NIGHT = 8;
 		constexpr int PLANET_LIT_SURFACE = 16;
+		constexpr int PLANET_BANDED_CLOUDS = 32;
 
 		constexpr unsigned int SPHERE_SUBDIVISIONS = 50;
 
@@ -334,7 +427,9 @@ namespace SV
 			FragmentTexture(2, true) });
 		mapsLayout = DH::BindGroupLayout::Create({
 			FragmentTexture(0), FragmentTexture(1), FragmentTexture(2), FragmentTexture(3), FragmentTexture(4) });
-		ringLayout = DH::BindGroupLayout::Create({ FragmentTexture(0), FragmentTexture(1) });
+		planetLayout = DH::BindGroupLayout::Create({ { 0, DH::ShaderResourceType::UniformBuffer, DH::ShaderStage::Fragment } });
+		// The ring map, the dust map, and the planet's diffuse map (for the light the planet sheds on its rings)
+		ringLayout = DH::BindGroupLayout::Create({ FragmentTexture(0), FragmentTexture(1), FragmentTexture(2) });
 		ringShadowLayout = DH::BindGroupLayout::Create({
 			{ 0, DH::ShaderResourceType::UniformBuffer, DH::ShaderStage::Fragment },
 			FragmentTexture(1) });
@@ -352,7 +447,7 @@ namespace SV
 		// by its opacity
 		surfaceDesc.blend = DH::BlendState(DH::BlendFactor::One, DH::BlendFactor::OneMinusSrcAlpha);
 		surfaceDesc.targetLayout = context.targetLayout;
-		surfaceDesc.bindGroupLayouts = { context.frameLayout, atmosphereLayout, mapsLayout };
+		surfaceDesc.bindGroupLayouts = { context.frameLayout, atmosphereLayout, mapsLayout, planetLayout };
 		surfaceDesc.pushConstantSize = sizeof(PlanetPushConstants);
 		surfacePipeline = ModalPipeline(surfaceDesc);
 
@@ -390,6 +485,8 @@ namespace SV
 	void PlanetRenderer::UpdateMapBindings(const Planet& planet, PlanetBindings& bindings)
 	{
 		bindings.mapFlags = planet.HasLitSurface() ? PLANET_LIT_SURFACE : 0;
+		if (planet.HasLitSurface() && planet.HasBandedClouds())
+			bindings.mapFlags |= PLANET_BANDED_CLOUDS;
 		auto TextureOrBlack = [this, &bindings](const sRef<AsyncTexture>& map, int flag) -> sRef<DH::Texture>
 		{
 			if (map == nullptr || !map->IsReady())
@@ -443,7 +540,8 @@ namespace SV
 			bindings.ringGroup = DH::BindGroup::Create(ringLayout, {
 				Entry::TextureSampler(0, ringMap, context.ringSampler),
 				Entry::TextureSampler(1, bindings.hasDustMap ? planet.GetDustMap()->GetTexture() : context.blackTexture,
-									  context.ringSampler) });
+									  context.ringSampler),
+				Entry::TextureSampler(2, diffuseMap, context.mapSampler) });
 			bindings.ringsMesh = DH::GPUMesh::Create(DH::Geometry::CreateHalfRings(inner, outer, RINGS_SEGMENTS));
 		}
 		else
@@ -499,6 +597,7 @@ namespace SV
 				bindings.atmosphereGroup = groups.atmosphere;
 				bindings.ringShadowGroup = groups.ringShadow;
 				bindings.skyMesh = GetSkyMesh(planet->GetPolarRatio());
+				CreatePlanetGroup(*planet, bindings);
 			}
 
 			// Poll every map (each upload happens on the call that sees it finish loading)
@@ -512,6 +611,33 @@ namespace SV
 			if (mapsChanged)
 				UpdateMapBindings(*planet, bindings);
 		}
+	}
+
+	void PlanetRenderer::CreatePlanetGroup(const Planet& planet, PlanetBindings& bindings)
+	{
+		const PlanetRings& rings = planet.GetRings();
+		const AuroraParameters& aurora = planet.GetAurora();
+		// With aurorae, the sky mesh reaches past their tops (above most atmospheres' tops)
+		const SV::Atmosphere::ProcessedAtmoData& atmoData = planet.GetAtmosphere()->GetAtmosphericData();
+		const float skyRadius = atmoData.topRadius / atmoData.bottomRadius;
+		bindings.meshScale = aurora.strength > 0.0f ? std::max(1.0f, 1.02f * (1.0f + aurora.baseHeight + aurora.thickness) / skyRadius) : 1.0f;
+
+		const PlanetUniforms uniforms{
+			glm::vec4(planet.GetPolarRatio(), rings.innerRadius, rings.outerRadius, planet.GetRotationSpeed()),
+			glm::vec4(aurora.magneticTilt, aurora.magneticLongitude, aurora.ovalColatitude, aurora.ovalWidth),
+			glm::vec4(aurora.baseHeight, aurora.thickness, aurora.strength, aurora.dayNightAsymmetry),
+			glm::vec4(aurora.lowColour, aurora.fringe),
+			glm::vec4(aurora.highColour, 0.0f),
+			glm::vec4(bindings.meshScale, 0.0f, 0.0f, 0.0f)
+		};
+		const float* values = &uniforms.shape.x;
+		PlanetGroup& shared = planetGroups[std::vector<float>(values, values + sizeof(PlanetUniforms) / sizeof(float))];
+		if (shared.group == nullptr)
+		{
+			shared.buffer = DH::Buffer::Create({ sizeof(PlanetUniforms), DH::BufferUsage::Uniform, DH::BufferMemory::Static }, &uniforms);
+			shared.group = DH::BindGroup::Create(planetLayout, { DH::BindGroupEntry::UniformBuffer(0, shared.buffer) });
+		}
+		bindings.planetGroup = shared.group;
 	}
 
 	PlanetRenderer::MapLoadProgress PlanetRenderer::GetMapLoadProgress() const
@@ -562,7 +688,8 @@ namespace SV
 				planet.transformationMatrix * halfRotation * RING_ROTATION_CORRECTION,
 				{ glm::vec4(rotation[0], GetUnitsPerRadius(planet)),
 				  glm::vec4(rotation[1], planet.GetPolarRatio()),
-				  glm::vec4(rotation[2], 0.0f) },
+				  // Lit surfaces draw the main rings in front of their discs themselves (Planet.frag)
+				  glm::vec4(rotation[2], planet.HasLitSurface() ? planet.GetSurfaceAlbedo() : 0.0f) },
 				// A ring map not yet loaded is skipped by giving it no extent, a dust map by an outer radius of 0
 				glm::vec4(bindings.hasRingMap ? rings.innerRadius : 0.0f, bindings.hasRingMap ? rings.outerRadius : 0.0f,
 						  bindings.hasDustMap ? rings.dustOuterRadius : 0.0f, diffuseRingGain)
@@ -602,22 +729,22 @@ namespace SV
 			if (inflation > MAX_DISC_INFLATION)
 				continue;
 
-			// The mesh is drawn at the top of the atmosphere; the surface is found in the shader
-			const glm::mat4 skyTransformation = planet.transformationMatrix * glm::scale(glm::vec3(skyScale * inflation));
+			// The mesh is drawn at the top of the atmosphere (or of the aurorae, if higher); the
+			// surface is found in the shader
+			const glm::mat4 skyTransformation = planet.transformationMatrix * glm::scale(glm::vec3(skyScale * inflation * bindings.meshScale));
 			const glm::mat3 rotation = GetPlanetRotation(planet);
-			const PlanetRings& rings = planet.GetRings();
 
 			const PlanetPushConstants pushConstants{
 				skyTransformation,
 				{ glm::vec4(rotation[0], planet.HasLitSurface() ? planet.GetSurfaceAlbedo()
 															  : planet.GetAtmosphere()->GetSurfaceAtmoIntensity()),
 				  glm::vec4(rotation[1], (float)bindings.mapFlags),
-				  glm::vec4(rotation[2], GetUnitsPerRadius(planet)) },
-				glm::vec4(planet.GetPolarRatio(), rings.innerRadius, rings.outerRadius, planet.GetRotationSpeed())
+				  glm::vec4(rotation[2], GetUnitsPerRadius(planet)) }
 			};
 
 			cmd.BindGroup(1, *bindings.atmosphereGroup);
 			cmd.BindGroup(2, *bindings.mapsGroup);
+			cmd.BindGroup(3, *bindings.planetGroup);
 			cmd.PushConstants(pushConstants);
 			bindings.skyMesh->Draw(cmd);
 		}

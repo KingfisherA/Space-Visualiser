@@ -76,23 +76,6 @@ namespace SV
 			return { 1.0f, 0.97f, 0.94f };
 		}
 
-		// One 1x1 texture per surface colour, shared by the moons without maps
-		sRef<AsyncTexture> ColourTexture(const glm::vec3& colour)
-		{
-			static std::map<std::vector<unsigned char>, std::weak_ptr<AsyncTexture>> textures;
-			std::vector<unsigned char> texel(4, 255);
-			for (int c = 0; c < 3; c++)
-				texel[c] = (unsigned char)std::lround(255.0f * std::pow(colour[c], 1.0f / 2.2f)); // As a display map
-			std::weak_ptr<AsyncTexture>& cached = textures[texel];
-			sRef<AsyncTexture> texture = cached.lock();
-			if (texture == nullptr)
-			{
-				texture = make<AsyncTexture>(DH::Dimension2D(1, 1), texel, DH::Format::RGBA8);
-				cached = texture;
-			}
-			return texture;
-		}
-
 		// The reference plane's axes in ecliptic coordinates: x along its ascending node on the ICRF
 		// equator, z along its pole
 		glm::dmat3 ReferenceFrame(const double poleRightAscension, const double poleDeclination)
@@ -249,7 +232,7 @@ namespace SV
 		}
 		else
 		{
-			diffuseMap = ColourTexture(SurfaceColour(data));
+			diffuseMap = GetColourTexture(SurfaceColour(data));
 			// A Lambertian sphere's geometric albedo is 2/3 of its reflectance; dark, rough surfaces
 			// (most of these moons) are closer to their geometric albedo, as they brighten sharply
 			// towards full phase

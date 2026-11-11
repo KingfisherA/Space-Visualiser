@@ -6,7 +6,9 @@ layout(push_constant) uniform RingPushConstants
 {
     mat4 transform; // Half ring mesh to world. The translation is the planet's centre.
     // Columns of the planet's rotation (planet space to world). w components:
-    //   [0].w = world units per equatorial radius, [1].w = polar radius / equatorial radius
+    //   [0].w = world units per equatorial radius, [1].w = polar radius / equatorial radius,
+    //   [2].w = the planet's diffuse map albedo scale for a lit surface (whose shader draws the main
+    //           rings in front of its disc), 0 otherwise
     vec4 axes[3];
     // x = inner radius, y = outer radius of the ring map (equal for none), z = outer radius of the
     // dust map (0 for none), all in equatorial radii. w = the dusty rings' brightness gain.

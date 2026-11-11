@@ -165,7 +165,8 @@ namespace SV
 		starDesc.vertexAttributes = { sphereMesh->GetVertexAttributes()[0], sphereMesh->GetVertexAttributes()[1] };
 		starDesc.raster.cullMode = DH::CullMode::Back;
 		starDesc.depth = { true, true, DH::CompareOp::Less };
-		starDesc.blend = DH::BlendPreset::None;
+		// Premultiplied: the limb is antialiased by its coverage
+		starDesc.blend = DH::BlendState(DH::BlendFactor::One, DH::BlendFactor::OneMinusSrcAlpha);
 		starDesc.targetLayout = context.targetLayout;
 		starDesc.bindGroupLayouts = { context.frameLayout };
 		starDesc.pushConstantSize = sizeof(StarPushConstants);

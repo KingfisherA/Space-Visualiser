@@ -16,6 +16,7 @@
 namespace DH
 {
 	class BindGroup;
+	class Buffer;
 	class BindGroupLayout;
 	class CommandList;
 }
@@ -36,6 +37,26 @@ namespace SV
 		// The dust map spans the planet's centre to dustOuterRadius; the dust starts at dustInnerRadius
 		float dustInnerRadius = 0.0f;
 		float dustOuterRadius = 0.0f;
+	};
+
+	// A planet's aurorae: an oval around each magnetic pole, in a shell of the upper atmosphere
+	// (Shaders/Include/Aurora.glsl). Angles in radians, heights in equatorial radii above the surface.
+	struct AuroraParameters
+	{
+		float strength = 0.0f;        // 0 for none
+		float magneticTilt = 0.0f;    // Of the magnetic pole from the rotation axis
+		float magneticLongitude = 0.0f; // Of the north magnetic pole, on the surface map (-pi to pi)
+		float ovalColatitude = 0.0f;  // Of the ovals, from the magnetic poles
+		float ovalWidth = 0.0f;
+		float baseHeight = 0.0f;      // Of the curtains' lower edge
+		float thickness = 0.0f;       // From their lower edge to their tops
+		glm::vec3 lowColour{ 0.0f };  // Emission at the curtains' lower edge and at their tops
+		glm::vec3 highColour{ 0.0f };
+		// How much the solar wind shapes the ovals (0 to 1): pushes them to the night side, smaller and
+		// fainter at noon and widest and brightest at midnight (1 for Earth; a giant planet's main
+		// ovals are driven mostly from within)
+		float dayNightAsymmetry = 0.0f;
+		float fringe = 0.0f;          // Strength of the purple fringe along the curtains' lower edge
 	};
 
 	// A planet's size is its scale (world units per equatorial radius, the same on every axis); its
@@ -69,6 +90,10 @@ namespace SV
 		// Lit surfaces: the reflectance of the brightest point of the diffuse map (a display image
 		// normalised to its brightest point)
 		[[nodiscard]] float GetSurfaceAlbedo() const noexcept { return surfaceAlbedo; }
+		// Lit surfaces: whether the cloud tops are banded by zonal winds (Jupiter and Saturn), which
+		// adds fine streaks of cloud where the diffuse map is magnified
+		[[nodiscard]] bool HasBandedClouds() const noexcept { return bandedClouds; }
+		[[nodiscard]] const AuroraParameters& GetAurora() const noexcept { return aurora; }
 
 	protected:
 		sRef<AsyncTexture> diffuseMap;
@@ -84,7 +109,9 @@ namespace SV
 		float polarRatio = 1.0f;
 		float rotationSpeed = 0.3f;
 		bool litSurface = false;
+		bool bandedClouds = false;
 		float surfaceAlbedo = 0.5f;
+		AuroraParameters aurora;
 	};
 
 	class Mercury : public Planet
@@ -148,7 +175,29 @@ namespace SV
 		void FaceMoon(const glm::dvec3& offset, const glm::dvec3& orbitPole);
 	};
 
+	// What a dwarf planet (other than Pluto) is drawn with
+	struct DwarfPlanetData
+	{
+		double massKg = 0.0;
+		glm::vec3 colour{ 1.0f }; // Its surface's colour (the brightest channel 1)
+		float albedo = 0.1f;      // Geometric
+		float polarRatio = 1.0f;
+		float rotationHours = 24.0f;
+		// The distance (AU) its lighting is made for (those as far share an atmosphere)
+		double lightingDistance = 1.0;
+	};
+
+	// A dwarf planet or large asteroid without a map of its own: airless, in its colour
+	class DwarfPlanet : public Planet
+	{
+	public:
+		explicit DwarfPlanet(const DwarfPlanetData& data);
+	};
+
 #pragma endregion
+
+	// A 1x1 map of a colour (as a display map), shared by the bodies drawn in it
+	[[nodiscard]] sRef<AsyncTexture> GetColourTexture(const glm::vec3& colour);
 
 	// Draws planets: the surface with its atmosphere in one pass over a spheroid, and rings as two
 	// halves (the half behind the planet before it, the half in front after).
@@ -189,6 +238,8 @@ namespace SV
 		{
 			sRef<DH::BindGroup> atmosphereGroup; // Set 1 of the surface pipeline
 			sRef<DH::BindGroup> mapsGroup;       // Set 2 of the surface pipeline
+			sRef<DH::BindGroup> planetGroup;     // Set 3 of the surface pipeline (its PlanetUniforms)
+			float meshScale = 1.0f;              // The sky mesh's radius over the atmosphere's top
 			sRef<DH::BindGroup> ringGroup;       // Set 1 of the rings pipeline, if the planet has rings
 			sRef<DH::BindGroup> ringShadowGroup; // Set 2 of the rings pipeline (the planet's atmosphere)
 			sRef<DH::GPUMesh> ringsMesh;         // Half of the planet's rings
@@ -199,6 +250,8 @@ namespace SV
 		};
 
 		void UpdateMapBindings(const Planet& planet, PlanetBindings& bindings);
+		// Its PlanetUniforms' bind group (shared with the bodies whose uniforms are the same)
+		void CreatePlanetGroup(const Planet& planet, PlanetBindings& bindings);
 		const sRef<DH::GPUMesh>& GetSkyMesh(float polarRatio);
 		void RenderRings(DH::CommandList& cmd, DH::PolygonMode polygonMode, const glm::vec3& cameraPosition, bool isBack);
 
@@ -211,6 +264,7 @@ namespace SV
 
 		sRef<DH::BindGroupLayout> atmosphereLayout;
 		sRef<DH::BindGroupLayout> mapsLayout;
+		sRef<DH::BindGroupLayout> planetLayout;
 		sRef<DH::BindGroupLayout> ringLayout;
 		sRef<DH::BindGroupLayout> ringShadowLayout;
 
@@ -229,6 +283,13 @@ namespace SV
 		};
 		std::unordered_map<const SV::Atmosphere::AtmospherePrecomputer*, AtmosphereGroups> atmosphereGroups;
 		std::map<std::array<const void*, 6>, sRef<DH::BindGroup>> mapsGroups;
+		// By the uniforms' contents: most moons share one (no rings, aurorae or spin)
+		struct PlanetGroup
+		{
+			sRef<DH::Buffer> buffer;
+			sRef<DH::BindGroup> group;
+		};
+		std::map<std::vector<float>, PlanetGroup> planetGroups;
 		// Precomputers whose temporary resources can be freed once their commands have run
 		std::vector<sRef<SV::Atmosphere::AtmospherePrecomputer>> finishedPrecomputers;
 	};

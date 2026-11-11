@@ -3,6 +3,7 @@
 #include <chrono>
 #include <exception>
 #include <iostream>
+#include <stdexcept>
 
 namespace SV
 {
@@ -34,6 +35,18 @@ namespace SV
 			});
 	}
 
+	AsyncTexture::AsyncTexture(const std::string& relativePath, ImageConverter convert, const DH::Format format) :
+		path(GetTextureDirectory() / relativePath), generatedFormat(format)
+	{
+		pendingConversion = std::async(std::launch::async, [file = path.string(), convert = std::move(convert)]()
+			{
+				const DH::TextureLoader image(file, 4);
+				if (image.GetData() == nullptr)
+					throw std::runtime_error("the image could not be decoded");
+				return ConvertedImage{ image.GetDimensions(), convert(image) };
+			});
+	}
+
 	AsyncTexture::AsyncTexture(const DH::Dimension2D& dimensions, std::vector<unsigned char> data, const DH::Format format) :
 		generatedDimensions(dimensions), generatedData(std::move(data)), generatedFormat(format)
 	{
@@ -41,6 +54,23 @@ namespace SV
 
 	bool AsyncTexture::Poll()
 	{
+		if (pendingConversion.valid())
+		{
+			if (pendingConversion.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+				return false;
+			try
+			{
+				ConvertedImage image = pendingConversion.get();
+				generatedDimensions = image.dimensions;
+				generatedData = std::move(image.data);
+			}
+			catch (const std::exception& e)
+			{
+				std::cerr << "[SV::AsyncTexture] Failed to load \"" << path.string() << "\": " << e.what() << '\n';
+				return false;
+			}
+		}
+
 		if (!generatedData.empty())
 		{
 			// Mip maps are generated on creation

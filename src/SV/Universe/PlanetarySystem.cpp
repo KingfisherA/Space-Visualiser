@@ -47,6 +47,8 @@ namespace SV::Universe
 			break;
 		case CelestrialBodyType::Moon:
 			throw std::invalid_argument("Moons are added with AddMoon");
+		case CelestrialBodyType::Comet:
+			throw std::invalid_argument("Comets are added with AddComet");
 		default:
 			throw std::runtime_error("CelestrialBodyType is invalid");
 		}
@@ -64,6 +66,17 @@ namespace SV::Universe
 		celestrialBodies.push_back(moon);
 		moons.push_back({ moon, planet });
 		planet->systemMass += moon->GetMass();
+		UpdateMoons();
+	}
+
+	void PlanetarySystem::AddComet(const sRef<SV::Comet>& comet, const sRef<SV::CelestrialBody>& sun)
+	{
+		if (std::find(gravitatingBodies.begin(), gravitatingBodies.end(), sun) == gravitatingBodies.end())
+			throw std::invalid_argument("A comet's sun must be added to the system first");
+		pRenderer->Add(comet);
+		celestrialBodies.push_back(comet);
+		comets.push_back(comet);
+		cometSun = sun;
 		UpdateMoons();
 	}
 
@@ -103,38 +116,68 @@ namespace SV::Universe
 		}
 		for (const MoonOrbit& orbit : moons)
 			orbit.moon->position += orbit.planet->position;
+
+		// The comets about the Sun (their velocities are kept for their tails and orbits, not
+		// integrated)
+		for (const sRef<SV::Comet>& comet : comets)
+		{
+			glm::dvec3 offset, velocity;
+			comet->GetHeliocentricState(days, offset, velocity);
+			comet->position = cometSun->position + offset;
+			comet->velocity = cometSun->velocity + velocity;
+			comet->heliocentricVelocity = velocity;
+			comet->activity = CometActivity(comet->GetData(), glm::length(offset) / (149597870.7 / KM_PER_UNIT));
+		}
+	}
+
+	void PlanetarySystem::SetState(const sRef<SV::CelestrialBody>& body, const glm::dvec3& barycentre, const glm::dvec3& velocity)
+	{
+		body->position = barycentre + body->barycentreOffset;
+		body->velocity = velocity;
+	}
+
+	void PlanetarySystem::ComputeAccelerations()
+	{
+		using namespace SV::Maths::Gravity;
+
+		// Between the systems' barycentres (the offsets cancel, as each moves with its barycentre
+		// within a step). Each pair once, each body pulled by the other's mass.
+		accelerations.assign(gravitatingBodies.size(), glm::dvec3(0.0));
+		for (size_t i = 0; i < gravitatingBodies.size(); i++)
+		{
+			const CelestrialBody& body1 = *gravitatingBodies[i];
+			for (size_t j = i + 1; j < gravitatingBodies.size(); j++)
+			{
+				const CelestrialBody& body2 = *gravitatingBodies[j];
+				const glm::dvec3 separation = METRES_PER_UNIT * ((body2.position - body2.barycentreOffset) -
+																 (body1.position - body1.barycentreOffset));
+				const double sqrDst = glm::length2(separation);
+				const glm::dvec3 pull = separation * (G / (sqrDst * std::sqrt(sqrDst)));
+				accelerations[i] += pull * body2.systemMass;
+				accelerations[j] -= pull * body1.systemMass;
+			}
+		}
 	}
 
 	void PlanetarySystem::Update(const double deltaTime)
 	{
-		using namespace SV::Maths::Gravity;
-
 		// Steps of at most an hour: Mercury's 88 day orbit then takes over 2000 steps
 		constexpr double MAX_STEP = 3600.0;
-		const int steps = std::max(1, (int)std::ceil(deltaTime / MAX_STEP));
+		const int steps = std::max(1, (int)std::ceil(std::abs(deltaTime) / MAX_STEP));
 		const double step = deltaTime / steps;
 
+		// Leapfrog (kick, drift, kick): symplectic like the semi-implicit Euler it replaces, so orbits
+		// stay stable, and also time-symmetric, so a negative step undoes a positive one
+		ComputeAccelerations();
 		for (int i = 0; i < steps; i++)
 		{
-			// Between the systems' barycentres (the offsets cancel, as each moves with its barycentre
-			// within a step)
-			for (const auto& body1 : gravitatingBodies)
-			{
-				for (const auto& body2 : gravitatingBodies)
-				{
-					if (body1 == body2) continue;
-
-					const glm::dvec3 separation = METRES_PER_UNIT * ((body2->position - body2->barycentreOffset) -
-																	 (body1->position - body1->barycentreOffset));
-					const double sqrDst = glm::length2(separation);
-					const glm::dvec3 acceleration = glm::normalize(separation) * G * body2->systemMass / sqrDst;
-					body1->velocity += acceleration * step;
-				}
-			}
-
-			// Semi-implicit Euler (positions move with the updated velocities), which keeps orbits stable
+			for (size_t b = 0; b < gravitatingBodies.size(); b++)
+				gravitatingBodies[b]->velocity += accelerations[b] * (0.5 * step);
 			for (const auto& body : gravitatingBodies)
 				body->position += body->velocity / METRES_PER_UNIT * step;
+			ComputeAccelerations();
+			for (size_t b = 0; b < gravitatingBodies.size(); b++)
+				gravitatingBodies[b]->velocity += accelerations[b] * (0.5 * step);
 		}
 
 		days += deltaTime / SECONDS_PER_DAY;

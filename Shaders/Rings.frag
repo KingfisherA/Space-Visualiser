@@ -3,10 +3,12 @@
 
 #include "Frame.glsl"
 #include "RingsPushConstants.glsl"
+#include "Dither.glsl"
 
-// Set 1: the ring map and the dust map (see src/SV/Universe/Rings.hpp)
+// Set 1: the ring map, the dust map and the planet's diffuse map (see src/SV/Universe/Rings.hpp)
 layout(set = 1, binding = 0) uniform sampler2D uRingMap;
 layout(set = 1, binding = 1) uniform sampler2D uDustMap;
+layout(set = 1, binding = 2) uniform sampler2D uGlobeMap;
 
 // Set 2: the planet's atmosphere, for the planet's shadow (sunlight grazing the planet is filtered
 // by its atmosphere)
@@ -34,6 +36,7 @@ void main()
     float dustGain = uRings.rings.w;
     float unitsPerRadius = uRings.axes[0].w;
     float polarRatio = uRings.axes[1].w;
+    float albedoScale = uRings.axes[2].w;
 
     // Planet space: centred on the planet, y along its axis (the ring plane is y = 0), in
     // equatorial radii
@@ -49,11 +52,30 @@ void main()
     // Filter the maps by the pixel's radial footprint (before any branch, for the derivatives)
     float radius = length(position.xz);
     float radiusWidth = fwidth(radius);
+
+    // In the pixels where any of the planet's ground is behind the rings, a lit surface draws the
+    // main rings itself, over its ground and the sky beyond its limb (so they are combined in
+    // linear light); they are left out here. For that the planet must be drawn in the pixel: within
+    // its sky mesh (the top of its atmosphere, less the sag of the mesh's facets), which must be
+    // over a pixel in radius (a smaller planet is drawn inflated, without rings). Where the two
+    // might disagree (a sliver of ground in the pixel, or the mesh's edge), both draw the rings,
+    // which shows less than neither doing so.
+    const float HANDOVER = 0.02;  // The share of ground in a pixel by which the planet has taken over
+    const float MESH_SAG = 4e-4;
+    float sGround, closest;
+    GlobeRay(camera, position, polarRatio, sGround, closest);
+    float closestWidth = fwidth(closest);
+    float topRatio = ATMOSPHERE.top_radius / ATMOSPHERE.bottom_radius;
+    bool planetDraws = albedoScale > 0.0 && sGround > 1.0 && closestWidth < topRatio && closest < topRatio * (1.0 - MESH_SAG);
+    float overGlobe = planetDraws ? clamp(GroundCoverage(sGround, closest, closestWidth) / HANDOVER, 0.0, 1.0) : 0.0;
+
     RingSample ring = RingSample(vec3(0.0), 0.0, 0.0);
-    if (outerRadius > innerRadius)
+    if (outerRadius > innerRadius && overGlobe < 1.0)
     {
-        float lod = log2(max(radiusWidth / (outerRadius - innerRadius) * float(textureSize(uRingMap, 0).x), 1.0));
+        float texelWidth = (outerRadius - innerRadius) / float(textureSize(uRingMap, 0).x);
+        float lod = log2(max(radiusWidth / texelWidth, 1.0));
         ring = SampleRings(radius, innerRadius, outerRadius, lod);
+        ring.opticalDepth *= RingFineStructure(radius, texelWidth, radiusWidth);
     }
 
     // The faint dusty rings
@@ -64,16 +86,20 @@ void main()
         dustDepth = DustOpticalDepth(textureLod(uDustMap, vec2(radius / dustOuterRadius, 0.5), lod).rgb, dustGain);
     }
 
-    if (ring.opticalDepth <= 1e-4 && max(dustDepth.r, max(dustDepth.g, dustDepth.b)) <= 1e-6)
+    bool hasRing = ring.opticalDepth > 1e-4;
+    if (!hasRing && max(dustDepth.r, max(dustDepth.g, dustDepth.b)) <= 1e-6)
         discard;
 
     // Sunlight scattered towards the camera (reflected from the lit face, or transmitted through
-    // to the unlit face) by the ring particles and dust
-    vec3 reflectance = RingReflectance(ring, toSun, toViewer, sunAngularRadius) +
-                       DustReflectance(dustDepth, toSun, toViewer, sunAngularRadius);
+    // to the unlit face) by the ring particles and dust, and planetshine on the particles
     vec3 sunlight = PlanetShadow(position, toSun, polarRatio, sunAngularRadius);
-    vec3 radiance = reflectance * sunlight * ATMOSPHERE.solar_irradiance / PI;
+    vec3 dust = DustReflectance(dustDepth, toSun, toViewer, sunAngularRadius) * sunlight * ATMOSPHERE.solar_irradiance / PI;
+    vec4 light = vec4(0.0);
+    if (hasRing)
+        light = RingLight(ring, position, toSun, toViewer, sunAngularRadius, sunlight, GlobeAlbedo(uGlobeMap, albedoScale));
 
-    float opacity = 1.0 - RingTransmittance(ring, abs(toViewer.y));
-    pixColour = vec4(ToneMap(radiance), opacity);
+    // (Coverage is mixed in display colour, as the target blends it)
+    float ringShare = 1.0 - overGlobe;
+    vec3 colour = ringShare * ToneMap(light.rgb + dust) + overGlobe * ToneMap(dust);
+    pixColour = DitherDisplay(vec4(colour, ringShare * light.a));
 }

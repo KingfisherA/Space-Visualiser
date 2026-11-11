@@ -23,9 +23,14 @@ and Space Visualiser parses them when it starts (src/SV/Universe/Catalogue.cpp):
                    Walton 2021), and their sizes from HASH
   hii.tsv          WISE catalogue of Galactic H II regions (Anderson et al. 2014), with distances
   snr.tsv          Galactic supernova remnants with distances (Ranasinghe & Leahy 2023)
-  clusters.tsv     Open clusters with Gaia DR3 distances (Hunt & Reffert 2023), for the distances
-                   of the nebulae lit by them that the other catalogues don't measure (such as the
-                   Lagoon and Eagle nebulae)
+  clusters.tsv     Open clusters with Gaia DR3 distances (Hunt & Reffert 2023): drawn as clusters
+                   of stars, and for the distances of the nebulae lit by them that the other
+                   catalogues don't measure (such as the Lagoon and Eagle nebulae)
+  globulars.tsv    Galactic globular clusters (Harris 1996, 2010 edition): distances, absolute
+                   magnitudes and structure (core and half-light radii, concentration)
+  exoplanets.csv   Every confirmed exoplanet, from the NASA Exoplanet Archive's composite parameters
+                   table (pscomppars): orbits, sizes, masses, temperatures and their stars
+                   (exoplanetarchive.ipac.caltech.edu)
 
 VizieR tables come from the first of several mirrors that answers. Needs only Python 3.
 """
@@ -54,10 +59,16 @@ VIZIER_TABLES = {
     'pne.tsv': ('J/A+A/656/A110/tablea1', 'PNG,Name,pnRAdeg,pnDEdeg,pnRad,pnStat,rcomb,Rel'),
     'hii.tsv': ('J/ApJS/212/1/wisecat', 'WISE,Cl,Rad,HIIName,Dist'),
     'snr.tsv': ('J/ApJS/265/53/table1', 'SNR,Size1,Size2,Type,X,Age'),
-    'clusters.tsv': ('J/A+A/673/A114/clusters', 'Name,Type,rt,dist50'),
+    'clusters.tsv': ('J/A+A/673/A114/clusters', 'Name,Type,rt,dist50,N,r50pc,logAge50,AV50'),
+    'globulars.tsv': ('VII/202/catalog', 'ID,Name,Rsun,MVt,c,Rc,Rh,[Fe/H]'),
     'hmxb.tsv': ('J/A+A/671/A149/tablea', 'ID,Class,Mx,PerSpin,Dist'),
     'lmxb.tsv': ('J/A+A/675/A199/lmxbcat', 'Name,AName,XrayType,Ppulse,MeanDist'),
 }
+
+EXOPLANET_TAP_URL = 'https://exoplanetarchive.ipac.caltech.edu/TAP/sync'
+EXOPLANET_COLUMNS = ('pl_name,hostname,hip_name,hd_name,gaia_dr3_id,ra,dec,sy_dist,sy_pnum,pl_orbsmax,pl_orbper,'
+                     'pl_orbeccen,pl_orbincl,pl_orblper,pl_tranmid,pl_rade,pl_bmasse,pl_eqt,st_teff,st_rad,st_mass,'
+                     'st_lum,disc_year,discoverymethod')
 
 TIMEOUT = 120  # Seconds
 
@@ -89,6 +100,11 @@ def fetch_vizier(table, columns):
     raise RuntimeError(f'{table} could not be downloaded:\n  ' + '\n  '.join(errors))
 
 
+def fetch_exoplanets():
+    query = urllib.parse.urlencode({'query': f'select {EXOPLANET_COLUMNS} from pscomppars', 'format': 'csv'})
+    return fetch(f'{EXOPLANET_TAP_URL}?{query}')
+
+
 def save(directory, name, data):
     path = os.path.join(directory, name)
     with open(path, 'wb') as file:
@@ -113,6 +129,9 @@ def main():
 
     print('OpenNGC')
     save(directory, 'NGC.csv', fetch(OPENNGC_URL))
+
+    print('NASA Exoplanet Archive')
+    save(directory, 'exoplanets.csv', fetch_exoplanets())
 
     for name, (table, columns) in VIZIER_TABLES.items():
         print(f'VizieR {table}')

@@ -20,6 +20,7 @@
 #include "Dahlia/Platform/GPUContext.h"
 #include "SV/Graphics/BloomCompositor.hpp"
 #include "SV/Graphics/NoiseVolume.hpp"
+#include "SV/Graphics/DisplaySettings.hpp"
 #include "SV/Graphics/ShaderSources.hpp"
 #include "Star.hpp"
 
@@ -57,7 +58,7 @@ namespace SV
 		// Mirrors CompositePushConstants in Shaders/GalaxyComposite.frag
 		struct CompositePushConstants
 		{
-			glm::vec4 params; // x = exposure
+			glm::vec4 params; // x = exposure, y = 1 to add to an HDR target, z = tone map operator
 		};
 
 		// One star, as GalaxyStars.vert reads it (per instance)
@@ -690,7 +691,7 @@ namespace SV
 		cmd.BindPipeline(*compositePipeline);
 		cmd.BindGroup(0, *context.frameGroup);
 		cmd.BindGroup(1, *compositeGroup);
-		cmd.PushConstants(CompositePushConstants{ glm::vec4(parameters.brightness, 0.0f, 0.0f, 0.0f) });
+		cmd.PushConstants(CompositePushConstants{ glm::vec4(parameters.brightness, 0.0f, (float)GetDisplaySettings().toneMap, 0.0f) });
 		cmd.Draw(3);
 		cmd.EndRenderPass();
 	}

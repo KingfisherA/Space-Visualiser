@@ -2,6 +2,7 @@
 #include <vector>
 
 #include "CelestrialBody.hpp"
+#include "Comet.hpp"
 #include "Moon.hpp"
 #include "Planet.hpp"
 #include "Star.hpp"
@@ -28,7 +29,10 @@ namespace SV::Universe
 		// Adds a moon of `planet` (which must have been added), and its mass to the planet's system
 		void AddMoon(const sRef<SV::Moon>& moon, const sRef<SV::CelestrialBody>& planet);
 
-		// Every body, moons included
+		// Adds a comet, which orbits `sun` (which must have been added)
+		void AddComet(const sRef<SV::Comet>& comet, const sRef<SV::CelestrialBody>& sun);
+
+		// Every body, moons and comets included
 		[[nodiscard]] const std::vector<sRef<SV::CelestrialBody>>& GetBodies() const { return celestrialBodies; }
 
 		// The simulation's time, in days since J2000.0 (UTC). Setting it moves the moons, not the
@@ -40,15 +44,22 @@ namespace SV::Universe
 		// still (otherwise the whole system drifts in the direction of the planets' momentum)
 		void ZeroMomentum(const sRef<SV::CelestrialBody>& body);
 
-		// Advances the simulation by deltaTime seconds
+		// Places an integrated body's system: its barycentre (world units) and the barycentre's
+		// velocity (m/s). The body itself is placed off its barycentre by its moons' pull, as before.
+		void SetState(const sRef<SV::CelestrialBody>& body, const glm::dvec3& barycentre, const glm::dvec3& velocity);
+
+		// Advances the simulation by deltaTime seconds (backwards if negative: the integration is
+		// time-reversible, so running back retraces the orbits run forwards)
 		void Update(double deltaTime);
 
 		// Places each body's render translation at its position relative to `origin`
 		void SetRenderOrigin(const glm::dvec3& origin);
 
 	private:
-		// Places the moons for the current time, and their planets around their barycentres
+		// Places the moons and comets for the current time, and the planets around their barycentres
 		void UpdateMoons();
+		// Each integrated body's acceleration (m/s^2) from the others, into `accelerations`
+		void ComputeAccelerations();
 
 		struct MoonOrbit
 		{
@@ -60,6 +71,9 @@ namespace SV::Universe
 		// The integrated bodies (stars, and planets with their moons)
 		std::vector<sRef<SV::CelestrialBody>> gravitatingBodies;
 		std::vector<MoonOrbit> moons;
+		std::vector<sRef<SV::Comet>> comets;
+		sRef<SV::CelestrialBody> cometSun; // What the comets orbit
+		std::vector<glm::dvec3> accelerations; // Of gravitatingBodies, by index
 		double days = 0.0;
 		sRef<SV::StarRenderer> sRenderer;
 		sRef<SV::PlanetRenderer> pRenderer;

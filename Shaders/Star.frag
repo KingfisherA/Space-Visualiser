@@ -6,6 +6,7 @@
 #include "SolarActivity.glsl"
 #include "Photosphere.glsl"
 #include "StylisedStar.glsl"
+#include "Dither.glsl"
 
 layout(location = 0) in vec3 vVertex;
 layout(location = 1) in vec3 vCamVector;
@@ -38,6 +39,10 @@ const float PHOTOSPHERE_EXPOSURE = 0.68;
 const float GRANULE_RATE = 0.5;
 // Faculae cover the active regions (as well as ringing the spots), this strongly
 const float ACTIVE_REGION_FACULAE = 0.7;
+// Faculae are a filigree of bright points and lanes along the magnetic network around supergranules
+// (about 30 Mm across, some 23 to a solar radius), not smooth patches
+const float FACULA_NETWORK_FREQUENCY = 23.0;
+const float FACULA_NETWORK_RATE = 0.3;
 // White-light flares: the share of a flare's patch glowing as a blackbody at FLARE_TEMPERATURE (K)
 const float WHITE_LIGHT_FLARE = 0.04;
 const float FLARE_TEMPERATURE = 9000.0;
@@ -103,6 +108,13 @@ vec3 VisibleSurface(vec3 p, float mu, float flareActivity)
     // Spots, and faculae around them and over the active regions
     vec2 spots = Starspots(p, temperature, pixelSize, uStar.surface.z);
     float facula = max(spots.y, ActiveRegion(activityNoise) * ACTIVE_REGION_FACULAE * uStar.surface.z);
+    if (facula > 0.0)
+    {
+        // Gathered into the network's lanes (about as bright on average), fading to the smooth
+        // patches as the lanes shrink under a pixel
+        float lanes = pow(Ridge(vec4(p * FACULA_NETWORK_FREQUENCY, time * FACULA_NETWORK_RATE) + 13.0), 4.0);
+        facula *= mix(1.0, 0.25 + 2.5 * lanes, Resolved(FACULA_NETWORK_FREQUENCY * 2.0));
+    }
     local *= spots.x * (1.0 + FaculaWarming(facula, mu));
 
     vec3 light = PhotosphereLight(temperature, local, mu);
@@ -177,24 +189,37 @@ void main()
     pixelSize = length(fwidth(vVertex)); // Before any branch
     time = uFrame.times.y;
 
+    // The ray's closest approach to the star's centre (its impact parameter), in stellar radii. It
+    // gives the exact limb (the mesh is a little larger than the star) and mu, the cosine of the
+    // angle the surface is seen at, without the mesh's facets.
+    vec3 centre = uStar.transform[3].xyz;
+    float radius = length(uStar.transform[0].xyz);
+    vec3 direction = -normalize(vCamVector);
+    float impact = length(cross(centre - uFrame.cameraPosition.xyz, direction)) / radius;
+    // Faded over the pixel inside the limb
+    float cover = clamp((1.0 - impact) / max(fwidth(impact), 1e-7), 0.0, 1.0);
+    if (cover <= 0.0)
+        discard;
+
     int octaves = int(ceil(uStar.properties.x));
     float flareActivity = uStar.properties.y;
+    vec3 colour;
     if (octaves == 0)
     {
         // A plain disc
-        fragColour = vec4(SoftClip(uStar.colour.rgb * PHOTOSPHERE_EXPOSURE) * uStar.properties.z, 1.0);
-        return;
+        colour = SoftClip(uStar.colour.rgb * PHOTOSPHERE_EXPOSURE);
     }
-
-    vec3 p = normalize(vVertex);
-    float mu = clamp(dot(normalize(vNormal), normalize(vCamVector)), 0.0, 1.0);
-    vec3 colour;
-    if (uStar.surface.w > 1.5)
-        colour = StylisedSurface(p, mu, uStar.colour.rgb, time, pixelSize);
-    else if (uStar.surface.w > 0.5)
-        colour = UltravioletSurface(p, mu, flareActivity, octaves);
     else
-        colour = VisibleSurface(p, mu, flareActivity);
-    // (Close-ups of the catalogue's stars fade in from black over their points)
-    fragColour = vec4(colour * uStar.properties.z, 1.0);
+    {
+        vec3 p = normalize(vVertex);
+        float mu = sqrt(max(1.0 - impact * impact, 0.0));
+        if (uStar.surface.w > 1.5)
+            colour = StylisedSurface(p, mu, uStar.colour.rgb, time, pixelSize);
+        else if (uStar.surface.w > 0.5)
+            colour = UltravioletSurface(p, mu, flareActivity, octaves);
+        else
+            colour = VisibleSurface(p, mu, flareActivity);
+    }
+    // (Close-ups of the catalogue's stars fade in from black over their points.) Premultiplied.
+    fragColour = DitherDisplay(vec4(colour * uStar.properties.z * cover, cover));
 }

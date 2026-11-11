@@ -18,6 +18,7 @@
 #include "Dahlia/Graphics/Texture.h"
 #include "Dahlia/Maths/Geometry.h"
 #include "SV/Graphics/NoiseVolume.hpp"
+#include "SV/Graphics/DisplaySettings.hpp"
 #include "SV/Graphics/ShaderSources.hpp"
 #include "SV/Universe/Coordinates.hpp"
 #include "SV/Universe/CompactObject.hpp"
@@ -53,6 +54,11 @@ namespace SV
 			// The stars shown close up (xyz = their positions' high parts), and how much of each of
 			// their points is still drawn (w)
 			glm::vec4 hiddenStars[UniverseRenderer::MAX_STAR_CLOSE_UPS];
+			// x = star clusters' surface gain, y = their points' gain
+			glm::vec4 clusters;
+			// The globular cluster shown close up (xyz = its position's high part), and how much of
+			// its sprite's stars is still drawn (w)
+			glm::vec4 hiddenCluster;
 		};
 
 		// Mirrors UniversePushConstants in Shaders/Include/Universe.glsl
@@ -69,8 +75,39 @@ namespace SV
 			GalaxyDiscs,
 			GalaxySpheroids,
 			NebulaPoints,
-			NebulaSprites
+			NebulaSprites,
+			ClusterPoints,
+			ClusterSprites
 		};
+
+		// A star cluster, as UniverseClusters.vert reads it (per instance)
+		struct ClusterInstance
+		{
+			glm::vec4 high;   // xyz = position (high part), w = half-light radius (pc)
+			glm::vec4 low;    // xyz = position (low part), w = 1 for a globular cluster, 0 for an open one
+			glm::vec4 colour; // rgb = colour (luminance 1), w = luminosity
+			glm::vec4 extra;  // x = seed, y = core radius (pc), z = tidal radius (pc)
+		};
+
+		// Mirrors ClusterStarPushConstants in Shaders/ClusterStars.vert
+		struct ClusterStarPushConstants
+		{
+			glm::vec4 high;   // xyz = the cluster's centre (high part), w = its half-light radius (pc)
+			glm::vec4 low;    // xyz = the low part, w = the light of its stars (solar luminosities)
+			glm::vec4 colour; // rgb = their colour, w = how far the close-up has faded in
+		};
+
+		// Stars drawn of a globular cluster close up, and the share of its light in them (the rest
+		// is its unresolved glow, the sprite's)
+		constexpr size_t CLUSTER_STARS = 30000;
+		constexpr float CLUSTER_STAR_SHARE = 0.6f;
+		// A globular is shown close up as the camera comes within CLUSTER_CLOSE_UP_START of its
+		// half-light radii, fully by CLUSTER_CLOSE_UP_END
+		constexpr double CLUSTER_CLOSE_UP_START = 25.0;
+		constexpr double CLUSTER_CLOSE_UP_END = 8.0;
+		// Clusters' sprites' surface brightness, and their points', relative to their true brightness
+		constexpr float CLUSTER_SURFACE_GAIN = 1.2f;
+		constexpr float CLUSTER_POINT_GAIN = 1.0f;
 
 		// Mirrors KIND_* in Shaders/UniversePoints.vert
 		enum class PointKind
@@ -279,6 +316,12 @@ namespace SV
 			{ "NGC7635", NebulaType::Bubble }, { "NGC6905", NebulaType::BlueFlash }, { "NGC6309", NebulaType::Box },
 			{ "NGC6960", NebulaType::Veil }, { "NGC7000", NebulaType::NorthAmerica }, { "NGC3372", NebulaType::Carina },
 			{ "NGC6188", NebulaType::Rim }, { "NGC2238", NebulaType::Rosette }, { "IC405", NebulaType::FlamingStar }, { "M8", NebulaType::Lagoon } };
+		// Nebulae so near and large that they'd be shown close up from the Sun, filling the solar
+		// system's sky (G276.5+19.0, 24 degrees across at 200 pc): their sprites are drawn from
+		// there, and their close-ups fade in only within MAGELLANIC_REACH_RADII of their radii and
+		// NEAR_NEBULA_REACH_SUN of their distance from the Sun (still full by "Go to"'s three radii)
+		constexpr const char* NEAR_NEBULAE[] = { "SNRG276.5+19.0" };
+		constexpr double NEAR_NEBULA_REACH_SUN = 0.95;
 
 		// Whether a designation ("M31 / NGC 224, ...") includes an id ("M31"), ignoring spaces
 		bool HasDesignation(const std::string& designation, const char* id)
@@ -600,6 +643,57 @@ namespace SV
 		compositor(contextIn)
 	{
 		quadMesh = DH::GPUMesh::Create(DH::Geometry::CreateQuad());
+		exoplanets = umake<ExoplanetRenderer>(context, catalogue.planetarySystems);
+
+		// The star clusters (open clusters near enough to be drawn as the catalogue's stars aren't)
+		{
+			std::vector<ClusterInstance> clusters;
+			clusters.reserve(catalogue.clusters.size());
+			for (const StarCluster& cluster : catalogue.clusters)
+			{
+				if (cluster.resolvedByStars)
+					continue;
+				ClusterInstance instance{ glm::vec4(0.0f, 0.0f, 0.0f, cluster.radius), glm::vec4(0.0f, 0.0f, 0.0f, cluster.globular ? 1.0f : 0.0f),
+										  glm::vec4(BlackbodyColour(cluster.temperature), cluster.luminosity),
+										  glm::vec4(cluster.seed, cluster.coreRadius, cluster.tidalRadius, 0.0f) };
+				Split(cluster.position, instance.high, instance.low);
+				clusters.push_back(instance);
+				if (cluster.globular)
+					globulars.push_back({ cluster.position, cluster.radius, cluster.luminosity, BlackbodyColour(cluster.temperature) });
+			}
+			clusterCount = clusters.size();
+			if (clusterCount > 0)
+				clusterBuffer = DH::Buffer::Create({ clusters.size() * sizeof(ClusterInstance), DH::BufferUsage::Vertex, DH::BufferMemory::Static },
+												   clusters.data());
+
+			// A Plummer sphere of unit (projected half-light) radius: radii from its cumulative mass,
+			// M(r) = r^3 / (1 + r^2)^(3/2), and each star's share of the light from a steep luminosity
+			// function (a few giants hold much of it), the shares adding up to 1
+			std::vector<glm::vec4> stars(CLUSTER_STARS);
+			uint32_t state = 0x9E3779B9u;
+			auto Random = [&state]()
+			{
+				state ^= state << 13;
+				state ^= state >> 17;
+				state ^= state << 5;
+				return (double)(state & 0xFFFFFF) / (double)0x1000000;
+			};
+			double total = 0.0;
+			for (glm::vec4& star : stars)
+			{
+				const double mass = std::max(Random(), 1e-4) * 0.995; // Not the sparse outskirts' last 0.5%
+				const double radius = 1.0 / std::sqrt(std::pow(mass, -2.0 / 3.0) - 1.0);
+				const double z = 2.0 * Random() - 1.0, phi = 6.283185307 * Random();
+				const double across = std::sqrt(1.0 - z * z);
+				const double light = std::pow(std::max(Random(), 1e-6), -1.6) - 1.0 + 0.05;
+				star = glm::vec4((float)(radius * across * std::cos(phi)), (float)(radius * z), (float)(radius * across * std::sin(phi)), (float)light);
+				total += light;
+			}
+			for (glm::vec4& star : stars)
+				star.w = (float)(star.w / total);
+			clusterStarCount = stars.size();
+			clusterStarBuffer = DH::Buffer::Create({ stars.size() * sizeof(glm::vec4), DH::BufferUsage::Vertex, DH::BufferMemory::Static }, stars.data());
+		}
 
 		// The points: stars, then compact sources, then the Sun
 		std::vector<PointInstance> points;
@@ -696,6 +790,25 @@ namespace SV
 		spritePipeline = CreatePipeline("UniverseSprites.vert", "UniverseSprites.frag", sizeof(SpriteInstance),
 										{ offsetof(SpriteInstance, high), offsetof(SpriteInstance, low), offsetof(SpriteInstance, major),
 										  offsetof(SpriteInstance, normal), offsetof(SpriteInstance, colour), offsetof(SpriteInstance, extra) });
+		clusterPipeline = CreatePipeline("UniverseClusters.vert", "UniverseClusters.frag", sizeof(ClusterInstance),
+										 { offsetof(ClusterInstance, high), offsetof(ClusterInstance, low), offsetof(ClusterInstance, colour),
+										   offsetof(ClusterInstance, extra) });
+		{
+			DH::GraphicsPipelineDesc desc;
+			desc.vertexShader = Shaders::Create("ClusterStars.vert");
+			desc.fragmentShader = Shaders::Create("UniversePoints.frag");
+			desc.vertexBindings = quadMesh->GetVertexBindings();
+			desc.vertexBindings.push_back({ 1, (uint32_t)sizeof(glm::vec4), true });
+			desc.vertexAttributes = quadMesh->GetVertexAttributes();
+			desc.vertexAttributes.push_back({ 1, 1, DH::Format::RGBA32F, 0 });
+			desc.raster.cullMode = DH::CullMode::None;
+			desc.depth = { false, false, DH::CompareOp::Always };
+			desc.blend = DH::BlendPreset::AdditiveOne;
+			desc.targetLayout = BloomCompositor::GetSceneLayout();
+			desc.bindGroupLayouts = { universeLayout };
+			desc.pushConstantSize = sizeof(ClusterStarPushConstants);
+			clusterStarPipeline = DH::GraphicsPipeline::Create(desc);
+		}
 
 		// The Milky Way: the galaxy test's model, seen through its own camera
 		const FrameUniforms frame{};
@@ -775,6 +888,8 @@ namespace SV
 			// (Hiding only its own sprite)
 			feature.hideRadius = nebula.radius;
 			feature.hideDepth = nebula.radius;
+			if (std::any_of(std::begin(NEAR_NEBULAE), std::end(NEAR_NEBULAE), [&](const char* id) { return HasDesignation(nebula.designation, id); }))
+				feature.reach = std::min(MAGELLANIC_REACH_RADII * nebula.radius, NEAR_NEBULA_REACH_SUN * glm::length(nebula.position));
 			genericNebulaFeatures.push_back(feature);
 			ExtendedObject traits = nebula;
 			traits.name.clear();
@@ -791,6 +906,7 @@ namespace SV
 		featuredGalaxyFrame = CreateLocalFrame();
 		featuredNebulaFrame = CreateLocalFrame();
 		compactFrame = CreateLocalFrame();
+		exoplanetFrame = CreateLocalFrame();
 		for (LocalFrame& frame : starFrames)
 			frame = CreateLocalFrame();
 	}
@@ -825,6 +941,7 @@ namespace SV
 		uniforms.cameraCentre = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
 		uniforms.times = times;
 		uniforms.display = display;
+		uniforms.display.w = (float)GetDisplaySettings().toneMap;
 		frame.buffer->Update(&uniforms, sizeof(uniforms));
 	}
 
@@ -1007,6 +1124,32 @@ namespace SV
 				return -1.0f;
 			return landmark.priority + (float)std::log10(std::max(light, 1e-3)) * 0.5f + std::log10(std::max(radiusPixels, 0.1f));
 		}
+		case CatalogueKind::PlanetarySystem:
+		{
+			// Labelled near enough to see its orbits (its radius is its widest orbit's), and picked
+			// from afar too (its star is there)
+			if (!showExoplanets)
+				return -1.0f;
+			if (picking)
+				return landmark.priority;
+			if (distance > 200.0 * landmark.radius)
+				return -1.0f;
+			return landmark.priority + std::log10(std::max(radiusPixels, 0.1f));
+		}
+		case CatalogueKind::OpenCluster:
+		case CatalogueKind::GlobularCluster:
+		{
+			if (!showClusters)
+				return -1.0f;
+			const double gain = zoomGain ? std::min(std::pow(std::max(zoom / STAR_GAIN_ZOOM, 1.0), 2.0), MAX_STAR_GAIN) : 1.0;
+			const double light = landmark.luminosity / (distance * distance) / 0.855 * clusterBrightness * gain * exposure;
+			// Bright enough to see, or large enough, or (for picking) well known (with a common name or
+			// a Messier number: see the priorities in Catalogue.cpp's LoadStarClusters)
+			const bool known = landmark.priority >= 2.0f;
+			if (radiusPixels < LABEL_RADIUS && light < LABEL_LIGHT && !(picking && known))
+				return -1.0f;
+			return landmark.priority + (float)std::log10(std::max(light, 1e-3)) * 0.3f + std::log10(std::max(radiusPixels, 0.1f));
+		}
 		case CatalogueKind::PlanetaryNebula:
 		case CatalogueKind::HIIRegion:
 		case CatalogueKind::SupernovaRemnant:
@@ -1121,7 +1264,7 @@ namespace SV
 		hiddenNebula = nebula;
 		closeUps.galaxyPresence = galaxy != nullptr ? (float)SmoothStep(GALAXY_CLOSE_UP_START, GALAXY_CLOSE_UP_END, galaxyPixels) * ReachPresence(*galaxy, view) : 0.0f;
 		closeUps.nebula = nebula;
-		closeUps.nebulaPresence = nebula != nullptr ? (float)SmoothStep(NEBULA_CLOSE_UP_START, NEBULA_CLOSE_UP_END, nebulaPixels) : 0.0f;
+		closeUps.nebulaPresence = nebula != nullptr ? (float)SmoothStep(NEBULA_CLOSE_UP_START, NEBULA_CLOSE_UP_END, nebulaPixels) * ReachPresence(*nebula, view) : 0.0f;
 		hiddenNebulaPresence = closeUps.nebulaPresence;
 		const CompactPoint* compact = showCloseUps ? FindCompactAt(view.origin) : nullptr;
 		if (compact != nullptr && !(compact->blackHole ? showBlackHoles : showNeutronStars))
@@ -1141,6 +1284,18 @@ namespace SV
 			// The stars close up, over their points
 			for (size_t i = 0; i < starCloseUps.size(); i++)
 				RenderStarCloseUp(cmd, target, view, starCloseUps[i], starFrames[i], aspect);
+
+			// The planetary system nearest the camera, in AU about its star
+			if (showExoplanets && exoplanets != nullptr)
+			{
+				exoplanets->Update(view.camera, view.days);
+				if (const PlanetarySystemEntry* system = exoplanets->GetShown(); system != nullptr && exoplanets->GetPresence() > 0.0f)
+				{
+					UpdateLocalFrame(exoplanetFrame, view, glm::dmat3(1.0), system->position, 1.0 / AU_PER_PC, (float)(4.0 * exoplanets->GetExtent()),
+									 aspect, view.times, glm::vec4(view.starExposure, 0.0f, 0.0f, 0.0f));
+					exoplanets->Render(cmd, target, *exoplanetFrame.group, (float)target.GetHeight(), (float)std::fmod(view.time, 100000.0));
+				}
+			}
 		}
 
 		// The nebula's light over it (its own background stars left out: the universe has them)
@@ -1270,6 +1425,29 @@ namespace SV
 		uniforms.hiddenMilkyWay = Hidden(GetGalacticCentre(), milkyWayPresence);
 		uniforms.hiddenNebulaRegion = closeUps.nebula != nullptr ? glm::vec4(closeUps.nebula->hideRadius, (float)closeUps.nebula->hideDepth, 0.0f, 0.0f)
 																 : glm::vec4(0.0f);
+
+		// The globular cluster nearest the camera (in its radii), close up if near enough
+		closeUpGlobular = nullptr;
+		globularPresence = 0.0f;
+		if (showClusters)
+		{
+			double nearest = CLUSTER_CLOSE_UP_START;
+			for (const GlobularPoint& globular : globulars)
+			{
+				const double radii = glm::distance(view.camera, globular.position) / globular.radius;
+				if (radii < nearest)
+				{
+					nearest = radii;
+					closeUpGlobular = &globular;
+				}
+			}
+			if (closeUpGlobular != nullptr)
+				globularPresence = (float)(1.0 - SmoothStep(CLUSTER_CLOSE_UP_END, CLUSTER_CLOSE_UP_START, nearest));
+		}
+		const float clustersShown = showClusters ? clusterBrightness * fade : 0.0f;
+		uniforms.clusters = glm::vec4(CLUSTER_SURFACE_GAIN * clustersShown, CLUSTER_POINT_GAIN * clustersShown * starGain, 0.0f, 0.0f);
+		uniforms.hiddenCluster = closeUpGlobular != nullptr ? glm::vec4(glm::vec3(closeUpGlobular->position), 1.0f - globularPresence)
+															: glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
 		uniformBuffer->Update(&uniforms, sizeof(uniforms));
 
 		if (milkyWayPresence > 0.0f)
@@ -1329,6 +1507,24 @@ namespace SV
 		{
 			Draw(*spritePipeline, *nebulaBuffer, nebulaCount, Pass::NebulaSprites);
 			Draw(*spritePipeline, *nebulaBuffer, nebulaCount, Pass::NebulaPoints);
+		}
+		if (showClusters && clusterBuffer != nullptr)
+		{
+			Draw(*clusterPipeline, *clusterBuffer, clusterCount, Pass::ClusterSprites);
+			Draw(*clusterPipeline, *clusterBuffer, clusterCount, Pass::ClusterPoints);
+		}
+		// The globular close up: its brighter stars in 3D, over its glow
+		if (closeUpGlobular != nullptr && globularPresence > 0.0f)
+		{
+			ClusterStarPushConstants constants{ glm::vec4(0.0f, 0.0f, 0.0f, closeUpGlobular->radius),
+												glm::vec4(0.0f, 0.0f, 0.0f, closeUpGlobular->luminosity * CLUSTER_STAR_SHARE * clusterBrightness * 2.0f),
+												glm::vec4(closeUpGlobular->colour, globularPresence) };
+			Split(closeUpGlobular->position, constants.high, constants.low);
+			cmd.BindPipeline(*clusterStarPipeline);
+			cmd.BindGroup(0, *universeGroup);
+			cmd.BindVertexBuffer(1, *clusterStarBuffer);
+			cmd.PushConstants(constants);
+			quadMesh->Draw(cmd, (uint32_t)clusterStarCount);
 		}
 		// Stars (and the Sun) and the compact sources
 		Draw(*pointPipeline, *pointBuffer, starCount + compactCount + 1, Pass::Points);

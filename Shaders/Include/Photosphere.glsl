@@ -145,6 +145,73 @@ float SpotCooling(float temperature)
     return clamp(mix(300.0, 1850.0, (temperature - 3300.0) / (5772.0 - 3300.0)), 200.0, 2000.0);
 }
 
+// Spot groups: most are bipolar, a leading spot and a smaller follower trailing it in longitude
+// (a little poleward, by Joy's law), either side of the group's site with a gap between their
+// penumbrae. A pair too large for its cell is shrunk to fit.
+const float FOLLOWER_CHANCE = 0.6;
+const float FOLLOWER_SIZE = 0.6;        // Of the leader's
+const float GROUP_GAP = 0.3;            // Between the penumbrae, of the sum of their radii
+const float GROUP_EXTENT = 0.4;         // The furthest the penumbrae reach from the site, in cells
+const float JOY_TILT = 0.15;            // Radians
+// Spots are irregular: their outlines wander by about this much of their radius
+const float SPOT_IRREGULARITY = 0.16;
+// Light bridges: bright lanes of convection crossing the umbrae of large spots
+const float LIGHT_BRIDGE_SIZE = 0.55;   // Spots at least this large (of the largest) may have one
+const float LIGHT_BRIDGE_CHANCE = 0.5;
+const float LIGHT_BRIDGE_WIDTH = 0.12;  // Of the umbra's radius
+
+// One spot centred on `site` (on the sphere of radius SPOT_CELLS, as q), whose surface normal is n:
+// lowers `factor` to its temperature and raises `facula` to its faculae. h holds its random numbers.
+void AddSpot(vec3 q, vec3 site, vec3 n, float size, float reach, float activity, vec3 h, float umbralCooling, float blur,
+             float strength, inout float factor, inout float facula)
+{
+    float penumbra = size * MAX_PENUMBRA;
+    float umbra = penumbra * UMBRA_SHARE;
+    vec3 offset = q - site;
+    float d = length(offset);
+    if (d > reach || penumbra <= 0.0)
+        return;
+
+    vec3 t1 = normalize(cross(n, vec3(0.31, 0.93, 0.17)));
+    vec3 t2 = cross(n, t1);
+    vec2 local = vec2(dot(offset, t1), dot(offset, t2));
+    float angle = atan(local.y, local.x);
+
+    // Irregular outlines: the distance is scaled by a few low harmonics of the angle, differently
+    // for the umbra and the penumbra
+    vec3 phases = 6.2831853 * h;
+    float wander = 0.6 * sin(2.0 * angle + phases.x) + 0.3 * sin(3.0 * angle + phases.y) + 0.2 * sin(5.0 * angle + phases.z);
+    float wanderUmbra = 0.6 * sin(2.0 * angle + phases.y) + 0.35 * sin(4.0 * angle + phases.z);
+    float dPenumbra = d / (1.0 + SPOT_IRREGULARITY * wander);
+    float dUmbra = d / (1.0 + SPOT_IRREGULARITY * 1.3 * wanderUmbra);
+
+    // Edges are sharp, but no sharper than a pixel
+    float edge = max(blur, 0.03 * penumbra);
+    float inUmbra = 1.0 - smoothstep(umbra - edge, umbra + edge, dUmbra);
+    float hasPenumbra = smoothstep(PORE_SIZE * 0.6, PORE_SIZE, size);
+    float inPenumbra = (1.0 - smoothstep(penumbra - edge, penumbra + edge, dPenumbra)) * hasPenumbra;
+
+    // The penumbra's filaments, running out from the umbra, fading out as they shrink under a pixel
+    float filaments = 0.5 + 0.5 * sin(angle * PENUMBRAL_FILAMENTS + 2.5 * sin(angle * 7.0 + 20.0 * h.y) + 9.0 * h.z);
+    float spacing = 6.2831853 * max(d, 1e-4) / PENUMBRAL_FILAMENTS;
+    filaments = mix(0.5, filaments, 1.0 - smoothstep(0.5, 1.5, blur / spacing));
+    float penumbralCooling = umbralCooling * PENUMBRA_COOLING * (0.7 + 0.6 * filaments);
+
+    // A light bridge across the umbra, about as warm as the penumbra
+    float umbralShare = 1.0;
+    if (size >= LIGHT_BRIDGE_SIZE && fract(h.x * 13.7) < LIGHT_BRIDGE_CHANCE)
+    {
+        float bridgeAngle = phases.z * 0.5;
+        float across = abs(dot(local, vec2(-sin(bridgeAngle), cos(bridgeAngle))));
+        float width = max(LIGHT_BRIDGE_WIDTH * umbra, edge);
+        umbralShare = smoothstep(0.5 * width, width + edge, across);
+    }
+
+    float cooling = mix(penumbralCooling * inPenumbra, mix(penumbralCooling, umbralCooling, umbralShare), inUmbra);
+    factor = min(factor, 1.0 - cooling);
+    facula = max(facula, (1.0 - smoothstep(penumbra, reach, dPenumbra)) * (1.0 - inPenumbra) * activity * strength);
+}
+
 // Starspots at p: returns the temperature there as a fraction of the surface's (x), and how much
 // facula there is (y, 0 to 1). `strength` scales the spots' contrast (0 for none).
 vec2 Starspots(vec3 p, float temperature, float footprint, float strength)
@@ -156,8 +223,8 @@ vec2 Starspots(vec3 p, float temperature, float footprint, float strength)
     float umbralCooling = SpotCooling(temperature) / temperature * strength;
     float blur = footprint * SPOT_CELLS;
 
-    // A site is kept only if it lies in its own cell, and a spot's faculae reach under half a cell,
-    // so a spot within reach of q is in one of these 2 x 2 x 2 cells
+    // A site is kept only if it lies in its own cell, and a group's spots and faculae reach under
+    // half a cell from it, so a group within reach of q is in one of these 2 x 2 x 2 cells
     for (int i = 0; i < 8; i++)
     {
         vec3 cell = first + vec3(float(i & 1), float((i >> 1) & 1), float(i >> 2));
@@ -169,35 +236,43 @@ vec2 Starspots(vec3 p, float temperature, float footprint, float strength)
         float activity = SpotActivity(n);
         if (activity <= 0.02)
             continue;
-
-        // Its size: from the activity around it, with a random spread
-        float size = clamp(activity * (0.35 + 0.65 * h.x * h.x), 0.0, 1.0);
-        float penumbra = size * MAX_PENUMBRA;
-        float umbra = penumbra * UMBRA_SHARE;
-        float reach = min(penumbra * FACULA_REACH, 0.49);
-        vec3 offset = q - site;
-        float d = length(offset);
-        if (d > reach)
+        if (length(q - site) > 0.49)
             continue;
 
-        // Edges are sharp, but no sharper than a pixel
-        float edge = max(blur, 0.03 * penumbra);
-        float inUmbra = 1.0 - smoothstep(umbra - edge, umbra + edge, d);
-        float hasPenumbra = smoothstep(PORE_SIZE * 0.6, PORE_SIZE, size);
-        float inPenumbra = (1.0 - smoothstep(penumbra - edge, penumbra + edge, d)) * hasPenumbra;
+        // Its size (the leader's, in a pair): from the activity around it, with a random spread
+        float size = clamp(activity * (0.35 + 0.65 * h.x * h.x), 0.0, 1.0);
+        vec3 hf = PhotosphereHash(cell + 97.0);
+        vec3 east = cross(vec3(0.0, 1.0, 0.0), n);
+        if (hf.x >= FOLLOWER_CHANCE || dot(east, east) < 1e-4)
+        {
+            // A single spot
+            AddSpot(q, site, n, size, min(size * MAX_PENUMBRA * FACULA_REACH, 0.49), activity, h, umbralCooling, blur, strength,
+                    factor, facula);
+            continue;
+        }
 
-        // The penumbra's filaments, running out from the umbra, fading out as they shrink under a pixel
-        vec3 t1 = normalize(cross(n, vec3(0.31, 0.93, 0.17)));
-        vec3 t2 = cross(n, t1);
-        float angle = atan(dot(offset, t2), dot(offset, t1));
-        float filaments = 0.5 + 0.5 * sin(angle * PENUMBRAL_FILAMENTS + 2.5 * sin(angle * 7.0 + 20.0 * h.y) + 9.0 * h.z);
-        float spacing = 6.2831853 * max(d, 1e-4) / PENUMBRAL_FILAMENTS;
-        filaments = mix(0.5, filaments, 1.0 - smoothstep(0.5, 1.5, blur / spacing));
+        // A pair: shrunk if need be so that the penumbrae stay within GROUP_EXTENT of the site, then
+        // placed so that they reach as far from it on either side
+        float followerSize = size * FOLLOWER_SIZE * (0.7 + 0.6 * hf.y);
+        float radii = (size + followerSize) * MAX_PENUMBRA;
+        float fit = min(1.0, GROUP_EXTENT / (radii * (1.0 + 0.5 * GROUP_GAP)));
+        size *= fit;
+        followerSize *= fit;
+        radii *= fit;
+        float leaderOffset = followerSize * MAX_PENUMBRA + 0.5 * GROUP_GAP * radii;
+        float followerOffset = size * MAX_PENUMBRA + 0.5 * GROUP_GAP * radii;
 
-        float penumbralCooling = umbralCooling * PENUMBRA_COOLING * (0.7 + 0.6 * filaments);
-        float cooling = mix(penumbralCooling * inPenumbra, umbralCooling, inUmbra);
-        factor = min(factor, 1.0 - cooling);
-        facula = max(facula, (1.0 - smoothstep(penumbra, reach, d)) * (1.0 - inPenumbra) * activity * strength);
+        // The leader is ahead in longitude and nearer the equator. Each spot's faculae stay within
+        // half a cell of the site.
+        east = normalize(east);
+        vec3 leading = east * cos(JOY_TILT) - cross(n, east) * sign(n.y) * sin(JOY_TILT);
+        vec3 leaderSite = normalize(site + leading * leaderOffset) * SPOT_CELLS;
+        vec3 followerSite = normalize(site - leading * followerOffset) * SPOT_CELLS;
+        AddSpot(q, leaderSite, normalize(leaderSite), size, min(size * MAX_PENUMBRA * FACULA_REACH, 0.49 - leaderOffset),
+                activity, h, umbralCooling, blur, strength, factor, facula);
+        AddSpot(q, followerSite, normalize(followerSite), followerSize,
+                min(followerSize * MAX_PENUMBRA * FACULA_REACH, 0.49 - followerOffset), activity, hf, umbralCooling, blur,
+                strength, factor, facula);
     }
     return vec2(factor, facula);
 }

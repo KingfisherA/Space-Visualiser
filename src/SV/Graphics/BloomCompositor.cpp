@@ -11,6 +11,7 @@
 #include "Dahlia/Graphics/Framebuffer.h"
 #include "Dahlia/Graphics/GraphicsPipeline.h"
 #include "Dahlia/Platform/GPUContext.h"
+#include "DisplaySettings.hpp"
 #include "ShaderSources.hpp"
 
 namespace SV
@@ -27,7 +28,7 @@ namespace SV
 		struct CompositePushConstants
 		{
 			glm::vec4 params; // x = exposure, y = bloom, zw = 1 / the target's size
-			glm::vec4 blend;  // x = alpha, y = colour scale
+			glm::vec4 blend;  // x = alpha, y = colour scale, z = tone map operator, w = 1 for auto exposure
 			glm::vec4 levels; // xyz = each bloom level's weight
 			glm::vec4 tint;   // rgb = the bloom's colour
 		};
@@ -39,6 +40,8 @@ namespace SV
 		// blur's taps sit between pairs of texels to sample both, so spreading them out would skip
 		// texels and leave a grid in the glow.)
 		constexpr int BLUR_PASSES = 2;
+		// Auto exposure eases towards the scene's brightness over about this long (s)
+		constexpr float ADAPTATION_TIME = 0.6f;
 	}
 
 	DH::RenderTargetLayout BloomCompositor::GetSceneLayout()
@@ -53,9 +56,9 @@ namespace SV
 	{
 		// Set 0 of the bloom passes: their source
 		textureLayout = DH::BindGroupLayout::Create({ { 0, DH::ShaderResourceType::CombinedTextureSampler, DH::ShaderStage::Fragment } });
-		// Set 0 of the composite: the scene and the bloom levels
+		// Set 0 of the composite: the scene, the bloom levels and the metered luminance
 		std::vector<DH::BindGroupLayoutEntry> compositeEntries;
-		for (uint32_t binding = 0; binding <= BLOOM_LEVELS; binding++)
+		for (uint32_t binding = 0; binding <= BLOOM_LEVELS + 1; binding++)
 			compositeEntries.push_back({ binding, DH::ShaderResourceType::CombinedTextureSampler, DH::ShaderStage::Fragment });
 		compositeLayout = DH::BindGroupLayout::Create(compositeEntries);
 
@@ -70,6 +73,10 @@ namespace SV
 		downsamplePipeline = DH::GraphicsPipeline::Create(bloomDesc);
 		bloomDesc.fragmentShader = Shaders::Create("BloomBlur.frag");
 		blurPipeline = DH::GraphicsPipeline::Create(bloomDesc);
+		bloomDesc.fragmentShader = Shaders::Create("ExposureMeter.frag");
+		bloomDesc.blend = DH::BlendPreset::Alpha;
+		meterPipeline = DH::GraphicsPipeline::Create(bloomDesc);
+		adapted = DH::Framebuffer::Create(DH::FramebufferSpecification{ 1, 1, 1, { DH::FramebufferAttachment(HDR_FORMAT) } });
 
 		DH::GraphicsPipelineDesc compositeDesc;
 		compositeDesc.vertexShader = Shaders::Create("Fullscreen.vert");
@@ -127,6 +134,7 @@ namespace SV
 		std::vector<DH::BindGroupEntry> compositeEntries = { DH::BindGroupEntry::TextureSampler(0, sceneTarget->GetAttachmentTexture(0), context.clampSampler) };
 		for (size_t i = 0; i < BLOOM_LEVELS; i++)
 			compositeEntries.push_back(DH::BindGroupEntry::TextureSampler((uint32_t)i + 1, bloomLevels[i].result->GetAttachmentTexture(0), context.clampSampler));
+		compositeEntries.push_back(DH::BindGroupEntry::TextureSampler((uint32_t)BLOOM_LEVELS + 1, adapted->GetAttachmentTexture(0), context.clampSampler));
 		compositeGroup = DH::BindGroup::Create(compositeLayout, compositeEntries);
 		return *sceneTarget;
 	}
@@ -164,6 +172,28 @@ namespace SV
 			sourceGroup = level.resultGroup.get();
 		}
 
+		// Its brightness, metered for auto exposure (eased towards each frame's)
+		const DisplaySettings& display = GetDisplaySettings();
+		if (display.autoExposure)
+		{
+			const auto now = std::chrono::steady_clock::now();
+			const float elapsed = std::clamp(std::chrono::duration<float>(now - lastMetered).count(), 0.0f, 0.5f);
+			lastMetered = now;
+			const float rate = adaptedValid ? 1.0f - std::exp(-elapsed / ADAPTATION_TIME) : 1.0f;
+			adaptedValid = true;
+			pass.target = adapted.get();
+			pass.colourLoadOp = DH::LoadOp::Load;
+			cmd.BeginRenderPass(pass);
+			cmd.BindPipeline(*meterPipeline);
+			cmd.BindGroup(0, *bloomLevels.back().resultGroup);
+			cmd.PushConstants(BloomPushConstants{ glm::vec4(rate, 0.0f, 1.0f, 1.0f) });
+			cmd.Draw(3);
+			cmd.EndRenderPass();
+			pass.colourLoadOp = DH::LoadOp::Clear;
+		}
+		else
+			adaptedValid = false;
+
 		// The scene and its bloom, tone mapped into the target
 		pass.target = &target;
 		pass.clearColour = { 0.0f, 0.0f, 0.0f, 1.0f };
@@ -172,9 +202,11 @@ namespace SV
 		cmd.BeginRenderPass(pass);
 		cmd.BindPipeline(*compositePipelines[(size_t)mode]);
 		cmd.BindGroup(0, *compositeGroup);
-		const glm::vec4 output = mode == CompositeMode::Blend ? glm::vec4(opacity, 1.0f, 0.0f, 0.0f)
-								 : mode == CompositeMode::Add ? glm::vec4(1.0f, opacity, 0.0f, 0.0f)
-															  : glm::vec4(1.0f);
+		glm::vec4 output = mode == CompositeMode::Blend ? glm::vec4(opacity, 1.0f, 0.0f, 0.0f)
+						   : mode == CompositeMode::Add ? glm::vec4(1.0f, opacity, 0.0f, 0.0f)
+														: glm::vec4(1.0f, 1.0f, 0.0f, 0.0f);
+		output.z = (float)display.toneMap;
+		output.w = display.autoExposure ? 1.0f : 0.0f;
 		cmd.PushConstants(CompositePushConstants{ glm::vec4(exposure, bloom, 1.0f / (float)target.GetWidth(), 1.0f / (float)target.GetHeight()), output,
 														glm::vec4(shape.weights, 0.0f), glm::vec4(shape.tint, 0.0f) });
 		cmd.Draw(3);
