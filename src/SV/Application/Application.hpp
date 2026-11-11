@@ -19,6 +19,7 @@
 #include "SV/Universe/Catalogue.hpp"
 #include "SV/Universe/Comet.hpp"
 #include "SV/Universe/OrbitLines.hpp"
+#include "SV/Universe/SkyLines.hpp"
 #include "SV/Universe/SmallBodies.hpp"
 #include "SV/Universe/UniverseRenderer.hpp"
 
@@ -168,6 +169,12 @@ namespace SV
 		// system itself is only drawn while the camera is near enough to see anything of it.
 		void RenderUniverse(DH::CommandList& cmd, double deltaTime);
 		void RenderUniverseControls();
+		// The constellations and sky grid (inside a pass into the viewport), fading out as the
+		// camera leaves the Sun's neighbourhood
+		void RenderSkyLines(DH::CommandList& cmd);
+		[[nodiscard]] float GetSkyLinesPresence() const;
+		// Names the constellations over the viewport (inside its ImGui window)
+		void DrawConstellationLabels();
 		// Names the planets of the planetary system shown close up
 		void DrawExoplanetLabels();
 		// Names the catalogue's landmarks over the viewport (the brightest, largest and best known
@@ -283,6 +290,11 @@ namespace SV
 		// The comets' comae and tails
 		uRef<CometRenderer> cometRenderer;
 		bool showCometTails = true;
+		// Lines on the sky: the constellations and a coordinate grid, and the constellations' names
+		uRef<SkyLinesRenderer> skyLines;
+		bool showConstellations = false;
+		SkyGrid skyGrid = SkyGrid::None;
+		std::vector<std::pair<std::string, glm::dvec3>> constellationLabels;
 
 		// The scene shown, and the camera of each scene (the one shown's is out of date). The test
 		// scenes' renderers are created the first time they are shown.

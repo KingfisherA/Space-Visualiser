@@ -120,6 +120,12 @@ namespace
 	const uint32_t kClusterStarsVert[] =
 #include "ClusterStars.vert.inc"
 		;
+	const uint32_t kSkyLinesVert[] =
+#include "SkyLines.vert.inc"
+		;
+	const uint32_t kSkyLinesFrag[] =
+#include "SkyLines.frag.inc"
+		;
 	const uint32_t kExposureMeterFrag[] =
 #include "ExposureMeter.frag.inc"
 		;
@@ -189,6 +195,8 @@ namespace
 		{ "UniverseClusters.vert", kUniverseClustersVert },
 		{ "UniverseClusters.frag", kUniverseClustersFrag },
 		{ "ClusterStars.vert", kClusterStarsVert },
+		{ "SkyLines.vert", kSkyLinesVert },
+		{ "SkyLines.frag", kSkyLinesFrag },
 		{ "ExposureMeter.frag", kExposureMeterFrag },
 		{ "Exoplanet.vert", kExoplanetVert },
 		{ "Exoplanet.frag", kExoplanetFrag },

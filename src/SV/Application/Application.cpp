@@ -90,6 +90,12 @@ const glm::vec3 DWARF_PLANET_ORBIT_COLOUR(0.78f, 0.64f, 0.46f);
 const glm::vec3 MOON_ORBIT_COLOUR(0.66f, 0.68f, 0.74f);
 const glm::vec3 COMET_ORBIT_COLOUR(0.45f, 0.85f, 0.8f);
 
+// The constellations and sky grids fade out as the camera goes from this far
+// from the Sun (pc) to the next, where the sky's directions stop matching its
+// stars
+constexpr double SKY_LINES_FADE_START = 0.3;
+constexpr double SKY_LINES_FADE_END = 1.0;
+
 // The time scale's range (simulated days per second): up to a year a second
 constexpr float MIN_DAYS_PER_SECOND = 0.001f;
 constexpr float MAX_DAYS_PER_SECOND = 3650.0f;
@@ -466,6 +472,7 @@ void Application::CreateScene() {
   gridDesc.pushConstantSize = sizeof(GridPushConstants);
   gridPipeline = DH::GraphicsPipeline::Create(gridDesc);
   orbitRenderer = umake<OrbitRenderer>(sceneContext);
+  skyLines = umake<SkyLinesRenderer>(sceneContext);
   cometRenderer = umake<CometRenderer>(sceneContext);
 
   // The solar system
@@ -487,6 +494,12 @@ void Application::CreateScene() {
   }
   if (std::getenv("SV_PAUSE")) // DEBUGHOOK
     paused = true;
+  // Show the constellations and a sky grid (by index)
+  if (const char *grid = std::getenv("SV_SKY_GRID")) // DEBUGHOOK
+  {
+    showConstellations = true;
+    skyGrid = (SkyGrid)std::clamp(std::atoi(grid), 0, (int)SkyGrid::Count - 1);
+  }
 
   // Start at Earth
   for (const NamedBody &namedBody : namedBodies) {
@@ -558,6 +571,7 @@ void Application::OnDestroy() {
   orbitRenderer.reset();
   smallBodyRenderer.reset();
   cometRenderer.reset();
+  skyLines.reset();
   gridPipeline.reset();
   gridMesh.reset();
   sceneContext = SceneContext{};
@@ -913,6 +927,11 @@ void Application::OnRender(DH::CommandList &cmd) {
     smallBodyRenderer =
         umake<SmallBodyRenderer>(sceneContext, catalogue->smallBodies);
     catalogue->smallBodies = {};
+    skyLines->SetConstellations(catalogue->constellations);
+    for (const Constellation &constellation : catalogue->constellations)
+      constellationLabels.push_back(
+          {constellation.name, constellation.labelDirection});
+    catalogue->constellations = {};
     catalogue->clusters = {};
     catalogue->planetarySystems = {};
     catalogue->starsByHip = {};
@@ -945,6 +964,14 @@ void Application::OnRender(DH::CommandList &cmd) {
   if (!IsSolarSystemShown()) {
     if (!drawUniverse)
       ClearViewport(cmd);
+    if (GetSkyLinesPresence() > 0.0f) {
+      DH::RenderPassDesc linesPass;
+      linesPass.target = mViewportFramebuffer.get();
+      linesPass.colourLoadOp = DH::LoadOp::Load;
+      cmd.BeginRenderPass(linesPass);
+      RenderSkyLines(cmd);
+      cmd.EndRenderPass();
+    }
     return;
   }
 
@@ -959,6 +986,8 @@ void Application::OnRender(DH::CommandList &cmd) {
   pass.colourLoadOp = drawUniverse ? DH::LoadOp::Load : DH::LoadOp::Clear;
   cmd.BeginRenderPass(pass);
 
+  // (Before the frame uniforms are bound: the sky's lines need none)
+  RenderSkyLines(cmd);
   cmd.BindGroup(0, *sceneContext.frameGroup);
 
   if (showGrid)
@@ -1040,6 +1069,62 @@ void Application::UpdateExposureAdaptation(const float deltaTime) {
   const float t = 1.0f - std::exp(-deltaTime / ADAPTATION_TIME);
   exposureAdaptation = std::exp(
       glm::mix(std::log(exposureAdaptation), std::log(target), t));
+}
+
+float Application::GetSkyLinesPresence() const {
+  if (!showConstellations && skyGrid == SkyGrid::None)
+    return 0.0f;
+  const double parsecs = GetSunDistance() / PARSEC_IN_UNITS;
+  const double t = std::clamp((parsecs - SKY_LINES_FADE_START) /
+                                  (SKY_LINES_FADE_END - SKY_LINES_FADE_START),
+                              0.0, 1.0);
+  return (float)(1.0 - t * t * (3.0 - 2.0 * t));
+}
+
+void Application::RenderSkyLines(DH::CommandList &cmd) {
+  const float presence = GetSkyLinesPresence();
+  if (presence <= 0.0f)
+    return;
+  const glm::mat4 rotation(glm::mat3(camera.GetViewMatrix()));
+  skyLines->Render(cmd, projectionMatrix * rotation, skyGrid, presence,
+                   showConstellations ? presence : 0.0f);
+}
+
+void Application::DrawConstellationLabels() {
+  const float presence = GetSkyLinesPresence();
+  if (!showConstellations || presence <= 0.0f)
+    return;
+  const glm::vec2 origin = GetViewportImageOrigin();
+  const glm::vec2 size((float)mViewportFramebuffer->GetWidth(),
+                       (float)mViewportFramebuffer->GetHeight());
+  ImDrawList *drawList = ImGui::GetWindowDrawList();
+  const ImU32 colour =
+      IM_COL32(150, 185, 245, (int)std::lround(170.0f * presence));
+  const glm::mat3 rotation(camera.GetViewMatrix());
+  // Not over the solar system's bodies
+  const std::vector<glm::vec3> discs =
+      IsSolarSystemShown() ? GetBodyDiscs() : std::vector<glm::vec3>();
+  for (const auto &[name, direction] : constellationLabels) {
+    const glm::vec3 view = rotation * glm::vec3(direction);
+    if (view.z >= 0.0f)
+      continue; // Behind the camera
+    const glm::vec4 clip = projectionMatrix * glm::vec4(view, 0.0f);
+    const glm::vec2 ndc = glm::vec2(clip) / clip.w;
+    const glm::vec2 point =
+        origin + glm::vec2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f) * size;
+    const ImVec2 textSize = ImGui::CalcTextSize(name.c_str());
+    if (point.x < origin.x || point.y < origin.y ||
+        point.x > origin.x + size.x || point.y > origin.y + size.y)
+      continue;
+    bool hidden = false;
+    for (const glm::vec3 &disc : discs)
+      hidden |= glm::distance(glm::vec2(disc), point) < disc.z;
+    if (hidden)
+      continue;
+    drawList->AddText(
+        ImVec2(point.x - textSize.x * 0.5f, point.y - textSize.y * 0.5f),
+        colour, name.c_str());
+  }
 }
 
 void Application::DrawExoplanetLabels() {
@@ -1309,6 +1394,8 @@ void Application::OnImGuiRender() {
         if (showLabels && IsSolarSystemShown())
           DrawLabels();
         landmarkLabelRects.clear();
+        if (showLabels)
+          DrawConstellationLabels();
         if (showLabels && showUniverse && universeRenderer != nullptr) {
           DrawUniverseLabels();
           DrawExoplanetLabels();
@@ -2817,6 +2904,17 @@ void Application::RenderUniverseControls() {
       "orbits as you near their stars: find a star by name (such as "
       "TRAPPIST-1) and go to it. How they look is an artist's impression from "
       "their sizes and temperatures.");
+  ImGui::SameLine();
+  ImGui::Checkbox("Constellations (C)", &showConstellations);
+  int grid = (int)skyGrid;
+  if (ImGui::Combo("Sky grid", &grid,
+                   "None\0Equatorial\0Ecliptic\0Galactic\0"))
+    skyGrid = (SkyGrid)grid;
+  ImGui::SetItemTooltip(
+      "Lines of right ascension (every hour) and declination, of ecliptic "
+      "longitude and latitude, or of galactic longitude and latitude (every 15 "
+      "and 10 degrees). They and the constellations fade out as you leave the "
+      "Sun's neighbourhood.");
   ImGui::SetItemTooltip(
       "Open clusters (Gaia DR3, Hunt & Reffert 2023) and globular clusters "
       "(Harris 2010). Open clusters within 300 pc are left to the catalogue's "
@@ -3296,6 +3394,9 @@ bool Application::OnKeyPressed(DH::KeyPressedEvent &e) {
     break;
   case DH::KeyCode::K_B:
     showSmallBodies = !showSmallBodies;
+    break;
+  case DH::KeyCode::K_C:
+    showConstellations = !showConstellations;
     break;
   case DH::KeyCode::K_SPACE:
     paused = !paused;

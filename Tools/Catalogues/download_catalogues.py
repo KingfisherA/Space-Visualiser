@@ -28,6 +28,10 @@ and Space Visualiser parses them when it starts (src/SV/Universe/Catalogue.cpp):
                    catalogues don't measure (such as the Lagoon and Eagle nebulae)
   globulars.tsv    Galactic globular clusters (Harris 1996, 2010 edition): distances, absolute
                    magnitudes and structure (core and half-light radii, concentration)
+  constellations.tsv  The 88 constellations' stick figures and names, converted from d3-celestial
+                   (Olaf Frohn, BSD licence; github.com/ofrohn/d3-celestial): a line "F <abbr>" then
+                   "<ra> <dec>;..." per polyline (degrees), and a line "N <abbr> <name> <ra> <dec>" for
+                   each name and where it is placed
   exoplanets.csv   Every confirmed exoplanet, from the NASA Exoplanet Archive's composite parameters
                    table (pscomppars): orbits, sizes, masses, temperatures and their stars
                    (exoplanetarchive.ipac.caltech.edu)
@@ -68,6 +72,7 @@ VIZIER_TABLES = {
     'lmxb.tsv': ('J/A+A/675/A199/lmxbcat', 'Name,AName,XrayType,Ppulse,MeanDist'),
 }
 
+D3_CELESTIAL_URL = 'https://raw.githubusercontent.com/ofrohn/d3-celestial/master/data/'
 EXOPLANET_TAP_URL = 'https://exoplanetarchive.ipac.caltech.edu/TAP/sync'
 EXOPLANET_COLUMNS = ('pl_name,hostname,hip_name,hd_name,gaia_dr3_id,ra,dec,sy_dist,sy_pnum,pl_orbsmax,pl_orbper,'
                      'pl_orbeccen,pl_orbincl,pl_orblper,pl_tranmid,pl_rade,pl_bmasse,pl_eqt,st_teff,st_rad,st_mass,'
@@ -125,6 +130,21 @@ def fetch_small_bodies():
     return output.getvalue().encode('utf-8')
 
 
+def fetch_constellations():
+    import json
+    lines = json.loads(fetch(D3_CELESTIAL_URL + 'constellations.lines.json'))
+    names = json.loads(fetch(D3_CELESTIAL_URL + 'constellations.json'))
+    output = ['# The constellations\' figures and names (d3-celestial, Olaf Frohn, BSD licence)']
+    for feature in lines['features']:
+        for polyline in feature['geometry']['coordinates']:
+            points = ';'.join(f'{ra % 360.0:.4f} {dec:.4f}' for ra, dec in polyline)
+            output.append(f'F\t{feature["id"]}\t{points}')
+    for feature in names['features']:
+        ra, dec = feature['geometry']['coordinates']
+        output.append(f'N\t{feature["id"]}\t{feature["properties"]["name"]}\t{ra % 360.0:.4f}\t{dec:.4f}')
+    return ('\n'.join(output) + '\n').encode('utf-8')
+
+
 def fetch_exoplanets():
     query = urllib.parse.urlencode({'query': f'select {EXOPLANET_COLUMNS} from pscomppars', 'format': 'csv'})
     return fetch(f'{EXOPLANET_TAP_URL}?{query}')
@@ -154,6 +174,9 @@ def main():
 
     print('OpenNGC')
     save(directory, 'NGC.csv', fetch(OPENNGC_URL))
+
+    print('Constellations')
+    save(directory, 'constellations.tsv', fetch_constellations())
 
     print('NASA Exoplanet Archive')
     save(directory, 'exoplanets.csv', fetch_exoplanets())

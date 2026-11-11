@@ -59,6 +59,8 @@ function(sv_add_executable TARGET)
     Universe/PlanetarySystem.hpp
     Universe/Rings.cpp
     Universe/Rings.hpp
+    Universe/SkyLines.cpp
+    Universe/SkyLines.hpp
     Universe/SmallBodies.cpp
     Universe/SmallBodies.hpp
     Universe/SolarSystem.cpp
@@ -119,6 +121,8 @@ function(sv_add_executable TARGET)
       ${SV_SHADER_DIR}/UniverseClusters.vert
       ${SV_SHADER_DIR}/UniverseClusters.frag
       ${SV_SHADER_DIR}/ClusterStars.vert
+      ${SV_SHADER_DIR}/SkyLines.vert
+      ${SV_SHADER_DIR}/SkyLines.frag
       ${SV_SHADER_DIR}/ExposureMeter.frag
       ${SV_SHADER_DIR}/Exoplanet.vert
       ${SV_SHADER_DIR}/Exoplanet.frag

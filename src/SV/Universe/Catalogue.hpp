@@ -130,6 +130,16 @@ namespace SV
 		bool resolvedByStars = false;
 	};
 
+	// A constellation: its stick figure (lines between its stars' directions, world axes) and where
+	// its name goes
+	struct Constellation
+	{
+		std::string abbreviation; // "Ori"
+		std::string name;         // "Orion"
+		glm::dvec3 labelDirection{ 0.0 };
+		std::vector<std::vector<glm::dvec3>> figures;
+	};
+
 	// A planet of another star (NASA Exoplanet Archive). Values it doesn't measure are assumed, and
 	// flagged.
 	struct Exoplanet
@@ -203,6 +213,7 @@ namespace SV
 		// solar system draws itself)
 		std::vector<SmallBody> smallBodies;
 		std::vector<StarCluster> clusters;
+		std::vector<Constellation> constellations;
 		std::vector<PlanetarySystemEntry> planetarySystems;
 		// The stars by their Hipparcos and Henry Draper numbers (indices into stars), for matching
 		// other catalogues' stars to them

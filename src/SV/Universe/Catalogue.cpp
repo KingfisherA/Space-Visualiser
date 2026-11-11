@@ -1589,6 +1589,51 @@ namespace SV
 			catalogue.report.push_back("globulars.tsv: " + std::to_string(count) + " globular clusters (Harris 2010)");
 		}
 
+		// constellations.tsv (see Tools/Catalogues/download_catalogues.py)
+		void LoadConstellations(const std::filesystem::path& path, Catalogue& catalogue)
+		{
+			const std::optional<std::string> text = ReadFile(path);
+			if (!text)
+			{
+				catalogue.report.push_back("constellations.tsv: not found");
+				return;
+			}
+			std::unordered_map<std::string, size_t> byAbbreviation;
+			auto Get = [&](const std::string_view abbreviation) -> Constellation&
+			{
+				const std::string key(abbreviation);
+				const auto [found, added] = byAbbreviation.emplace(key, catalogue.constellations.size());
+				if (added)
+					catalogue.constellations.push_back({ key, key, glm::dvec3(0.0), {} });
+				return catalogue.constellations[found->second];
+			};
+			ForEachLine(*text, [&](const std::string_view line)
+				{
+					if (line.empty() || line.front() == '#')
+						return;
+					const std::vector<std::string_view> fields = Split(line, '\t');
+					if (fields.size() >= 3 && fields[0] == "F")
+					{
+						std::vector<glm::dvec3> figure;
+						for (const std::string_view point : Split(fields[2], ';'))
+						{
+							const std::vector<std::string_view> coordinates = Split(Trim(point), ' ');
+							if (coordinates.size() == 2)
+								figure.push_back(Universe::EquatorialDirectionToWorld(ParseNumber(coordinates[0]), ParseNumber(coordinates[1])));
+						}
+						if (figure.size() >= 2)
+							Get(fields[1]).figures.push_back(std::move(figure));
+					}
+					else if (fields.size() >= 5 && fields[0] == "N")
+					{
+						Constellation& constellation = Get(fields[1]);
+						constellation.name = std::string(fields[2]);
+						constellation.labelDirection = Universe::EquatorialDirectionToWorld(ParseNumber(fields[3]), ParseNumber(fields[4]));
+					}
+				});
+			catalogue.report.push_back("constellations.tsv: " + std::to_string(catalogue.constellations.size()) + " constellations (d3-celestial)");
+		}
+
 		std::vector<std::string_view> SplitCsv(std::string_view line);
 
 		// exoplanets.csv (see Tools/Catalogues/download_catalogues.py): the planetary systems, their
@@ -1890,6 +1935,7 @@ namespace SV
 		LoadGalaxies(directory, ngc, catalogue);
 		LoadSmallBodies(directory / "smallbodies.csv", catalogue);
 		LoadStarClusters(directory, ngc, catalogue);
+		LoadConstellations(directory / "constellations.tsv", catalogue);
 		LoadExoplanets(directory / "exoplanets.csv", catalogue);
 
 		// The Milky Way itself (seen from afar as a galaxy among the others): a barred spiral, 30 kpc
