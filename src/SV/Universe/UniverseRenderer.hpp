@@ -71,7 +71,8 @@ namespace SV
 	// do (as these objects are usually seen): the galaxies with presets (Andromeda, Triangulum, the
 	// Whirlpool, the Pinwheel, the Sombrero, NGC 1300, the Rose Galaxy, the Fireworks, Sunflower,
 	// Spindle, Black Eye, Bode's, Needle, Sculptor, Cigar, Cartwheel, Fried Egg and Barnard's
-	// galaxies, Fornax A and NGC 4151) as the galaxy model, the
+	// galaxies, Fornax A and NGC 4151, and the Magellanic Clouds once the camera is near them) as
+	// the galaxy model, the
 	// nebulae with presets (the Crab, Orion, Eagle, Bubble, Blue Flash, Box, Veil, North America,
 	// Carina, Rim, Rosette, Flaming Star and Lagoon nebulae) as the nebula model, and any black hole or
 	// neutron star the camera is centred on as the black hole or pulsar, each fading in over its
@@ -140,6 +141,9 @@ namespace SV
 			// sight from the Sun and along it)
 			float hideRadius = 0.0f;
 			double hideDepth = 0.0;
+			// How near the camera must be for the close-up (pc; 0 for any distance, as large
+			// enough on screen): it fades in from here to CLOSE_UP_REACH_FULL of it
+			double reach = 0.0;
 		};
 		// A black hole or neutron star, for close-ups
 		struct CompactPoint
@@ -190,6 +194,8 @@ namespace SV
 							  const glm::vec4& display = glm::vec4(0.0f)) const;
 		// Whether a position is within the region a nebula close-up hides the other sprites of
 		[[nodiscard]] static bool IsInNebulaRegion(const Feature& nebula, const glm::dvec3& position);
+		// How far a close-up has faded in with the camera's distance from it (1 without a reach)
+		[[nodiscard]] static float ReachPresence(const Feature& feature, const UniverseView& view);
 		// The black hole or neutron star the camera is centred on, if any
 		[[nodiscard]] const CompactPoint* FindCompactAt(const glm::dvec3& centre) const;
 		// The stars to show close up (into starCloseUps), furthest first

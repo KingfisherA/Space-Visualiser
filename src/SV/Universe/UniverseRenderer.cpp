@@ -215,6 +215,11 @@ namespace SV
 		// radius) to the second
 		constexpr float GALAXY_CLOSE_UP_START = 70.0f;
 		constexpr float GALAXY_CLOSE_UP_END = 180.0f;
+		// The Magellanic Clouds fill so much of the sky that they'd be shown close up from the Sun:
+		// theirs fade in only as the camera comes within this many of their radii, finishing by
+		// CLOSE_UP_REACH_FULL of it (inside "Go to"'s three radii)
+		constexpr double MAGELLANIC_REACH_RADII = 5.0;
+		constexpr double CLOSE_UP_REACH_FULL = 0.7;
 		constexpr float NEBULA_CLOSE_UP_START = 60.0f;
 		constexpr float NEBULA_CLOSE_UP_END = 160.0f;
 		// The nebula sprites hidden by a nebula close-up: within this many of its model's largest
@@ -266,7 +271,8 @@ namespace SV
 			{ "NGC3115", GalaxyType::Spindle }, { "M64", GalaxyType::BlackEye }, { "M81", GalaxyType::Bodes },
 			{ "NGC4565", GalaxyType::Needle }, { "NGC253", GalaxyType::Sculptor }, { "NGC1316", GalaxyType::FornaxA },
 			{ "M82", GalaxyType::Cigar }, { "ESO350-40", GalaxyType::Cartwheel }, { "NGC4151", GalaxyType::EyeOfSauron },
-			{ "NGC7742", GalaxyType::FriedEgg }, { "NGC6822", GalaxyType::Barnards } };
+			{ "NGC7742", GalaxyType::FriedEgg }, { "NGC6822", GalaxyType::Barnards }, { "LMC", GalaxyType::LargeMagellanicCloud },
+			{ "SMC", GalaxyType::SmallMagellanicCloud } };
 		constexpr std::pair<const char*, NebulaType> NEBULA_FEATURES[] = {
 			{ "M1", NebulaType::Crab }, { "M42", NebulaType::Orion }, { "M16", NebulaType::PillarsOfCreation },
 			{ "NGC7635", NebulaType::Bubble }, { "NGC6905", NebulaType::BlueFlash }, { "NGC6309", NebulaType::Box },
@@ -309,6 +315,15 @@ namespace SV
 			const glm::dmat3 modelToCamera(glm::rotate(glm::radians((double)pitch), glm::dvec3(1.0, 0.0, 0.0)) *
 										   glm::rotate(glm::radians((double)yaw), glm::dvec3(0.0, 1.0, 0.0)));
 			return skyToWorld * modelToCamera;
+		}
+
+		// The turn from a galaxy model's axes to the world's that lines it up with its sprite: +x
+		// along the catalogue's major axis and +y along its normal
+		glm::dmat3 CatalogueFrame(const ExtendedObject& galaxy)
+		{
+			const glm::dvec3 major = glm::normalize(glm::dvec3(galaxy.majorAxis));
+			const glm::dvec3 normal = glm::normalize(glm::dvec3(galaxy.normal));
+			return glm::dmat3(major, normal, glm::cross(major, normal));
 		}
 
 		double SmoothStep(const double edge0, const double edge1, const double x)
@@ -546,7 +561,14 @@ namespace SV
 				if (!HasDesignation(galaxy.designation, id))
 					continue;
 				const GalaxyPreset& preset = GetGalaxyPreset(type);
-				galaxyFeatures.push_back({ galaxy.position, galaxy.radius, (int)type, PresetToWorld(galaxy.position, preset.overviewPitch, preset.overviewYaw) });
+				// (The Magellanic Clouds' presets are built in the catalogue's frames for them, and
+				// are only shown close up near them)
+				const bool magellanic = type == GalaxyType::LargeMagellanicCloud || type == GalaxyType::SmallMagellanicCloud;
+				Feature feature{ galaxy.position, galaxy.radius, (int)type,
+								 magellanic ? CatalogueFrame(galaxy) : PresetToWorld(galaxy.position, preset.overviewPitch, preset.overviewYaw) };
+				if (magellanic)
+					feature.reach = MAGELLANIC_REACH_RADII * galaxy.radius;
+				galaxyFeatures.push_back(feature);
 				hasPreset[i] = true;
 				break;
 			}
@@ -561,10 +583,7 @@ namespace SV
 				(galaxy.shape != SpriteShape::SpiralGalaxy && galaxy.shape != SpriteShape::BarredSpiralGalaxy) ||
 				glm::length(galaxy.position - galacticCentre) < 1000.0)
 				continue;
-			const glm::dvec3 major = glm::normalize(glm::dvec3(galaxy.majorAxis));
-			const glm::dvec3 normal = glm::normalize(glm::dvec3(galaxy.normal));
-			const glm::dmat3 modelToWorld(major, normal, glm::cross(major, normal));
-			genericGalaxyFeatures.push_back({ galaxy.position, galaxy.radius, GENERIC_GALAXY - (int)genericGalaxies.size(), modelToWorld });
+			genericGalaxyFeatures.push_back({ galaxy.position, galaxy.radius, GENERIC_GALAXY - (int)genericGalaxies.size(), CatalogueFrame(galaxy) });
 			ExtendedObject traits = galaxy;
 			traits.name.clear();
 			traits.description.clear();
@@ -710,6 +729,9 @@ namespace SV
 			// (In front of the camera, or around it)
 			if (glm::dot(glm::dvec3(view.rotation * glm::vec3(relative / distance)), glm::dvec3(0.0, 0.0, -1.0)) < 0.0 && distance > feature.radius)
 				continue;
+			// (Or out of its reach)
+			if (feature.reach > 0.0 && distance >= feature.reach)
+				continue;
 			const float pixels = (float)(feature.radius / distance / pixelAngle);
 			if (pixels > radiusPixels)
 			{
@@ -718,6 +740,13 @@ namespace SV
 			}
 		}
 		return largest;
+	}
+
+	float UniverseRenderer::ReachPresence(const Feature& feature, const UniverseView& view)
+	{
+		if (feature.reach <= 0.0)
+			return 1.0f;
+		return (float)(1.0 - SmoothStep(CLOSE_UP_REACH_FULL * feature.reach, feature.reach, glm::distance(feature.position, view.camera)));
 	}
 
 	bool UniverseRenderer::IsInNebulaRegion(const Feature& nebula, const glm::dvec3& position)
@@ -903,7 +932,7 @@ namespace SV
 		CloseUps closeUps;
 		closeUps.galaxy = galaxy;
 		hiddenNebula = nebula;
-		closeUps.galaxyPresence = galaxy != nullptr ? (float)SmoothStep(GALAXY_CLOSE_UP_START, GALAXY_CLOSE_UP_END, galaxyPixels) : 0.0f;
+		closeUps.galaxyPresence = galaxy != nullptr ? (float)SmoothStep(GALAXY_CLOSE_UP_START, GALAXY_CLOSE_UP_END, galaxyPixels) * ReachPresence(*galaxy, view) : 0.0f;
 		closeUps.nebula = nebula;
 		closeUps.nebulaPresence = nebula != nullptr ? (float)SmoothStep(NEBULA_CLOSE_UP_START, NEBULA_CLOSE_UP_END, nebulaPixels) : 0.0f;
 		hiddenNebulaPresence = closeUps.nebulaPresence;

@@ -113,7 +113,9 @@ Close up, the galaxy, nebula, black hole and pulsar renderers of the test scenes
 - Andromeda, Triangulum, the Whirlpool, the Pinwheel, the Sombrero, NGC 1300, the Rose Galaxy, the
   Fireworks, Sunflower, Spindle, Black Eye, Bode's, Needle, Sculptor, Cigar (with its H-alpha
   wind), Cartwheel, Fried Egg and Barnard's galaxies, Fornax A and the Eye of Sauron (NGC 4151,
-  with its active nucleus);
+  with its active nucleus), and the Large and Small Magellanic Clouds (once the camera is within a
+  few of their radii: from the Sun they fill so much of the sky that they would otherwise always be
+  shown close up);
 - the Crab, Orion, Eagle, Bubble, Blue Flash, Box, Veil, North America, Carina, Rim, Rosette,
   Flaming Star and Lagoon nebulae;
 - any black hole or neutron star you go to.

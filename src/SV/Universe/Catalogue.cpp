@@ -1130,7 +1130,9 @@ namespace SV
 
 		// The disc's orientation: its major axis at a position angle (degrees, from north through
 		// east) and its normal tilted from the line of sight by the inclination
-		void Orient(ExtendedObject& galaxy, const glm::dvec3& direction, const double positionAngle, const double inclination)
+		// (`nearSide` +1 for the end of the minor axis at positionAngle - 90 degrees to be the nearer,
+		// -1 for the other, 0 to choose at random)
+		void Orient(ExtendedObject& galaxy, const glm::dvec3& direction, const double positionAngle, const double inclination, const double nearSide = 0.0)
 		{
 			const glm::dvec3 north = Universe::EquatorialDirectionToWorld(0.0, 90.0);
 			const glm::dvec3 up = glm::normalize(north - glm::dot(north, direction) * direction);
@@ -1138,8 +1140,8 @@ namespace SV
 			const double pa = positionAngle * Universe::DEGREES, i = inclination * Universe::DEGREES;
 			const glm::dvec3 major = std::cos(pa) * up + std::sin(pa) * east;
 			const glm::dvec3 minorAxis = -std::sin(pa) * up + std::cos(pa) * east;
-			// Which side is nearer isn't known: chosen at random
-			const double side = galaxy.seed < 0.5 ? 1.0 : -1.0;
+			// Which side is nearer is usually unknown: chosen at random
+			const double side = nearSide != 0.0 ? nearSide : galaxy.seed < 0.5 ? 1.0 : -1.0;
 			galaxy.majorAxis = glm::vec3(major);
 			galaxy.normal = glm::vec3(glm::normalize(-std::cos(i) * direction + side * std::sin(i) * minorAxis));
 		}
@@ -1270,8 +1272,20 @@ namespace SV
 					double inclination = table->Number(row, "i");
 					if (!IsNumber(inclination))
 						inclination = InclinationFromAxisRatio(galaxy.axisRatio);
-					const double positionAngle = match != nullptr && IsNumber(match->positionAngle) ? match->positionAngle : 180.0 * Seed(id + "pa");
-					Orient(galaxy, direction, positionAngle, inclination);
+					double positionAngle = match != nullptr && IsNumber(match->positionAngle) ? match->positionAngle : 180.0 * Seed(id + "pa");
+					// The Magellanic Clouds, which have no NGC entries, as measured: the LMC's disc
+					// (line of nodes at 150 degrees, 35 degrees from face-on, its north-east side
+					// nearer; van der Marel & Kallivayalil 2014) and the SMC's bar (at 45 degrees,
+					// its south-east side, with the Wing, nearer). Their galaxy model presets
+					// (Galaxy.cpp) are built in these frames.
+					double nearSide = 0.0;
+					if (id == "LMC" || id == "SMC")
+					{
+						positionAngle = id == "LMC" ? 150.0 : 45.0;
+						inclination = id == "LMC" ? 35.0 : 58.0;
+						nearSide = id == "LMC" ? 1.0 : -1.0;
+					}
+					Orient(galaxy, direction, positionAngle, inclination, nearSide);
 					// (The UNGC abbreviates the Magellanic Clouds, which aren't NGC objects)
 					galaxy.name = id == "LMC" ? "Large Magellanic Cloud" : id == "SMC" ? "Small Magellanic Cloud" : PrettyId(id);
 					nearby.push_back(direction);

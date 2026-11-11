@@ -1762,6 +1762,175 @@ namespace SV
 			preset.fieldOfView = 30.0f;
 			return preset;
 		}
+
+		// The Magellanic Clouds are built in the frames the catalogue gives them (Catalogue.cpp):
+		// +x along the major axis on the sky (at its position angle) and +y the normal, towards
+		// the Sun, so +z lies towards the position angle - 90 degrees on the sky, foreshortened by
+		// the cosine of the inclination. Their H II regions and the like are placed from their
+		// right ascensions and declinations, so the close-ups match the sky.
+
+		// The LMC: a Magellanic spiral 50 kpc away, 35 degrees from face-on. Its old stars lie in an
+		// off-centre bar 4 kpc long; its single arm leaves the bar's western end and curls north and
+		// east through N11, N48, N55 and N63. It is studded with H II regions, the greatest of them
+		// (and the brightest in the Local Group) the Tarantula Nebula, 30 Doradus, north-east of
+		// the bar's eastern end, with N159 and N160 south of it along the molecular ridge. Little
+		// dust: its stars are mostly seen one by one, blue-white, with yellower stars in the bar.
+		GalaxyPreset LargeMagellanicCloud()
+		{
+			GalaxyPreset preset;
+			preset.name = "Large Magellanic Cloud";
+			GalaxyParameters& p = preset.parameters;
+			// The bar, from its ends' positions on the sky; its angle points to its western end,
+			// where the arm starts
+			p.barAngle = 230.0f;
+			p.barHalfLength = 2100.0f;
+			p.barWidthRatio = 0.32f;
+			p.barHeightRatio = 0.3f;
+			p.bulgeRadius = 300.0f;
+			p.barShare = 0.9f;
+			// One short arm (the other, which it doesn't have, barely there), fitted to the H II
+			// regions along it, and wide enough to break up into clumps rather than a clean spiral
+			p.armCount = 2;
+			p.armPitch = 25.0f;
+			p.armRadius = 2200.0f;
+			p.armWidth = 1400.0f;
+			p.minorArmStrength = 0.1f;
+			p.discScaleLength = 1500.0f;
+			p.discScaleHeight = 350.0f;
+			p.discRadius = 5500.0f;
+			p.youngScaleHeight = 90.0f;
+			p.dustScaleHeight = 100.0f;
+			p.dustLaneOffset = 150.0f;
+			p.bulgeGlow = 2.5f;
+			p.discGlow = 0.8f;
+			p.armGlow = 0.55f;
+			p.nebulaGlow = 1.2f;
+			p.dustDepth = 0.35f;
+			p.bulgeTemperature = 5600.0f;
+			p.discTemperature = 6200.0f;
+			p.youngTemperature = 20000.0f;
+			p.youngStars = 0.8f;
+			p.starCount = 300000;
+			p.starBrightness = 0.06f;
+			p.brightness = 0.8f;
+			p.noiseOffset = glm::vec3(5100.0f, 700.0f, 2300.0f);
+
+			// The diffuse glow of the largest H II complexes: 30 Doradus, N11 and N159/N160
+			const glm::vec3 tarantula(124.0f, 0.0f, 1571.0f);
+			p.companions = {
+				{ "Tarantula Nebula", tarantula, 130.0f, glm::vec3(0.0f, 30.0f, 0.0f), 2.0f, 0.0f, 1.5f, GalaxyCompanionKind::Gas },
+				{ "N11", glm::vec3(-3600.0f, 0.0f, -760.0f), 90.0f, glm::vec3(40.0f, 20.0f, 60.0f), 0.6f, 0.0f, 0.6f, GalaxyCompanionKind::Gas },
+				{ "", glm::vec3(600.0f, 0.0f, 1300.0f), 70.0f, glm::vec3(20.0f, 15.0f, 60.0f), 0.5f, 0.0f, 0.5f, GalaxyCompanionKind::Gas },
+			};
+			// The H II regions (Henize's N numbers), each with its cluster
+			p.fixedNebulae = {
+				{ tarantula, 70.0f, 2.5f },                            // 30 Doradus (N157)
+				{ glm::vec3(-3600.0f, 0.0f, -760.0f), 45.0f, 1.6f },   // N11
+				{ glm::vec3(-1430.0f, 0.0f, 826.0f), 40.0f, 1.3f },    // N44
+				{ glm::vec3(635.0f, 0.0f, 1259.0f), 35.0f, 1.5f },     // N159
+				{ glm::vec3(564.0f, 0.0f, 1332.0f), 25.0f, 1.4f },     // N160
+				{ glm::vec3(331.0f, 0.0f, 1183.0f), 30.0f, 1.0f },     // N158
+				{ glm::vec3(-1363.0f, 0.0f, -2453.0f), 35.0f, 1.2f },  // N79
+				{ glm::vec3(-1580.0f, 0.0f, -2605.0f), 25.0f, 0.9f },  // IC 2105
+				{ glm::vec3(-1173.0f, 0.0f, -695.0f), 25.0f, 1.0f },   // N105
+				{ glm::vec3(-580.0f, 0.0f, -123.0f), 35.0f, 1.0f },    // N119
+				{ glm::vec3(-260.0f, 0.0f, -333.0f), 20.0f, 0.9f },    // N120
+				{ glm::vec3(-675.0f, 0.0f, -638.0f), 18.0f, 1.0f },    // N113
+				{ glm::vec3(-586.0f, 0.0f, 760.0f), 22.0f, 0.9f },     // N144
+				{ glm::vec3(-1604.0f, 0.0f, 1416.0f), 55.0f, 0.8f },   // N51
+				{ glm::vec3(-1147.0f, 0.0f, 2185.0f), 35.0f, 1.0f },   // N57
+				{ glm::vec3(-574.0f, 0.0f, 2691.0f), 45.0f, 0.8f },    // N70
+				{ glm::vec3(-2554.0f, 0.0f, 2076.0f), 35.0f, 0.8f },   // N48
+				{ glm::vec3(-2095.0f, 0.0f, 2587.0f), 28.0f, 0.8f },   // N55
+				{ glm::vec3(-2257.0f, 0.0f, 3108.0f), 22.0f, 0.8f },   // N63
+				{ glm::vec3(-3338.0f, 0.0f, -1433.0f), 18.0f, 1.0f },  // N4
+				{ glm::vec3(1254.0f, 0.0f, 1724.0f), 35.0f, 1.0f },    // N180
+				{ glm::vec3(1245.0f, 0.0f, -177.0f), 45.0f, 0.9f },    // N206
+			};
+			preset.markers = { { "Bar", glm::vec3(0.0f) } };
+			preset.overviewPitch = 55.0f;
+			preset.overviewYaw = 0.0f;
+			preset.overviewZoom = 22000.0f;
+			preset.fieldOfView = 30.0f;
+			return preset;
+		}
+
+		// The SMC: a dwarf irregular 60 kpc away, torn by the LMC. Its young stars lie in a bar
+		// running north-east to south-west, with NGC 346 (N66, its brightest H II region) at the
+		// bar's north-eastern end, and in the Wing reaching south-east towards the LMC (nearer the
+		// Sun than the bar, and ending at NGC 602). Its old stars are a rounder spheroid drawn out
+		// along the line of sight, several kiloparsecs deep. Very little dust (it has few metals).
+		GalaxyPreset SmallMagellanicCloud()
+		{
+			GalaxyPreset preset;
+			preset.name = "Small Magellanic Cloud";
+			GalaxyParameters& p = preset.parameters;
+			p.barAngle = -5.0f;
+			p.barHalfLength = 1300.0f;
+			p.barWidthRatio = 0.35f;
+			p.barHeightRatio = 0.45f;
+			p.bulgeRadius = 250.0f;
+			p.barShare = 0.85f;
+			// No real arms: wide enough to smear into the disc, leaving its clumps and streaks
+			p.armCount = 2;
+			p.armPitch = 30.0f;
+			p.armRadius = 800.0f;
+			p.armWidth = 800.0f;
+			p.minorArmStrength = 0.9f;
+			// The Wing: a steep spur reaching out from the bar's eastern side (not steeper: its young
+			// stars are spread along the radius, and would run far along it past its end)
+			p.spurStrength = 3.0f;
+			p.spurAngle = -75.0f;
+			p.spurRadius = 3800.0f;
+			p.spurPitch = 55.0f;
+			p.spurLength = 3000.0f;
+			p.spurWidth = 900.0f;
+			p.discScaleLength = 900.0f;
+			p.discScaleHeight = 400.0f;
+			p.discRadius = 6000.0f;
+			p.youngScaleHeight = 120.0f;
+			p.dustScaleHeight = 120.0f;
+			p.dustLaneOffset = 100.0f;
+			p.bulgeGlow = 1.1f;
+			p.discGlow = 0.6f;
+			p.armGlow = 0.5f;
+			p.nebulaGlow = 1.6f;
+			p.dustDepth = 0.2f;
+			p.bulgeTemperature = 5500.0f;
+			p.discTemperature = 6800.0f;
+			p.youngTemperature = 22000.0f;
+			p.youngStars = 0.8f;
+			p.starCount = 200000;
+			p.starBrightness = 0.07f;
+			p.brightness = 0.7f;
+			p.noiseOffset = glm::vec3(1300.0f, 4100.0f, 6700.0f);
+
+			// The old spheroid, drawn out along the line of sight (in this frame (0, -cos i, sin i)
+			// from the Sun, the inclination i 58 degrees), the Wing's diffuse light, and NGC 346's gas
+			const glm::vec3 ngc346(822.0f, 0.0f, 172.0f);
+			p.companions = {
+				{ "", glm::vec3(0.0f), 1100.0f, glm::vec3(0.0f, -1060.0f, 1700.0f), 0.07f, 5300.0f, 0.2f },
+				{ "Wing", glm::vec3(950.0f, 0.0f, -3500.0f), 700.0f, glm::vec3(200.0f, 0.0f, -900.0f), 0.06f, 12000.0f, 0.1f },
+				{ "NGC 346", ngc346, 80.0f, glm::vec3(20.0f, 20.0f, 30.0f), 1.5f, 0.0f, 1.2f, GalaxyCompanionKind::Gas },
+			};
+			p.fixedNebulae = {
+				{ ngc346, 50.0f, 2.2f },                              // N66 (NGC 346)
+				{ glm::vec3(1148.0f, 0.0f, -168.0f), 35.0f, 1.0f },   // N76 (NGC 371)
+				{ glm::vec3(1289.0f, 0.0f, -266.0f), 25.0f, 0.9f },   // NGC 395
+				{ glm::vec3(-594.0f, 0.0f, 319.0f), 30.0f, 1.0f },    // NGC 249
+				{ glm::vec3(-558.0f, 0.0f, 199.0f), 25.0f, 1.0f },    // NGC 261
+				{ glm::vec3(565.0f, 0.0f, -2282.0f), 12.0f, 1.4f },   // N81
+				{ glm::vec3(728.0f, 0.0f, -2916.0f), 40.0f, 1.0f },   // N83 and N84
+				{ glm::vec3(1316.0f, 0.0f, -3881.0f), 12.0f, 1.4f },  // N88
+				{ glm::vec3(1223.0f, 0.0f, -4966.0f), 30.0f, 1.1f },  // N90 (NGC 602)
+			};
+			preset.markers = { { "Bar", glm::vec3(0.0f) } };
+			preset.overviewPitch = 32.0f;
+			preset.overviewYaw = 0.0f;
+			preset.overviewZoom = 18000.0f;
+			preset.fieldOfView = 30.0f;
+			return preset;
+		}
 	}
 
 	const GalaxyPreset& GetGalaxyPreset(const GalaxyType type)
@@ -1769,7 +1938,7 @@ namespace SV
 		static const std::array<GalaxyPreset, (size_t)GalaxyType::Count> presets = {
 			MilkyWay(), Whirlpool(), Andromeda(), RoseGalaxy(), Pinwheel(), Ngc1300(), Triangulum(), Sombrero(),
 			Fireworks(), Sunflower(), Spindle(), BlackEye(), Bodes(), Needle(), Sculptor(), FornaxA(), Cigar(), Cartwheel(), EyeOfSauron(), FriedEgg(),
-			Barnards() };
+			Barnards(), LargeMagellanicCloud(), SmallMagellanicCloud() };
 		return presets[std::min((size_t)type, presets.size() - 1)];
 	}
 }

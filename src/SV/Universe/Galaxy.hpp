@@ -189,6 +189,8 @@ namespace SV
 		EyeOfSauron,
 		FriedEgg,
 		Barnards,
+		LargeMagellanicCloud,
+		SmallMagellanicCloud,
 		Count
 	};
 
