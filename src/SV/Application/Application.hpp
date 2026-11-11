@@ -179,6 +179,10 @@ namespace SV
 		[[nodiscard]] Bookmark MakeBookmark(const std::string& name) const;
 		void GoToBookmark(const Bookmark& bookmark);
 		void RenderBookmarkControls();
+		// The selected object's physical data
+		void RenderInfoPanel();
+		void RenderBodyInfo(const NamedBody& namedBody);
+		void RenderLandmarkInfo(const CatalogueLandmark& landmark);
 
 		// Saves the viewport (as last rendered) as a PNG in the screenshot folder
 		void SaveScreenshot();
@@ -365,6 +369,9 @@ namespace SV
 		std::vector<std::pair<glm::vec4, size_t>> labelRects;
 		// The body whose menu is open (an index into namedBodies)
 		std::optional<size_t> selectedBody;
+		// What the info panel describes: the body or landmark last selected or gone to
+		std::optional<size_t> infoBody;
+		std::optional<size_t> infoLandmark;
 
 		LoadStage loadStage = LoadStage::Start;
 		uRef<SplashScreen> splashScreen;

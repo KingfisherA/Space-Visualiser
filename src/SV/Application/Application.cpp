@@ -511,6 +511,7 @@ void Application::CreateScene() {
                                                    : "Earth")) // DEBUGHOOK
     {
       followBody = namedBody.body;
+      infoBody = (size_t)(&namedBody - namedBodies.data());
       cameraOrigin = followBody->GetPosition();
       camera.SetZoom((std::getenv("SV_ZOOM")
                           ? (float)std::atof(std::getenv("SV_ZOOM"))
@@ -1568,6 +1569,313 @@ void Application::SaveScreenshot() {
   screenshotMessageTime = ImGui::GetTime();
 }
 
+namespace {
+// A distance (world units) in the unit that suits it
+std::string FormatLength(const double units) {
+  const double km = units * Universe::KM_PER_UNIT;
+  const double au = units / Universe::AU_IN_UNITS;
+  const double parsecs = units / PARSEC_IN_UNITS;
+  char text[64];
+  if (km < 1e6)
+    std::snprintf(text, sizeof(text), "%.4g km", km);
+  else if (au < 5000.0)
+    std::snprintf(text, sizeof(text), "%.4g AU (%.3g million km)", au, km / 1e6);
+  else if (parsecs < 1e3)
+    std::snprintf(text, sizeof(text), "%.3g light years (%.3g pc)",
+                  parsecs * 3.26156, parsecs);
+  else if (parsecs < 1e6)
+    std::snprintf(text, sizeof(text), "%.3g thousand light years (%.3g kpc)",
+                  parsecs * 3.26156e-3, parsecs / 1e3);
+  else
+    std::snprintf(text, sizeof(text), "%.3g million light years (%.3g Mpc)",
+                  parsecs * 3.26156e-6, parsecs / 1e6);
+  return text;
+}
+
+// A mass (kg), and in Earth's or the Sun's
+std::string FormatMass(const double kg) {
+  constexpr double EARTH = 5.9722e24, SUN = 1.98847e30;
+  char text[80];
+  if (kg >= 0.01 * SUN)
+    std::snprintf(text, sizeof(text), "%.3g kg (%.3g solar masses)", kg, kg / SUN);
+  else if (kg >= 1e-4 * EARTH)
+    std::snprintf(text, sizeof(text), "%.4g kg (%.3g Earth masses)", kg, kg / EARTH);
+  else
+    std::snprintf(text, sizeof(text), "%.3g kg", kg);
+  return text;
+}
+
+// A time (s) in hours, days or years
+std::string FormatDuration(const double seconds) {
+  const double hours = seconds / 3600.0, days = hours / 24.0;
+  char text[64];
+  if (hours < 48.0)
+    std::snprintf(text, sizeof(text), "%.4g hours", hours);
+  else if (days < 1000.0)
+    std::snprintf(text, sizeof(text), "%.4g days", days);
+  else
+    std::snprintf(text, sizeof(text), "%.4g years", days / 365.25);
+  return text;
+}
+
+// A row of the info panel's table
+void InfoRow(const char *label, const std::string &value) {
+  ImGui::TableNextRow();
+  ImGui::TableSetColumnIndex(0);
+  ImGui::TextDisabled("%s", label);
+  ImGui::TableSetColumnIndex(1);
+  ImGui::TextWrapped("%s", value.c_str());
+}
+
+std::string Format(const char *format, const double value) {
+  char text[64];
+  std::snprintf(text, sizeof(text), format, value);
+  return text;
+}
+} // namespace
+
+void Application::RenderInfoPanel() {
+  const bool hasBody = infoBody && *infoBody < namedBodies.size();
+  const bool hasLandmark = infoLandmark && catalogue != nullptr &&
+                           *infoLandmark < catalogue->landmarks.size();
+  if (!hasBody && !hasLandmark)
+    return;
+  if (!ImGui::CollapsingHeader("Selected object",
+                               ImGuiTreeNodeFlags_DefaultOpen))
+    return;
+  if (ImGui::SmallButton("Clear")) {
+    infoBody.reset();
+    infoLandmark.reset();
+    return;
+  }
+  ImGui::SameLine();
+  if (ImGui::SmallButton("Go to")) {
+    if (hasBody)
+      MoveTo(namedBodies[*infoBody].body,
+             GO_TO_ZOOM * GetOuterRadius(*namedBodies[*infoBody].body));
+    else
+      GoToLandmark(catalogue->landmarks[*infoLandmark]);
+  }
+  if (hasBody)
+    RenderBodyInfo(namedBodies[*infoBody]);
+  else
+    RenderLandmarkInfo(catalogue->landmarks[*infoLandmark]);
+}
+
+void Application::RenderBodyInfo(const NamedBody &namedBody) {
+  using SV::Maths::Gravity::G;
+  const CelestrialBody &body = *namedBody.body;
+  const CelestrialBodyType type = body.GetType();
+  const bool dwarf = IsDwarfPlanet(namedBody.name);
+  const std::string kind =
+      type == CelestrialBodyType::Star     ? "Star"
+      : type == CelestrialBodyType::Comet  ? "Comet"
+      : type == CelestrialBodyType::Moon   ? "Moon of " + namedBody.parent
+      : dwarf                              ? "Dwarf planet"
+                                           : "Planet";
+  ImGui::Text("%s", namedBody.name.c_str());
+  ImGui::SameLine();
+  ImGui::TextDisabled("(%s)", kind.c_str());
+  if (type == CelestrialBodyType::Comet) {
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextDisabled("%s",
+                        static_cast<const Comet &>(body).GetData().description);
+    ImGui::PopTextWrapPos();
+  }
+
+  if (!ImGui::BeginTable("Info", 2, ImGuiTableFlags_SizingStretchProp))
+    return;
+  const double mass = body.GetMass();
+  const double radiusKm = body.GetScale().x * Universe::KM_PER_UNIT;
+  // Its mean radius: a spheroid's volume is that of a sphere of this radius
+  double meanRadiusKm = radiusKm;
+  if (type != CelestrialBodyType::Star)
+    meanRadiusKm *=
+        std::cbrt((double)static_cast<const Planet &>(body).GetPolarRatio());
+  const double meanRadius = meanRadiusKm * 1000.0;
+  InfoRow("Mass", FormatMass(mass));
+  InfoRow(type == CelestrialBodyType::Comet ? "Nucleus radius"
+                                            : "Equatorial radius",
+          Format("%.5g km", radiusKm));
+  if (type == CelestrialBodyType::Moon &&
+      static_cast<const Moon &>(body).GetData().radiusEstimated)
+    InfoRow("", "(estimated from its brightness)");
+  InfoRow("Mean density",
+          Format("%.3g g/cm3", mass / (4.0 / 3.0 * 3.14159265358979 *
+                                       meanRadius * meanRadius * meanRadius) /
+                                   1000.0));
+  InfoRow("Surface gravity",
+          Format("%.3g m/s2", G * mass / (meanRadius * meanRadius)));
+  InfoRow("Escape velocity",
+          Format("%.3g km/s", std::sqrt(2.0 * G * mass / meanRadius) / 1000.0));
+  if (const Universe::BodyFacts *facts = Universe::GetBodyFacts(namedBody.name)) {
+    if (std::isfinite(facts->rotationHours))
+      InfoRow("Rotation period",
+              FormatDuration(std::abs(facts->rotationHours) * 3600.0) +
+                  (facts->rotationHours < 0.0 ? " (retrograde)" : ""));
+    if (std::isfinite(facts->axialTilt))
+      InfoRow("Axial tilt", Format("%.4g degrees", facts->axialTilt));
+    if (std::isfinite(facts->meanTemperature))
+      InfoRow(type == CelestrialBodyType::Star ? "Surface temperature"
+                                               : "Mean temperature",
+              Format("%.0f K", facts->meanTemperature) +
+                  Format(" (%.0f C)", facts->meanTemperature - 273.15));
+  }
+
+  const glm::dvec3 eye = cameraOrigin + glm::dvec3(camera.GetActualPosition());
+  if (namedBody.body != lightSource)
+    InfoRow("From the Sun",
+            FormatLength(glm::distance(body.GetPosition(),
+                                       lightSource->GetPosition())));
+  InfoRow("From the camera",
+          FormatLength(std::max(glm::distance(body.GetPosition(), eye) -
+                                    body.GetScale().x,
+                                0.0)) +
+              " (to its surface)");
+
+  // Its orbit, about the Sun or its planet
+  std::optional<OrbitEllipse> orbit;
+  if (type == CelestrialBodyType::Moon) {
+    const auto &moon = static_cast<const Moon &>(body);
+    const Universe::MoonData &data = moon.GetData();
+    const double days = solarSystem->GetTime();
+    const double step =
+        360.0 / std::max(std::abs(data.meanLongitudeRate), 1e-9) / 2000.0;
+    const glm::dvec3 velocity = (moon.GetOrbitOffset(days + step) -
+                                 moon.GetOrbitOffset(days - step)) /
+                                (2.0 * step) * Universe::METRES_PER_UNIT /
+                                SECONDS_PER_DAY;
+    double planetMass = 0.0;
+    for (const NamedBody &other : namedBodies) {
+      if (other.parent.empty() && other.name == namedBody.parent)
+        planetMass = other.body->GetMass();
+    }
+    orbit = OsculatingEllipse(moon.GetOrbitOffset(days), velocity,
+                              G * (planetMass + mass));
+    if (orbit)
+      InfoRow("Orbital speed", Format("%.4g km/s", glm::length(velocity) / 1000.0));
+  } else if (namedBody.body != lightSource) {
+    const glm::dvec3 velocity = body.GetVelocity() - lightSource->GetVelocity();
+    orbit = OsculatingEllipse(body.GetBarycentre() - lightSource->GetBarycentre(),
+                              velocity,
+                              G * (lightSource->GetMass() + body.GetSystemMass()));
+    if (orbit)
+      InfoRow("Orbital speed", Format("%.4g km/s", glm::length(velocity) / 1000.0));
+  }
+  if (orbit) {
+    InfoRow("Semi-major axis", FormatLength(orbit->semiMajorAxis));
+    InfoRow("Eccentricity", Format("%.4f", orbit->eccentricity));
+    InfoRow("Orbital period", FormatDuration(orbit->period));
+  }
+  if (type == CelestrialBodyType::Moon) {
+    const Universe::MoonData &data = static_cast<const Moon &>(body).GetData();
+    InfoRow("Inclination", Format("%.3g degrees", data.inclination));
+    InfoRow("Geometric albedo", Format("%.2f", data.albedo));
+    InfoRow("Kind", std::string(data.regular ? "Regular" : "Irregular (captured)") +
+                        (data.synchronous ? ", keeps one face to its planet" : ""));
+  }
+  if (type == CelestrialBodyType::Comet) {
+    const auto &comet = static_cast<const Comet &>(body);
+    InfoRow("Perihelion", Format("%.4g AU", comet.GetData().perihelionDistance));
+    InfoRow("Activity", comet.GetActivity() < 0.01f
+                            ? std::string("None (too far from the Sun)")
+                            : Format("%.2f", comet.GetActivity()));
+  }
+  ImGui::EndTable();
+}
+
+void Application::RenderLandmarkInfo(const CatalogueLandmark &landmark) {
+  ImGui::Text("%s", landmark.name.c_str());
+  ImGui::SameLine();
+  ImGui::TextDisabled("(%s)", GetCatalogueKindName(landmark.kind));
+  ImGui::PushTextWrapPos(0.0f);
+  ImGui::TextDisabled("%s", landmark.description.c_str());
+  ImGui::PopTextWrapPos();
+  if (!ImGui::BeginTable("Info", 2, ImGuiTableFlags_SizingStretchProp))
+    return;
+  const double fromSun = glm::length(landmark.position); // pc
+  const glm::dvec3 camera = universeView.camera;
+  const double fromCamera = glm::distance(landmark.position, camera);
+  InfoRow("From the Sun", FormatLength(fromSun * PARSEC_IN_UNITS));
+  InfoRow("From the camera", FormatLength(fromCamera * PARSEC_IN_UNITS));
+  if (landmark.radius > 0.0f)
+    InfoRow("Radius", FormatLength(landmark.radius * PARSEC_IN_UNITS));
+  if (landmark.temperature > 0.0f)
+    InfoRow("Surface temperature", Format("%.0f K", landmark.temperature));
+  if (landmark.luminosity > 0.0f) {
+    const bool galaxy = landmark.kind == CatalogueKind::Galaxy;
+    InfoRow(galaxy ? "Luminosity (blue)" : "Luminosity (visual)",
+            Format("%.3g Suns", landmark.luminosity));
+    // Its apparent magnitude from the camera (V band; galaxies' from B)
+    const double absolute =
+        4.83 - 2.5 * std::log10((double)landmark.luminosity);
+    const double apparent =
+        absolute + 5.0 * std::log10(std::max(fromCamera, 1e-9) / 10.0);
+    InfoRow("Apparent magnitude", Format("%.1f (from the camera)", apparent));
+  }
+  ImGui::EndTable();
+
+  // A planetary system's planets: what is measured, and what was assumed
+  const ExoplanetRenderer *exoplanets =
+      universeRenderer != nullptr ? universeRenderer->GetExoplanets() : nullptr;
+  const PlanetarySystemEntry *system =
+      landmark.kind == CatalogueKind::PlanetarySystem && exoplanets != nullptr
+          ? exoplanets->Find(landmark.name)
+          : nullptr;
+  if (system == nullptr)
+    return;
+  ImGui::TextDisabled("Its star: %.0f K, %.3g solar radii, %.3g solar masses",
+                      system->starTemperature, system->starRadius,
+                      system->starMass);
+  if (!ImGui::BeginTable("Planets", 6,
+                         ImGuiTableFlags_SizingFixedFit |
+                             ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollX))
+    return;
+  for (const char *heading :
+       {"Planet", "Orbit (AU)", "Period", "Radius (Earths)", "Mass (Earths)",
+        "Temperature"})
+    ImGui::TableSetupColumn(heading);
+  ImGui::TableHeadersRow();
+  bool anyAssumed = false;
+  for (const Exoplanet &planet : system->planets) {
+    ImGui::TableNextRow();
+    auto Cell = [](const int column, const std::string &text,
+                   const bool assumed) {
+      ImGui::TableSetColumnIndex(column);
+      if (assumed)
+        ImGui::TextDisabled("%s*", text.c_str());
+      else
+        ImGui::TextUnformatted(text.c_str());
+    };
+    std::string name = planet.name;
+    if (name.rfind(system->host + " ", 0) == 0)
+      name = name.substr(system->host.size() + 1);
+    Cell(0, name, false);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("%s\nFound %d by %s\nEccentricity %.3f%s\nInclination %.1f degrees%s",
+                        planet.name.c_str(), planet.discoveryYear,
+                        planet.discoveryMethod.c_str(), planet.eccentricity,
+                        planet.assumedEccentricity ? " (assumed)" : "",
+                        planet.inclination,
+                        planet.assumedInclination ? " (assumed: random)" : "");
+    Cell(1, Format("%.4g", planet.semiMajorAxis), planet.assumedOrbit);
+    Cell(2, FormatDuration(planet.period * 86400.0), planet.assumedOrbit);
+    Cell(3, Format("%.3g", planet.radius), planet.assumedRadius);
+    Cell(4, planet.mass > 0.0f ? Format("%.3g", planet.mass) : "?", false);
+    Cell(5, Format("%.0f K", planet.temperature), planet.assumedTemperature);
+    anyAssumed |= planet.assumedOrbit || planet.assumedRadius ||
+                  planet.assumedTemperature;
+  }
+  ImGui::EndTable();
+  ImGui::PushTextWrapPos(0.0f);
+  if (anyAssumed)
+    ImGui::TextDisabled("* Not measured: estimated (radii from masses, "
+                        "temperatures from the star's light)");
+  ImGui::TextDisabled("How the planets look is an artist's impression from "
+                      "their sizes and temperatures.");
+  ImGui::PopTextWrapPos();
+}
+
 void Application::SetDate(const double daysSinceJ2000) {
   const double days = std::clamp(daysSinceJ2000, Universe::FIRST_VALID_DAY,
                                  Universe::LAST_VALID_DAY);
@@ -1991,12 +2299,16 @@ void Application::UpdateBodySelection() {
       if (mouse.x >= rect.x && mouse.x <= rect.z && mouse.y >= rect.y &&
           mouse.y <= rect.w) {
         selectedBody = index;
+        infoBody = index;
+        infoLandmark.reset();
         break;
       }
     }
     if (!selectedBody)
       selectedBody = PickBody((mouse - origin) / size);
     if (selectedBody) {
+      infoBody = selectedBody;
+      infoLandmark.reset();
       ImGui::OpenPopup(BODY_MENU);
     }
   }
@@ -2951,6 +3263,8 @@ bool Application::UpdateLandmarkSelection() {
       if (mouse.x >= rect.x && mouse.x <= rect.z && mouse.y >= rect.y &&
           mouse.y <= rect.w) {
         selectedLandmark = index;
+        infoLandmark = index;
+        infoBody.reset();
         clicked = true;
         break;
       }
@@ -2969,6 +3283,8 @@ bool Application::UpdateLandmarkSelection() {
       if (!overBody) {
         if (const std::optional<size_t> picked = PickLandmark(mouse)) {
           selectedLandmark = *picked;
+          infoLandmark = *picked;
+          infoBody.reset();
           clicked = true;
         }
       }
@@ -3480,8 +3796,10 @@ void Application::RenderControlsPanel() {
   if (sceneMode == SceneMode::Stars)
     RenderStarControls();
 
-  if (sceneMode == SceneMode::SolarSystem)
+  if (sceneMode == SceneMode::SolarSystem) {
+    RenderInfoPanel();
     RenderUniverseControls();
+  }
 
   if (sceneMode == SceneMode::SolarSystem &&
       ImGui::CollapsingHeader("Bodies", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -3489,6 +3807,8 @@ void Application::RenderControlsPanel() {
       if (namedBody.parent.empty() ? ImGui::Button("Go to")
                                    : ImGui::SmallButton("Go to")) {
         MoveTo(namedBody.body, GO_TO_ZOOM * GetOuterRadius(*namedBody.body));
+        infoBody = (size_t)(&namedBody - namedBodies.data());
+        infoLandmark.reset();
       }
       ImGui::SameLine();
     };
