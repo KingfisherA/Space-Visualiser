@@ -2882,9 +2882,10 @@ void Application::RenderCompactObjectControls() {
   ImGui::SliderFloat("Brightness falloff", &p.discFalloff, 0.5f, 4.0f, "%.2f");
   ImGui::SetItemTooltip("How fast the disc dims outwards: 4 as it would be "
                         "seen (T^4), less for a broader, more even disc");
-  ImGui::SliderFloat("Colour saturation", &p.discSaturation, 0.0f, 1.0f);
+  ImGui::SliderFloat("Colour saturation", &p.discSaturation, 0.0f, 4.0f);
   ImGui::SetItemTooltip("1 is a blackbody's colour at the gas's temperature, 0 "
-                        "white (as in Interstellar)");
+                        "white (as in Interstellar), more than 1 more vivid (as "
+                        "in artists' impressions)");
   ImGui::SliderFloat("Opacity", &p.discOpacity, 0.0f, 1.0f);
   ImGui::SliderFloat("Turbulence", &p.discTurbulence, 0.0f, 1.0f);
   ImGui::SliderFloat("Inner radius", &p.discInnerRadius, 1.5f, 20.0f,
@@ -2925,6 +2926,11 @@ void Application::RenderCompactObjectControls() {
     ImGui::SetItemTooltip(
         "How fast the companions orbit (the time light takes to cross a "
         "Schwarzschild radius, per second)");
+    ImGui::SliderFloat("Star colour saturation", &p.companionSaturation, 0.0f,
+                       6.0f, "%.2f");
+    ImGui::SetItemTooltip(
+        "The companions' colours and their stream's: a blackbody's (1), or "
+        "more vivid (as artists' impressions draw them)");
     const bool donor = p.companions.front().fillsRocheLobe;
     if (donor) {
       ImGui::SliderFloat("Stream brightness", &p.streamBrightness, 0.0f, 5.0f,

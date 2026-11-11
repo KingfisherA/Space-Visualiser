@@ -33,7 +33,7 @@ namespace SV
 			glm::vec4 surface;  // xyz = a unit vector across the magnetic axis, turning with the star, w = surface detail
 			glm::vec4 glare;    // x = brightness, y = size
 			glm::vec4 skyMap;   // x = the angle across a texel of the sky map's first level (0 until it is baked), y = its last level
-			glm::vec4 discShape; // x = half thickness (0 for a thin sheet), y = brightness falloff, z = colour saturation
+			glm::vec4 discShape; // x = half thickness (0 for a thin sheet), y = brightness falloff, z = colour saturation, w = the companions' colour saturation
 			// The companions: xyz = centre (from the object), w = radius (0 for none; a donor's
 			// bounding radius); x = temperature, y = brightness, z = 1 for a Roche lobe filling
 			// donor, w = irradiation
@@ -48,13 +48,20 @@ namespace SV
 			std::array<glm::vec4, STREAM_POINTS> stream;
 			// x = brightness (0 for none), y = temperature, z = opacity, w = its bounding sphere's radius
 			glm::vec4 streamLook;
-			glm::vec4 streamBounds; // xyz = its bounding sphere's centre
+			glm::vec4 streamBounds; // xyz = its bounding sphere's centre, w = its length
+			// Where it strikes the disc: x = the angle (radians, atan2(z, x)), y = the radius, z = 1 if it does
+			glm::vec4 impact;
 			std::array<glm::vec4, BLACKBODY_TABLE_SIZE> blackbody;
 		};
 
 		// Rays that have left this far (and are heading away) see the sky. It takes in the disc and
 		// the jets or beams, and is far enough out that what bending remains is slight.
 		constexpr float MIN_ESCAPE_RADIUS = 40.0f;
+
+		// The stream is this much wider (of its width) where it leaves the donor's nose, narrowing
+		// over this fraction of its length into its neck
+		constexpr float STREAM_FUNNEL = 1.2f;
+		constexpr float STREAM_FUNNEL_LENGTH = 0.06f;
 		constexpr float ESCAPE_MARGIN = 1.5f;
 
 		// The time is kept within this, a multiple of the disc's flow period (FLOW_PERIOD in
@@ -328,6 +335,17 @@ namespace SV
 			p.discOuterRadius = outerRadius;
 			p.discFalloff = 1.3f;
 			p.discOpacity = 0.9f;
+			// A thick, fibrous stream, cool and red where it leaves the donor, hotter as it falls,
+			// to a white hot spot; colours as vivid as artists' impressions'; and a gentler bloom, so
+			// the donor's surface and the stream's fibres show (a strong bloom washes them out)
+			p.streamBrightness = 1.6f;
+			p.streamWidth = 2.0f;
+			p.streamTemperature = 4500.0f;
+			p.streamOpacity = 0.5f;
+			p.bloom = 0.25f;
+			p.bloomSpread = 0.1f;
+			p.discSaturation = 2.5f;
+			p.companionSaturation = 5.0f;
 		}
 
 		CompanionStar Donor(const char* name, const float mass, const float temperature, const float separation, const float fill,
@@ -341,6 +359,9 @@ namespace SV
 			star.fillsRocheLobe = true;
 			star.rocheFill = fill;
 			star.irradiation = irradiation;
+			// (Its surface at full brightness, heated by the X-rays too, is past the tone map's
+			// knee, and washes out to white: dimmed, it keeps its colour and its boiling cells)
+			star.brightness = 0.3f;
 			return star;
 		}
 
@@ -378,11 +399,10 @@ namespace SV
 				CompactObjectParameters p = GetBlackHolePreset();
 				p.mass = 8.0f;
 				FeedDisc(p, 32.0f);
-				p.discTemperature = 9000.0f;
-				p.discSaturation = 0.8f;
+				p.discTemperature = 6500.0f;
+				p.discBrightness = 1.6f;
 				p.dopplerBeaming = 0.7f;
-				p.bloomSpread = 0.3f;
-				p.companions = { Donor("Donor star (K dwarf)", 0.7f, 4500.0f, 80.0f, 1.0f, 0.6f) };
+				p.companions = { Donor("Donor star (K dwarf)", 0.7f, 4500.0f, 80.0f, 1.0f, 0.05f) };
 				Set(CompactSystemType::BlackHoleLowMassBinary, "Black hole feeding on a companion star (low-mass X-ray binary)", p, 200.0f, 14.0f);
 			}
 
@@ -395,15 +415,16 @@ namespace SV
 				FeedDisc(p, 20.0f);
 				p.discTemperature = 11000.0f;
 				p.discSaturation = 0.8f;
+				p.discBrightness = 2.0f;
 				p.dopplerBeaming = 0.7f;
 				p.showJets = true;
 				p.jetBrightness = 0.5f;
 				p.jetLength = 40.0f;
-				p.bloomSpread = 0.3f;
+				p.companionSaturation = 1.0f;
 				CompanionStar donor = Donor("HDE 226868 (O9.7 Iab supergiant)", 41.0f, 31000.0f, 100.0f, 0.97f, 0.1f);
 				donor.brightness = 0.6f;
 				p.companions = { donor };
-				p.streamBrightness = 0.5f;
+				p.streamBrightness = 1.0f;
 				p.streamWidth = 2.5f;
 				p.streamTemperature = 20000.0f;
 				Set(CompactSystemType::BlackHoleHighMassBinary, "Black hole feeding on a blue supergiant (Cygnus X-1)", p, 320.0f, 10.0f);
@@ -415,11 +436,10 @@ namespace SV
 				CompactObjectParameters p = GetBlackHolePreset();
 				p.mass = 9.0f;
 				FeedDisc(p, 30.0f);
-				p.discTemperature = 9000.0f;
-				p.discSaturation = 0.8f;
+				p.discTemperature = 7500.0f;
+				p.discBrightness = 2.0f;
 				p.dopplerBeaming = 0.7f;
-				p.bloomSpread = 0.3f;
-				p.companions = { Donor("V404 Cygni B (K0 IV subgiant)", 0.7f, 4300.0f, 75.0f, 1.0f, 0.6f),
+				p.companions = { Donor("V404 Cygni B (K0 IV subgiant)", 0.7f, 4300.0f, 75.0f, 1.0f, 0.05f),
 								 Star("Third star (F star)", 1.2f, 9.0f, 6300.0f, 380.0f, 0.2f, 25.0f, 2.0f) };
 				// (Its orbit takes hundreds of the inner one's: it is sped up to be seen moving)
 				Set(CompactSystemType::BlackHoleTriple, "Black hole in a triple (V404 Cygni)", p, 600.0f, 18.0f);
@@ -473,7 +493,7 @@ namespace SV
 				p.discTemperature = 7500.0f;
 				p.discBrightness = 1.5f;
 				p.beamBrightness = 0.8f;
-				p.companions = { Donor("Donor star (M dwarf)", 0.42f, 3800.0f, 85.0f, 1.0f, 0.8f) };
+				p.companions = { Donor("Donor star (M dwarf)", 0.42f, 3800.0f, 85.0f, 1.0f, 0.08f) };
 				Set(CompactSystemType::NeutronStarLowMassBinary, "Neutron star feeding on a companion star (low-mass X-ray binary)", p, 200.0f, 14.0f);
 			}
 
@@ -487,10 +507,12 @@ namespace SV
 				p.discTemperature = 8000.0f;
 				p.discBrightness = 1.5f;
 				p.spinPeriod = 4.8f;
+				p.discSaturation = 1.0f;
+				p.companionSaturation = 1.0f;
 				CompanionStar donor = Donor("V779 Centauri (O6.5 II giant)", 20.0f, 36000.0f, 140.0f, 0.95f, 0.1f);
-				donor.brightness = 0.5f;
+				donor.brightness = 0.6f;
 				p.companions = { donor };
-				p.streamBrightness = 0.6f;
+				p.streamBrightness = 1.0f;
 				p.streamWidth = 2.0f;
 				p.streamTemperature = 20000.0f;
 				Set(CompactSystemType::NeutronStarHighMassBinary, "Neutron star feeding on a blue giant (Centaurus X-3)", p, 380.0f, 10.0f);
@@ -684,8 +706,9 @@ namespace SV
 			glm::vec4(acrossAxis, p.surfaceDetail),
 			glm::vec4(p.glareBrightness, std::max(p.glareSize, 0.05f), 0.0f, 0.0f),
 			glm::vec4(skyMap->IsReady() ? skyMap->GetTexelAngle() : 0.0f, (float)skyMap->GetLevelCount() - 1.0f, 0.0f, 0.0f),
-			glm::vec4(p.discModel == DiscModel::Volumetric ? std::max(p.discThickness, 0.005f) : 0.0f, p.discFalloff, p.discSaturation, 0.0f),
-			{}, {}, glm::vec4(0.0f), glm::vec4(0.0f), {}, glm::vec4(0.0f), glm::vec4(0.0f),
+			glm::vec4(p.discModel == DiscModel::Volumetric ? std::max(p.discThickness, 0.005f) : 0.0f, p.discFalloff, p.discSaturation,
+					  std::max(p.companionSaturation, 0.0f)),
+			{}, {}, glm::vec4(0.0f), glm::vec4(0.0f), {}, glm::vec4(0.0f), glm::vec4(0.0f), glm::vec4(0.0f),
 			BlackbodyTable()
 		};
 
@@ -716,21 +739,31 @@ namespace SV
 			if (p.streamBrightness > 0.0f)
 			{
 				glm::vec3 low(1e9f), high(-1e9f);
+				float length = 0.0f, widest = 0.0f;
 				for (size_t i = 0; i < STREAM_POINTS; i++)
 				{
 					const glm::vec2 q = roche.stream[i] * separation;
 					const float along01 = (float)i / (float)(STREAM_POINTS - 1);
-					// Narrow where it leaves L1, spreading as it falls
-					const float width = std::max(p.streamWidth, 0.05f) * (1.0f + 1.5f * along01);
+					// Funnelling from the donor's nose into a narrow neck just past L1, then
+					// spreading as it falls
+					const float funnel = STREAM_FUNNEL * std::exp(-along01 / STREAM_FUNNEL_LENGTH);
+					const float width = std::max(p.streamWidth, 0.05f) * (1.0f + 1.5f * along01 + funnel);
 					uniforms.stream[i] = glm::vec4(towards * q.x + along * q.y, width);
 					low = glm::min(low, glm::vec3(uniforms.stream[i]) - width);
 					high = glm::max(high, glm::vec3(uniforms.stream[i]) + width);
+					widest = std::max(widest, width);
+					if (i > 0)
+						length += glm::distance(glm::vec3(uniforms.stream[i]), glm::vec3(uniforms.stream[i - 1]));
 				}
-				// (Out to where its glow fades: STREAM_REACH widths in the shader)
-				const float reach = 4.0f * std::max(p.streamWidth, 0.05f) * 2.5f;
+				// (Out to where its glow fades: STREAM_REACH widths in the shader, and its hot spot's
+				// HOT_SPOT_SIZE times further)
+				const float reach = 2.5f * 2.0f * widest;
 				uniforms.streamLook = glm::vec4(p.streamBrightness, p.streamTemperature, std::clamp(p.streamOpacity, 0.0f, 0.99f),
 												 0.5f * glm::length(high - low) + reach);
-				uniforms.streamBounds = glm::vec4(0.5f * (low + high), 0.0f);
+				uniforms.streamBounds = glm::vec4(0.5f * (low + high), length);
+				const glm::vec3 end(uniforms.stream[STREAM_POINTS - 1]);
+				if (p.showDisc)
+					uniforms.impact = glm::vec4(std::atan2(end.z, end.x), glm::length(glm::vec2(end.x, end.z)), 1.0f, 0.0f);
 			}
 		}
 		// The sky is seen past the companions

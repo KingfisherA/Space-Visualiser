@@ -124,7 +124,8 @@ namespace SV
 		// How fast its brightness falls outwards: as the temperature to this power (4, its T^4, as it
 		// would be seen; less for a broader, more even disc)
 		float discFalloff = 4.0f;
-		// Its colour: a blackbody's at its temperature (1), or whiter (0, as in Interstellar)
+		// Its colour: a blackbody's at its temperature (1), whiter (0, as in Interstellar), or more
+		// vivid (over 1, as in artists' impressions)
 		float discSaturation = 1.0f;
 		// Simulated time per real second: how fast the disc turns and the jets flow
 		float timeScale = 8.0f;
@@ -145,6 +146,9 @@ namespace SV
 		// The stars orbiting it (none for an isolated object; see CompanionStar)
 		std::vector<CompanionStar> companions;
 		bool showCompanions = true;
+		// Their colours, and their stream's: a blackbody's (1), or more vivid (up to 6, as artists'
+		// impressions draw them: a cool star's pale orange deepens to a fiery one), or paler (to 0, white)
+		float companionSaturation = 1.0f;
 		// Simulated time per real second for the orbits (they are far slower than the disc's gas)
 		float orbitTimeScale = 300.0f;
 		// The stream of gas a Roche lobe filling companion spills from L1 onto the disc (falling on
