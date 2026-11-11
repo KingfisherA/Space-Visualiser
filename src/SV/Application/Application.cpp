@@ -2419,6 +2419,10 @@ void Application::RenderUniverseControls() {
       "past them, so they still show (as a camera's exposure would)");
   ImGui::SliderFloat("Milky Way brightness", &universe.milkyWayBrightness,
                      0.05f, 10.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+  ImGui::SliderFloat("Milky Way in solar system", &universe.solarSystemMilkyWay,
+                     0.005f, 1.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
+  ImGui::SetItemTooltip("Dims the Milky Way's glow near the Sun, fading back to "
+                        "its full brightness as you leave the solar system");
   ImGui::SliderFloat("Galaxy brightness", &universe.galaxyBrightness, 0.05f,
                      20.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
   ImGui::SliderFloat("Nebula brightness", &universe.nebulaBrightness, 0.05f,

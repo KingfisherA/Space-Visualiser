@@ -223,8 +223,8 @@ const vec3 NEBULA_REFLECTION = vec3(0.3, 0.45, 0.95);
 // The overall gains that keep each kind's light (averaged inside its radius) as it was
 const float PLANETARY_GAIN = 2.7;
 const float HII_GAIN = 2.25;
-const float FILLED_GAIN = 2.0;
-const float SHELL_GAIN = 3.0;
+const float FILLED_GAIN = 3.9;
+const float SHELL_GAIN = 9.25;
 
 // The light through a thin, uniformly glowing shell between radii inner and outer, seen at r from
 // its centre: brightest just inside its outer edge, where the line of sight grazes it (1 face-on)
@@ -295,31 +295,67 @@ vec3 HIIRegion(vec2 uv, float r, float seed, LayeredNoise n)
     return light * HII_GAIN;
 }
 
-// A pulsar wind nebula: its synchrotron glow, in a cage of [N II], [S II] and hydrogen filaments
-vec3 FilledRemnant(float r, LayeredNoise n)
+// A pulsar wind nebula (as the Crab): an oval of synchrotron glow, blue-white and brightest around
+// its pulsar, with wisps rippling out from it, inside a tangled cage of filaments glowing in
+// [N II], [S II] and hydrogen (yellow-green with [O I] and [O III] in places), crowded towards its
+// limb, where the line of sight runs along its shell of them
+vec3 FilledRemnant(vec2 uv, float seed, LayeredNoise n)
 {
-    float glow = exp(-3.0 * r * r) * (0.6 + 0.6 * n.mid.r);
-    float filaments = pow(Ridge(n.fine.r), 5.0) * (0.5 + n.coarse.b);
-    float cage = filaments * smoothstep(0.25, 0.85, r) * (1.0 - smoothstep(0.85, 1.05, r));
-    vec3 colour = mix(NEBULA_SULPHUR, NEBULA_HYDROGEN, n.mid.g);
-    colour = mix(colour, NEBULA_OXYGEN, 0.3 * smoothstep(0.6, 0.9, n.coarse.a));
-    return (NEBULA_SYNCHROTRON * glow * 1.5 + colour * cage * 6.0) * FILLED_GAIN;
+    float angle = PI * Hash(seed, 1.0);
+    vec2 axis = vec2(cos(angle), sin(angle));
+    float stretch = mix(1.1, 1.45, Hash(seed, 2.0));
+    vec2 q = vec2(dot(uv, axis), dot(uv, vec2(-axis.y, axis.x)) * stretch);
+    float re = length(q) + 0.08 * (n.coarse.r - 0.5);
+    // The synchrotron glow, a torus and jet around the pulsar, and the wisps
+    float glow = exp(-2.6 * re * re) * (0.65 + 0.55 * n.mid.r) * (1.0 - smoothstep(0.7, 0.95, re));
+    float torus = exp(-(Square(q.x / 0.16) + Square(q.y / 0.07)) ) + 0.5 * exp(-(Square(q.x / 0.03) + Square(q.y / 0.25)));
+    float wisps = pow(Ridge(n.mid.b), 6.0) * exp(-5.0 * re * re);
+    vec3 synchrotron = NEBULA_SYNCHROTRON * (glow + 0.8 * torus + 0.6 * wisps) + 0.25 * torus * vec3(1.0);
+    // The filaments: a network where two sets of ridges cross, braided with finer ones
+    float network = (max(pow(Ridge(n.fine.r), 8.0), 0.8 * pow(Ridge(n.fine.b), 9.0)) + 0.45 * pow(Ridge(n.mid.g), 10.0)) *
+                    (0.25 + 1.5 * smoothstep(0.3, 0.8, n.mid.a));
+    float limb = 0.35 + 0.65 * smoothstep(0.3, 0.85, re);
+    float cage = network * limb * (0.5 + n.coarse.b) * (1.0 - smoothstep(0.82, 1.0, re));
+    vec3 colour = mix(NEBULA_SULPHUR, NEBULA_HYDROGEN, n.fine.a);
+    colour = mix(colour, 0.5 * (NEBULA_OXYGEN + NEBULA_SULPHUR) + 0.2 * NEBULA_OXYGEN, 0.6 * smoothstep(0.55, 0.85, n.coarse.a));
+    return (1.4 * synchrotron + 5.5 * colour * cage) * FILLED_GAIN;
 }
 
-// A supernova remnant's shell: limb-brightened, broken into arcs where it has met denser gas,
-// braided with filaments, [O III] just outside the hydrogen at its front, and empty inside
+// A supernova remnant's shell (as the Veil, or the Cygnus Loop): its front a few sheets of
+// filaments seen edge on, braided and limb-brightened, broken into arcs where it has met denser
+// gas and pushed in there, [O III] in thin sheets just outside the hydrogen and [S II] behind it,
+// faint inside. In some it has burst out on one side into thinner gas, faint there; in others the
+// galaxy's field leaves it brightest at two opposite limbs (as SN 1006)
 vec3 ShellRemnant(vec2 uv, float r, float seed, LayeredNoise n)
 {
-    // Its brightness around it, from the noise at its direction (so it varies around it, not across it)
-    vec4 around = NoiseAt(uv / max(r, 1e-3) * 0.8, seed + 0.71, 1.0);
-    float radius = 0.85 + 0.12 * (n.coarse.g - 0.5);
-    float rs = r + 0.05 * (n.mid.r - 0.5);
-    float arcs = smoothstep(0.3, 0.7, around.r) * (0.6 + 0.8 * around.g);
-    float filaments = pow(Ridge(n.fine.r), 6.0) + 0.5 * pow(Ridge(n.mid.g), 8.0);
-    float shell = ProjectedShell(rs, radius - 0.06, radius + 0.06) * arcs * (0.2 + 2.5 * filaments);
-    float front = smoothstep(radius - 0.04, radius + 0.05, rs);
-    vec3 colour = mix(mix(NEBULA_HYDROGEN, NEBULA_SULPHUR, 0.3 * n.mid.a), NEBULA_OXYGEN, front * mix(0.5, 1.0, around.b));
-    return (colour * shell + 0.04 * exp(-2.0 * r * r) * NEBULA_HYDROGEN) * SHELL_GAIN;
+    // How it varies around it, from the noise at its direction (so it varies around it, not across it)
+    vec2 dir = uv / max(r, 1e-3);
+    vec4 around = NoiseAt(dir * 0.8, seed + 0.71, 1.0);
+    vec4 aroundFine = NoiseAt(dir * 2.6, seed + 0.37, 1.0);
+    float limbAngle = PI * Hash(seed, 6.0);
+    float bilateral = step(0.7, Hash(seed, 7.0));
+    float limbs = mix(1.0, 0.2 + 1.6 * Square(dot(dir, vec2(cos(limbAngle), sin(limbAngle)))), bilateral);
+    float blowAngle = TAU * Hash(seed, 8.0);
+    float blowout = step(0.5, Hash(seed, 9.0)) * smoothstep(0.4, 0.95, dot(dir, vec2(cos(blowAngle), sin(blowAngle))));
+    // Its front: pushed in where the arcs are bright (the denser gas), out in the blowout
+    float arcs = smoothstep(0.3, 0.7, around.r) * (0.6 + 0.8 * around.g) * (0.4 + 0.9 * aroundFine.r);
+    float radius = 0.84 + 0.08 * (n.coarse.g - 0.5) - 0.05 * smoothstep(0.3, 0.7, around.r) + 0.09 * blowout;
+    float rs = r + 0.04 * (n.mid.r - 0.5);
+    // Three sheets, each wavering on its own, the outermost the [O III] one
+    float oxygen = ProjectedShell(rs + 0.025 * (n.fine.g - 0.5), radius - 0.02, radius + 0.015);
+    float hydrogen = ProjectedShell(rs + 0.03 * (n.fine.b - 0.5), radius - 0.06, radius - 0.025);
+    float sulphur = ProjectedShell(rs + 0.04 * (n.mid.b - 0.5), radius - 0.13, radius - 0.07);
+    float filaments = 0.25 + 2.2 * (pow(Ridge(n.fine.r), 5.0) + 0.5 * pow(Ridge(n.mid.g), 8.0));
+    // (Face on, the sheets are broken and faint: most of their light is where they are seen edge on)
+    // (and evened out, as the sheets in front and behind belong to different arcs)
+    float edgeOn = smoothstep(0.72, 0.95, r / radius);
+    float strength = mix(0.07 * (0.5 + n.coarse.a), arcs * limbs * (1.0 - 0.75 * blowout), edgeOn) * filaments;
+    vec3 light = strength * (oxygen * mix(0.5, 1.2, around.b) * NEBULA_OXYGEN + hydrogen * NEBULA_HYDROGEN +
+                             0.6 * sulphur * mix(NEBULA_HYDROGEN, NEBULA_SULPHUR, 0.6) * (0.4 + aroundFine.g));
+    // Faint wisps inside, and the hot gas filling it
+    light += 0.25 * pow(Ridge(n.mid.a), 10.0) * (1.0 - smoothstep(0.4, radius, r)) * NEBULA_OXYGEN;
+    light += 0.04 * exp(-2.0 * r * r) * NEBULA_HYDROGEN;
+    return light * SHELL_GAIN;
 }
 
 // Nebulae (uv in radii): each averages about as much light inside its radius as the others of its kind
@@ -334,7 +370,7 @@ vec3 Nebula(vec2 uv, int shape, float seed)
     else if (shape == SHAPE_HII_REGION)
         light = HIIRegion(uv, r, seed, n);
     else if (shape == SHAPE_FILLED_REMNANT)
-        light = FilledRemnant(r, n);
+        light = FilledRemnant(uv, seed, n);
     else
         light = ShellRemnant(uv, r, seed, n);
     return light * edge;

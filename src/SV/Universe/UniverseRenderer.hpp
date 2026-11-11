@@ -111,6 +111,9 @@ namespace SV
 		// Raises the light of stars as the camera zooms out past them (0 for their true brightness)
 		bool zoomGain = true;
 		float milkyWayBrightness = 1.0f;
+		// The share of the Milky Way's glow left while the camera is in the solar system (back to 1 as
+		// it leaves, with UniverseView::sunVisibility)
+		float solarSystemMilkyWay = 0.05f;
 		float galaxyBrightness = 1.0f;
 		float nebulaBrightness = 1.0f;
 		float markerBrightness = 1.0f;

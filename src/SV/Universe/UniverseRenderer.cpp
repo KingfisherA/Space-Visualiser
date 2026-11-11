@@ -197,7 +197,8 @@ namespace SV
 		// The Milky Way's glow relative to the galaxy test's exposure (GalaxyParameters::brightness).
 		// Seen from inside, the diffuse glow of its unresolved stars would be a haze over the whole
 		// sky at an exposure for its stars, as the eye's adaptation never lets it be: it is dimmed
-		// to INSIDE_GLOW until the zoom passes the disc's thickness.
+		// to INSIDE_GLOW until the zoom passes the disc's thickness, and further (to
+		// solarSystemMilkyWay of that) while the camera is in the solar system.
 		constexpr float MILKY_WAY_SCALE = 1.0f;
 		constexpr float INSIDE_GLOW = 0.05f;
 		constexpr double INSIDE_GLOW_ZOOM_START = 500.0;
@@ -1301,7 +1302,8 @@ namespace SV
 
 		if (milkyWayPresence > 0.0f)
 		{
-			const float inside = (float)(INSIDE_GLOW + (1.0 - INSIDE_GLOW) * SmoothStep(INSIDE_GLOW_ZOOM_START, INSIDE_GLOW_ZOOM_END, zoom));
+			const float inside = (float)(INSIDE_GLOW + (1.0 - INSIDE_GLOW) * SmoothStep(INSIDE_GLOW_ZOOM_START, INSIDE_GLOW_ZOOM_END, zoom)) *
+							   glm::mix(solarSystemMilkyWay, 1.0f, view.sunVisibility);
 			milkyWay->AddTo(cmd, milkyWayPresence * inside * milkyWayBrightness * MILKY_WAY_SCALE * milkyWay->parameters.brightness / std::max(exposure, 1e-3f));
 		}
 		if (closeUps.galaxyPresence > 0.0f)
