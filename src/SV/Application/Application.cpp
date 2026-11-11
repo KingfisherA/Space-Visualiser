@@ -408,6 +408,8 @@ bool Application::OnInit() {
   std::error_code error;
   std::filesystem::create_directories(settingsDirectory, error);
   imguiIniPath = (settingsDirectory / "imgui.ini").string();
+  settingsPath = settingsDirectory / "settings.ini";
+  savedSettings = ReadSettings(settingsPath);
   applyDefaultLayout = !std::filesystem::exists(imguiIniPath, error);
   ImGui::GetIO().IniFilename = imguiIniPath.c_str();
 
@@ -486,6 +488,8 @@ void Application::CreateScene() {
     namedBodies.push_back({body.name, body.body, body.parent});
   lightSource = namedBodies.front().body;
 
+  ApplySettings();
+
   // Start at a date (YYYY-MM-DD or YYYY-MM-DD HH:MM), paused if SV_PAUSE is set
   if (const char *date = std::getenv("SV_DATE")) // DEBUGHOOK
   {
@@ -550,6 +554,8 @@ void Application::CreateScene() {
 
 void Application::OnDestroy() {
   Trackpad::Uninstall();
+  if (loadStage >= LoadStage::LoadTextures)
+    SaveSettings();
 
   // GPU resources must be released before Dahlia destroys the device
   DH::GPUContext::Get()->WaitIdle();
@@ -858,6 +864,21 @@ void Application::OnRender(DH::CommandList &cmd) {
     break;
   }
 
+  // Take a screenshot this many seconds after loading
+  if (const char *after = std::getenv("SV_SCREENSHOT")) // DEBUGHOOK
+  {
+    static bool taken = false;
+    if (!taken && loadStage == LoadStage::Loaded &&
+        ImGui::GetTime() > std::atof(after)) {
+      taken = true;
+      screenshotRequested = true;
+    }
+  }
+  if (screenshotRequested) {
+    screenshotRequested = false;
+    SaveScreenshot();
+  }
+
   // The first frame's delta covers start up, and the atmosphere precompute
   // makes a long frame; clamp so the camera and simulation don't jump
   const double frameTime = std::min(mDeltaTime, MAX_FRAME_TIME);
@@ -936,6 +957,8 @@ void Application::OnRender(DH::CommandList &cmd) {
     catalogue->planetarySystems = {};
     catalogue->starsByHip = {};
     catalogue->starsByHd = {};
+    // (The settings of the renderers just made)
+    ApplySettings();
     // Only the landmarks are kept: the rest is on the GPU
     catalogue->stars = {};
     catalogue->compactSources = {};
@@ -1278,6 +1301,271 @@ void Application::RenderGrid(DH::CommandList &cmd) {
         glm::vec4((float)(GRID_FADE_SPACINGS * spacing), opacity, 0.0f, 0.0f)});
     gridMesh->Draw(cmd);
   }
+}
+
+std::vector<Application::Setting> Application::GetSettings() {
+  std::vector<Setting> settings;
+  auto Bool = [&settings](const char *key, bool *value) {
+    settings.push_back({key, [value] { return std::string(*value ? "1" : "0"); },
+                        [value](const std::string &text) { *value = text == "1"; }});
+  };
+  auto Float = [&settings](const char *key, float *value, const float min,
+                           const float max) {
+    settings.push_back({key, [value] { return std::to_string(*value); },
+                        [value, min, max](const std::string &text) {
+                          const float number = std::strtof(text.c_str(), nullptr);
+                          if (std::isfinite(number))
+                            *value = std::clamp(number, min, max);
+                        }});
+  };
+  auto Enum = [&settings](const char *key, auto *value, const int count) {
+    settings.push_back(
+        {key, [value] { return std::to_string((int)*value); },
+         [value, count](const std::string &text) {
+           *value = (std::remove_reference_t<decltype(*value)>)std::clamp(
+               std::atoi(text.c_str()), 0, count - 1);
+         }});
+  };
+
+  DisplaySettings &display = GetDisplaySettings();
+  Enum("toneMap", &display.toneMap, (int)ToneMapOperator::Count);
+  Bool("autoExposure", &display.autoExposure);
+  Float("exposure", &exposure, 0.0f, 100.0f);
+  Float("auroraBrightness", &auroraBrightness, 0.0f, 5.0f);
+  Bool("showGrid", &showGrid);
+  Bool("showLabels", &showLabels);
+  Bool("showOrbits", &showOrbits);
+  Bool("showSmallBodies", &showSmallBodies);
+  Bool("showCometTails", &showCometTails);
+  Bool("showConstellations", &showConstellations);
+  Enum("skyGrid", &skyGrid, (int)SkyGrid::Count);
+  Float("daysPerSecond", &daysPerSecond, MIN_DAYS_PER_SECOND,
+        MAX_DAYS_PER_SECOND);
+  Bool("showUniverse", &showUniverse);
+  if (cometRenderer != nullptr)
+    Float("cometBrightness", &cometRenderer->brightness, 0.05f, 20.0f);
+  if (smallBodyRenderer != nullptr)
+    Float("asteroidBrightness", &smallBodyRenderer->brightness, 0.05f, 20.0f);
+  if (universeRenderer != nullptr) {
+    UniverseRenderer &universe = *universeRenderer;
+    Bool("universe.stars", &universe.showStars);
+    Bool("universe.milkyWay", &universe.showMilkyWay);
+    Bool("universe.galaxies", &universe.showGalaxies);
+    Bool("universe.nebulae", &universe.showNebulae);
+    Bool("universe.neutronStars", &universe.showNeutronStars);
+    Bool("universe.blackHoles", &universe.showBlackHoles);
+    Bool("universe.clusters", &universe.showClusters);
+    Bool("universe.exoplanets", &universe.showExoplanets);
+    Bool("universe.zoomGain", &universe.zoomGain);
+    Float("universe.exposure", &universe.exposure, 0.5f, 200.0f);
+    Float("universe.starBrightness", &universe.starBrightness, 0.05f, 20.0f);
+    Float("universe.milkyWayBrightness", &universe.milkyWayBrightness, 0.0f,
+          20.0f);
+    Float("universe.galaxyBrightness", &universe.galaxyBrightness, 0.05f,
+          20.0f);
+    Float("universe.nebulaBrightness", &universe.nebulaBrightness, 0.05f,
+          20.0f);
+    Float("universe.clusterBrightness", &universe.clusterBrightness, 0.05f,
+          20.0f);
+    Float("universe.markers", &universe.markerBrightness, 0.0f, 5.0f);
+    Float("universe.bloom", &universe.bloom, 0.0f, 2.0f);
+  }
+  return settings;
+}
+
+void Application::ApplySettings() {
+  const std::vector<Setting> settings = GetSettings();
+  for (const auto &[key, value] : savedSettings) {
+    for (const Setting &setting : settings) {
+      if (setting.key == key)
+        setting.set(value);
+    }
+  }
+  // Bookmarks: name|body|x|y|z|zoom|pitch|yaw|days
+  if (bookmarks.empty()) {
+    for (const auto &[key, value] : savedSettings) {
+      if (key != "bookmark")
+        continue;
+      std::vector<std::string> fields;
+      size_t start = 0;
+      while (true) {
+        const size_t bar = value.find('|', start);
+        fields.push_back(value.substr(start, bar - start));
+        if (bar == std::string::npos)
+          break;
+        start = bar + 1;
+      }
+      if (fields.size() != 9)
+        continue;
+      Bookmark bookmark;
+      bookmark.name = fields[0];
+      bookmark.body = fields[1];
+      bookmark.origin = glm::dvec3(std::strtod(fields[2].c_str(), nullptr),
+                                   std::strtod(fields[3].c_str(), nullptr),
+                                   std::strtod(fields[4].c_str(), nullptr));
+      bookmark.zoom = std::strtof(fields[5].c_str(), nullptr);
+      bookmark.pitch = std::strtof(fields[6].c_str(), nullptr);
+      bookmark.yaw = std::strtof(fields[7].c_str(), nullptr);
+      bookmark.days = std::strtod(fields[8].c_str(), nullptr);
+      if (std::isfinite(bookmark.zoom) && bookmark.zoom > 0.0f)
+        bookmarks.push_back(bookmark);
+    }
+  }
+}
+
+void Application::SaveSettings() {
+  SettingsEntries entries;
+  const std::vector<Setting> settings = GetSettings();
+  for (const Setting &setting : settings)
+    entries.emplace_back(setting.key, setting.get());
+  // Those whose renderers never loaded (such as without the catalogues) are
+  // kept as they were
+  for (const auto &[key, value] : savedSettings) {
+    if (key == "bookmark")
+      continue;
+    bool listed = false;
+    for (const Setting &setting : settings)
+      listed |= setting.key == key;
+    if (!listed)
+      entries.emplace_back(key, value);
+  }
+  for (const Bookmark &bookmark : bookmarks) {
+    char text[512];
+    std::snprintf(text, sizeof(text), "%s|%s|%.17g|%.17g|%.17g|%.9g|%.9g|%.9g|%.17g",
+                  bookmark.name.c_str(), bookmark.body.c_str(),
+                  bookmark.origin.x, bookmark.origin.y, bookmark.origin.z,
+                  bookmark.zoom, bookmark.pitch, bookmark.yaw, bookmark.days);
+    entries.emplace_back("bookmark", text);
+  }
+  if (!WriteSettings(settingsPath, entries))
+    std::cerr << "Couldn't save the settings to \"" << settingsPath.string()
+              << "\"\n";
+}
+
+Application::Bookmark Application::MakeBookmark(const std::string &name) const {
+  Bookmark bookmark;
+  bookmark.name = name;
+  const sRef<CelestrialBody> &body = isTravelling ? travelBody : followBody;
+  for (const NamedBody &namedBody : namedBodies) {
+    if (body != nullptr && namedBody.body == body)
+      bookmark.body = namedBody.name;
+  }
+  bookmark.origin = isTravelling && travelBody == nullptr
+                        ? travelPoint
+                        : cameraOrigin + glm::dvec3(camera.GetCentrePosition());
+  bookmark.zoom = isTravelling ? travelZoom : camera.GetZoom();
+  bookmark.pitch = camera.GetPitch();
+  bookmark.yaw = camera.GetYaw();
+  bookmark.days = solarSystem->GetTime();
+  return bookmark;
+}
+
+void Application::GoToBookmark(const Bookmark &bookmark) {
+  if (sceneMode != SceneMode::SolarSystem)
+    SetSceneMode(SceneMode::SolarSystem);
+  SetDate(bookmark.days);
+  sRef<CelestrialBody> body;
+  for (const NamedBody &namedBody : namedBodies) {
+    if (!bookmark.body.empty() && namedBody.name == bookmark.body)
+      body = namedBody.body;
+  }
+  if (body != nullptr)
+    MoveTo(body, bookmark.zoom);
+  else
+    MoveTo(bookmark.origin, bookmark.zoom);
+  TurnCamera(camera, bookmark.pitch - camera.GetPitch(),
+             bookmark.yaw - camera.GetYaw());
+}
+
+void Application::RenderBookmarkControls() {
+  if (!ImGui::CollapsingHeader("Bookmarks"))
+    return;
+  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.6f);
+  const bool entered =
+      ImGui::InputTextWithHint("##BookmarkName", "Name this view",
+                               bookmarkName.data(), bookmarkName.size(),
+                               ImGuiInputTextFlags_EnterReturnsTrue);
+  ImGui::SameLine();
+  if ((ImGui::Button("Save view") || entered) &&
+      sceneMode == SceneMode::SolarSystem) {
+    std::string name(bookmarkName.data());
+    std::replace(name.begin(), name.end(), '|', '/');
+    if (name.empty())
+      name = FormatDate(solarSystem->GetTime());
+    bookmarks.push_back(MakeBookmark(name));
+    bookmarkName[0] = '\0';
+  }
+  ImGui::SetItemTooltip("Saves where the camera is, how it is turned and the "
+                        "date (kept between runs)");
+  std::optional<size_t> removed;
+  for (size_t i = 0; i < bookmarks.size(); i++) {
+    ImGui::PushID((int)i);
+    if (ImGui::SmallButton("Go"))
+      GoToBookmark(bookmarks[i]);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Delete"))
+      removed = i;
+    ImGui::SameLine();
+    ImGui::TextUnformatted(bookmarks[i].name.c_str());
+    if (!bookmarks[i].body.empty() && ImGui::IsItemHovered())
+      ImGui::SetTooltip("At %s, %s", bookmarks[i].body.c_str(),
+                        FormatDate(bookmarks[i].days).c_str());
+    ImGui::PopID();
+  }
+  if (removed)
+    bookmarks.erase(bookmarks.begin() + (std::ptrdiff_t)*removed);
+}
+
+void Application::SaveScreenshot() {
+  // In the user's Pictures folder
+#ifdef _WIN32
+  const char *home = std::getenv("USERPROFILE");
+#else
+  const char *home = std::getenv("HOME");
+#endif
+  const std::filesystem::path directory =
+      std::filesystem::path(home != nullptr ? home : ".") / "Pictures" /
+      "Space Visualiser";
+  std::error_code error;
+  std::filesystem::create_directories(directory, error);
+
+  const std::time_t now = std::time(nullptr);
+  std::tm local{};
+#ifdef _WIN32
+  localtime_s(&local, &now);
+#else
+  localtime_r(&now, &local);
+#endif
+  char name[96];
+  std::strftime(name, sizeof(name), "Space Visualiser %Y-%m-%d at %H.%M.%S.png",
+                &local);
+  const std::filesystem::path path = directory / name;
+
+  // The viewport's colour, as RGB (its alpha isn't meaningful)
+  const sRef<DH::Texture2D> texture =
+      mViewportFramebuffer->GetAttachmentTexture(0);
+  const DH::Format format = texture->GetFormat();
+  if (format != DH::Format::RGBA8 && format != DH::Format::BGRA8) {
+    screenshotMessage = "Screenshots need an 8 bit viewport";
+  } else {
+    std::vector<uint8_t> pixels(texture->GetReadSize());
+    texture->ReadData(pixels.data());
+    const size_t count = pixels.size() / 4;
+    std::vector<uint8_t> rgb(count * 3);
+    const bool bgra = format == DH::Format::BGRA8;
+    for (size_t i = 0; i < count; i++) {
+      rgb[3 * i] = pixels[4 * i + (bgra ? 2 : 0)];
+      rgb[3 * i + 1] = pixels[4 * i + 1];
+      rgb[3 * i + 2] = pixels[4 * i + (bgra ? 0 : 2)];
+    }
+    const bool saved =
+        DH::WritePNG(path.string(), (uint32_t)texture->GetWidth(),
+                     (uint32_t)texture->GetHeight(), 3, rgb.data());
+    screenshotMessage = saved ? "Saved " + path.string()
+                              : "Couldn't save " + path.string();
+  }
+  std::cout << screenshotMessage << std::endl;
+  screenshotMessageTime = ImGui::GetTime();
 }
 
 void Application::SetDate(const double daysSinceJ2000) {
@@ -3348,6 +3636,19 @@ void Application::RenderControlsPanel() {
                        "up). Panning or moving stops following a body.");
   }
 
+  if (sceneMode == SceneMode::SolarSystem)
+    RenderBookmarkControls();
+
+  if (ImGui::Button("Screenshot (F12)"))
+    screenshotRequested = true;
+  ImGui::SetItemTooltip(
+      "Saves the viewport as a PNG in Pictures/Space Visualiser");
+  if (!screenshotMessage.empty() &&
+      ImGui::GetTime() - screenshotMessageTime < 6.0) {
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextDisabled("%s", screenshotMessage.c_str());
+    ImGui::PopTextWrapPos();
+  }
 
   if (ImGui::CollapsingHeader("Renderer")) {
     ImGui::Text("API: %s", mVersionStr.c_str());
@@ -3397,6 +3698,9 @@ bool Application::OnKeyPressed(DH::KeyPressedEvent &e) {
     break;
   case DH::KeyCode::K_C:
     showConstellations = !showConstellations;
+    break;
+  case DH::KeyCode::K_F12:
+    screenshotRequested = true;
     break;
   case DH::KeyCode::K_SPACE:
     paused = !paused;

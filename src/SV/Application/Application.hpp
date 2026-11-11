@@ -15,6 +15,7 @@
 #include "Dahlia/Graphics/GraphicsTypes.h"
 #include "Dahlia/Scene/Camera3D.h"
 #include "Dahlia/Utilities/Memory.h"
+#include "SV/Application/Settings.hpp"
 #include "SV/Graphics/SceneContext.hpp"
 #include "SV/Universe/Catalogue.hpp"
 #include "SV/Universe/Comet.hpp"
@@ -150,6 +151,37 @@ namespace SV
 		// elements are valid for)
 		void SetDate(double daysSinceJ2000);
 
+		// Settings kept between runs (in settings.ini, beside imgui.ini): each by its key, read
+		// from and written to where it is kept. Those of the renderers made once the catalogues
+		// load are only listed once they exist.
+		struct Setting
+		{
+			std::string key;
+			std::function<std::string()> get;
+			std::function<void(const std::string&)> set;
+		};
+		[[nodiscard]] std::vector<Setting> GetSettings();
+		// Sets each setting listed that the file had (those not listed yet are kept for later)
+		void ApplySettings();
+		void SaveSettings();
+
+		// A saved view: where the camera is (following a body, or at a point), how it is turned and
+		// the date
+		struct Bookmark
+		{
+			std::string name;
+			std::string body; // Followed, or empty
+			glm::dvec3 origin{ 0.0 };
+			float zoom = 1.0f;
+			float pitch = 0.0f, yaw = 0.0f;
+			double days = 0.0;
+		};
+		[[nodiscard]] Bookmark MakeBookmark(const std::string& name) const;
+		void GoToBookmark(const Bookmark& bookmark);
+		void RenderBookmarkControls();
+
+		// Saves the viewport (as last rendered) as a PNG in the screenshot folder
+		void SaveScreenshot();
 		// Names the bodies over the viewport (inside its ImGui window)
 		void DrawLabels();
 		// Clicking a body (or its label) in the viewport selects it and opens a menu for it at the
@@ -339,6 +371,15 @@ namespace SV
 
 		// ImGui keeps a pointer to the path of its settings file
 		std::string imguiIniPath;
+		std::filesystem::path settingsPath;
+		SettingsEntries savedSettings; // As read at start up
+		std::vector<Bookmark> bookmarks;
+		std::array<char, 48> bookmarkName{};
+		// A screenshot is taken at the start of the next frame (once the last has been drawn), and
+		// what became of it shown for a while
+		bool screenshotRequested = false;
+		std::string screenshotMessage;
+		double screenshotMessageTime = 0.0;
 		bool applyDefaultLayout = false;
 
 		// Smooth camera travel to a body ("Go to"), which the camera then follows, or to a point

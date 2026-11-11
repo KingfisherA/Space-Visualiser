@@ -13,6 +13,8 @@ function(sv_add_executable TARGET)
     main.cpp
     Application/Application.cpp
     Application/Application.hpp
+    Application/Settings.cpp
+    Application/Settings.hpp
     Application/SplashScreen.cpp
     Application/SplashScreen.hpp
     Atmosphere/Atmosphere.cpp
