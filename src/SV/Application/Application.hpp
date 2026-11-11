@@ -19,6 +19,7 @@
 #include "SV/Universe/Catalogue.hpp"
 #include "SV/Universe/Comet.hpp"
 #include "SV/Universe/OrbitLines.hpp"
+#include "SV/Universe/SmallBodies.hpp"
 #include "SV/Universe/UniverseRenderer.hpp"
 
 namespace DH
@@ -276,6 +277,9 @@ namespace SV
 		bool showOrbits = true;
 		uRef<OrbitRenderer> orbitRenderer;
 		std::vector<OrbitRenderer::Line> orbitLines; // This frame's
+		// The asteroids and trans-Neptunian objects (from the catalogues, once loaded)
+		uRef<SmallBodyRenderer> smallBodyRenderer;
+		bool showSmallBodies = true;
 		// The comets' comae and tails
 		uRef<CometRenderer> cometRenderer;
 		bool showCometTails = true;

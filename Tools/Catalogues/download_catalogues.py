@@ -31,6 +31,9 @@ and Space Visualiser parses them when it starts (src/SV/Universe/Catalogue.cpp):
   exoplanets.csv   Every confirmed exoplanet, from the NASA Exoplanet Archive's composite parameters
                    table (pscomppars): orbits, sizes, masses, temperatures and their stars
                    (exoplanetarchive.ipac.caltech.edu)
+  smallbodies.csv  Asteroids and trans-Neptunian objects brighter than absolute magnitude 15 from
+                   the JPL Small-Body Database (~85,000), with their osculating orbital elements:
+                   the asteroid belt, the Trojans and the Kuiper belt (ssd-api.jpl.nasa.gov)
 
 VizieR tables come from the first of several mirrors that answers. Needs only Python 3.
 """
@@ -69,6 +72,10 @@ EXOPLANET_TAP_URL = 'https://exoplanetarchive.ipac.caltech.edu/TAP/sync'
 EXOPLANET_COLUMNS = ('pl_name,hostname,hip_name,hd_name,gaia_dr3_id,ra,dec,sy_dist,sy_pnum,pl_orbsmax,pl_orbper,'
                      'pl_orbeccen,pl_orbincl,pl_orblper,pl_tranmid,pl_rade,pl_bmasse,pl_eqt,st_teff,st_rad,st_mass,'
                      'st_lum,disc_year,discoverymethod')
+SBDB_QUERY_URL = 'https://ssd-api.jpl.nasa.gov/sbdb_query.api'
+# Asteroids (not comets) brighter than this absolute magnitude
+SMALL_BODY_MAX_H = 15
+SMALL_BODY_FIELDS = 'full_name,a,e,i,om,w,ma,epoch,H,class'
 
 TIMEOUT = 120  # Seconds
 
@@ -98,6 +105,24 @@ def fetch_vizier(table, columns):
         except Exception as error:  # Try the next mirror
             errors.append(f'{mirror}: {error}')
     raise RuntimeError(f'{table} could not be downloaded:\n  ' + '\n  '.join(errors))
+
+
+def fetch_small_bodies():
+    import csv
+    import json
+    query = urllib.parse.urlencode({
+        'fields': SMALL_BODY_FIELDS,
+        'sb-kind': 'a',
+        'sb-cdata': json.dumps({'AND': [f'H|LT|{SMALL_BODY_MAX_H}']}),
+        'full-prec': 'true',
+    })
+    response = json.loads(fetch(f'{SBDB_QUERY_URL}?{query}'))
+    output = io.StringIO()
+    writer = csv.writer(output, lineterminator='\n')
+    writer.writerow(response['fields'])
+    for row in response['data']:
+        writer.writerow(['' if value is None else str(value).strip() for value in row])
+    return output.getvalue().encode('utf-8')
 
 
 def fetch_exoplanets():
@@ -132,6 +157,9 @@ def main():
 
     print('NASA Exoplanet Archive')
     save(directory, 'exoplanets.csv', fetch_exoplanets())
+
+    print('JPL small bodies')
+    save(directory, 'smallbodies.csv', fetch_small_bodies())
 
     for name, (table, columns) in VIZIER_TABLES.items():
         print(f'VizieR {table}')

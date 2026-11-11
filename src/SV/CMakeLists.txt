@@ -59,6 +59,8 @@ function(sv_add_executable TARGET)
     Universe/PlanetarySystem.hpp
     Universe/Rings.cpp
     Universe/Rings.hpp
+    Universe/SmallBodies.cpp
+    Universe/SmallBodies.hpp
     Universe/SolarSystem.cpp
     Universe/SolarSystem.hpp
     Universe/Star.cpp
@@ -110,6 +112,8 @@ function(sv_add_executable TARGET)
       ${SV_SHADER_DIR}/UniverseSprites.frag
       ${SV_SHADER_DIR}/Orbit.vert
       ${SV_SHADER_DIR}/Orbit.frag
+      ${SV_SHADER_DIR}/SmallBodies.vert
+      ${SV_SHADER_DIR}/SmallBodies.frag
       ${SV_SHADER_DIR}/Comet.vert
       ${SV_SHADER_DIR}/Comet.frag
       ${SV_SHADER_DIR}/UniverseClusters.vert

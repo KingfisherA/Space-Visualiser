@@ -163,6 +163,34 @@ namespace SV
 		std::vector<Exoplanet> planets;
 	};
 
+	// Which population of the solar system a small body belongs to
+	enum class SmallBodyKind : uint8_t
+	{
+		MainBelt,       // The asteroid belt (and the Mars-crossers at its inner edge)
+		NearEarth,      // Apollos, Atens, Amors and Atiras
+		Trojan,         // Jupiter's Trojans, in its L4 and L5 points
+		Centaur,        // Between Jupiter and Neptune
+		TransNeptunian, // The Kuiper belt and beyond
+		Other,          // Hildas, Hungarias and the rest
+		Count
+	};
+
+	// An asteroid or trans-Neptunian object of the JPL Small-Body Database: its heliocentric
+	// osculating elements (ecliptic J2000)
+	struct SmallBody
+	{
+		std::string name;           // Such as "3 Juno (A804 RA)"
+		double semiMajorAxis = 0.0; // AU
+		double eccentricity = 0.0;
+		double inclination = 0.0;   // Degrees
+		double ascendingNode = 0.0;
+		double argumentOfPeriapsis = 0.0;
+		double meanAnomaly = 0.0;   // At the epoch
+		double epoch = 0.0;         // Days since J2000.0 (TDB)
+		float absoluteMagnitude = 15.0f; // H
+		SmallBodyKind kind = SmallBodyKind::Other;
+	};
+
 	// Everything parsed from the catalogue files (see Tools/Catalogues/download_catalogues.py)
 	struct Catalogue
 	{
@@ -171,6 +199,9 @@ namespace SV
 		std::vector<ExtendedObject> nebulae;
 		std::vector<ExtendedObject> galaxies;
 		std::vector<CatalogueLandmark> landmarks;
+		// The asteroids and trans-Neptunian objects, brightest first (not the dwarf planets the
+		// solar system draws itself)
+		std::vector<SmallBody> smallBodies;
 		std::vector<StarCluster> clusters;
 		std::vector<PlanetarySystemEntry> planetarySystems;
 		// The stars by their Hipparcos and Henry Draper numbers (indices into stars), for matching

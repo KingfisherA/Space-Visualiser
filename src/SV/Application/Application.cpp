@@ -556,6 +556,7 @@ void Application::OnDestroy() {
   planetRenderer.reset();
   starRenderer.reset();
   orbitRenderer.reset();
+  smallBodyRenderer.reset();
   cometRenderer.reset();
   gridPipeline.reset();
   gridMesh.reset();
@@ -909,6 +910,9 @@ void Application::OnRender(DH::CommandList &cmd) {
       std::cout << "Catalogue: " << line << '\n';
     universeRenderer = umake<UniverseRenderer>(sceneContext, *catalogue);
     universeRenderer->starRenderer = starRenderer;
+    smallBodyRenderer =
+        umake<SmallBodyRenderer>(sceneContext, catalogue->smallBodies);
+    catalogue->smallBodies = {};
     catalogue->clusters = {};
     catalogue->planetarySystems = {};
     catalogue->starsByHip = {};
@@ -981,6 +985,17 @@ void Application::OnRender(DH::CommandList &cmd) {
   // Over the bodies, so those in front of them hide them
   if (showOrbits)
     orbitRenderer->Render(cmd, orbitLines, cameraOrigin);
+  if (showSmallBodies && smallBodyRenderer != nullptr) {
+    SmallBodyRenderer::View view;
+    view.sun = lightSource->GetTranslation();
+    view.days = solarSystem->GetTime();
+    view.auInUnits = (float)Universe::AU_IN_UNITS;
+    view.zoom = (float)(camera.GetZoom() / Universe::AU_IN_UNITS);
+    view.viewport = glm::vec2((float)mViewportFramebuffer->GetWidth(),
+                              (float)mViewportFramebuffer->GetHeight());
+    view.opacity = GetSolarSystemPresence();
+    smallBodyRenderer->Render(cmd, view);
+  }
   if (showCometTails) {
     std::vector<const Comet *> comets;
     for (const NamedBody &namedBody : namedBodies) {
@@ -1482,6 +1497,56 @@ void Application::DrawLabels() {
           labelColour);
     drawList->AddText(ImVec2(point.x + offset, point.y - fontSize * 0.5f),
                       labelColour, namedBody.name.c_str());
+  }
+
+  // The brightest asteroids and trans-Neptunian objects, where there is room
+  if (!showSmallBodies || smallBodyRenderer == nullptr)
+    return;
+  const ImU32 smallBodyColour = IM_COL32(200, 185, 160, 170);
+  const double days = solarSystem->GetTime();
+  const glm::dvec3 sun = lightSource->GetPosition();
+  for (const SmallBodyRenderer::Named &body : smallBodyRenderer->GetNamed()) {
+    const glm::vec3 position(sun +
+                             body.orbit.PositionAt(days) * Universe::AU_IN_UNITS -
+                             cameraOrigin);
+    const glm::vec4 clip = viewProjection * glm::vec4(position, 1.0f);
+    if (clip.w <= 0.0f)
+      continue;
+    const glm::vec2 ndc = glm::vec2(clip) / clip.w;
+    const glm::vec2 point =
+        origin + glm::vec2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f) * size;
+    if (point.x < origin.x || point.x > origin.x + size.x ||
+        point.y < origin.y || point.y > origin.y + size.y)
+      continue;
+    bool hidden = false;
+    for (const size_t other : occluding) {
+      if (discs[other].depth < clip.w &&
+          glm::distance(discs[other].centre, point) < discs[other].radius) {
+        hidden = true;
+        break;
+      }
+    }
+    if (hidden)
+      continue;
+    const float offset = LABEL_DOT_RADIUS + 3.0f;
+    const ImVec2 textSize = ImGui::CalcTextSize(body.name.c_str());
+    const ImVec4 rect(point.x - LABEL_PADDING,
+                      point.y - fontSize * 0.5f - LABEL_PADDING,
+                      point.x + offset + textSize.x + LABEL_PADDING,
+                      point.y + fontSize * 0.5f + LABEL_PADDING);
+    bool overlaps = false;
+    for (const ImVec4 &other : placed) {
+      if (rect.x < other.z && rect.z > other.x && rect.y < other.w &&
+          rect.w > other.y) {
+        overlaps = true;
+        break;
+      }
+    }
+    if (overlaps)
+      continue;
+    placed.push_back(rect);
+    drawList->AddText(ImVec2(point.x + offset, point.y - fontSize * 0.5f),
+                      smallBodyColour, body.name.c_str());
   }
 }
 
@@ -2992,6 +3057,20 @@ void Application::RenderControlsPanel() {
           "The planets' and dwarf planets' orbits, and the regular moons' of "
           "the planet you are at. Each is brightest at its body, fading "
           "around the orbit behind it.");
+      if (smallBodyRenderer != nullptr) {
+        ImGui::Checkbox("Asteroids and Kuiper belt (B)", &showSmallBodies);
+        ImGui::SetItemTooltip(
+            "%zu asteroids and trans-Neptunian objects brighter than absolute "
+            "magnitude 15 (JPL Small-Body Database), on their orbits. "
+            "Tinted by population: the main belt sand, near-Earth objects "
+            "orange, Jupiter's Trojans violet, centaurs green and the Kuiper "
+            "belt blue.",
+            smallBodyRenderer->GetCount());
+        if (showSmallBodies)
+          ImGui::SliderFloat("Asteroid brightness",
+                             &smallBodyRenderer->brightness, 0.05f, 20.0f,
+                             "%.2f", ImGuiSliderFlags_Logarithmic);
+      }
       ImGui::Checkbox("Comet tails", &showCometTails);
       ImGui::SetItemTooltip(
           "Comets' comae, their blue ion tails (straight away from the Sun) "
@@ -3171,6 +3250,7 @@ void Application::RenderControlsPanel() {
                        "up). Panning or moving stops following a body.");
   }
 
+
   if (ImGui::CollapsingHeader("Renderer")) {
     ImGui::Text("API: %s", mVersionStr.c_str());
     ImGui::Text("Vendor: %s", mVendorStr.c_str());
@@ -3213,6 +3293,9 @@ bool Application::OnKeyPressed(DH::KeyPressedEvent &e) {
     break;
   case DH::KeyCode::K_O:
     showOrbits = !showOrbits;
+    break;
+  case DH::KeyCode::K_B:
+    showSmallBodies = !showSmallBodies;
     break;
   case DH::KeyCode::K_SPACE:
     paused = !paused;
