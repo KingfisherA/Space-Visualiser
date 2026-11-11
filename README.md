@@ -117,7 +117,8 @@ Close up, the galaxy, nebula, black hole and pulsar renderers of the test scenes
   few of their radii: from the Sun they fill so much of the sky that they would otherwise always be
   shown close up);
 - the Crab, Orion, Eagle, Bubble, Blue Flash, Box, Veil, North America, Carina, Rim, Rosette,
-  Flaming Star and Lagoon nebulae;
+  Flaming Star and Lagoon nebulae, and every other nebula, modelled from what the catalogues say of
+  it (its kind, size and shape);
 - any black hole or neutron star you go to.
 
 The catalogues aren't in the repository. Space Visualiser loads them from `Data Files/Catalogues`

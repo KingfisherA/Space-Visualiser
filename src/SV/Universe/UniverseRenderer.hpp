@@ -74,7 +74,8 @@ namespace SV
 	// galaxies, Fornax A and NGC 4151, and the Magellanic Clouds once the camera is near them) as
 	// the galaxy model, the
 	// nebulae with presets (the Crab, Orion, Eagle, Bubble, Blue Flash, Box, Veil, North America,
-	// Carina, Rim, Rosette, Flaming Star and Lagoon nebulae) as the nebula model, and any black hole or
+	// Carina, Rim, Rosette, Flaming Star and Lagoon nebulae) as the nebula model, the other nebulae as
+	// the nebula model with parameters made from their catalogue entries, and any black hole or
 	// neutron star the camera is centred on as the black hole or pulsar, each fading in over its
 	// sprite or marker.
 	class UniverseRenderer
@@ -205,7 +206,7 @@ namespace SV
 		// Draws a star close up over `target` (its surface, corona and flare), in its own frame
 		void RenderStarCloseUp(DH::CommandList& cmd, DH::Framebuffer& target, const UniverseView& view, const StarCloseUp& closeUp,
 							   const LocalFrame& frame, float aspect);
-		// The galaxy or nebula with a preset that is largest on screen, and its size (pixels)
+		// The galaxy or nebula with a close-up that is largest on screen, and its size (pixels)
 		[[nodiscard]] static const Feature* FindFeature(const std::vector<Feature>& features, const UniverseView& view, float pixelAngle,
 														float& radiusPixels);
 
@@ -244,12 +245,17 @@ namespace SV
 		std::vector<ExtendedObject> genericGalaxies;
 		static constexpr int GENERIC_GALAXY = -2;
 		std::vector<Feature> nebulaFeatures;
+		// Nebulae without presets, drawn close up by the nebula model with parameters made from
+		// what the catalogue says of them (their features' presets are GENERIC_NEBULA - index)
+		std::vector<Feature> genericNebulaFeatures;
+		std::vector<ExtendedObject> genericNebulae;
+		static constexpr int GENERIC_NEBULA = -2;
 		std::vector<CompactPoint> compactPoints;
 		uRef<GalaxyRenderer> featuredGalaxy;
 		int featuredGalaxyPreset = -1; // Or GENERIC_GALAXY - index
 		LocalFrame featuredGalaxyFrame;
 		uRef<NebulaRenderer> featuredNebula;
-		int featuredNebulaPreset = -1;
+		int featuredNebulaPreset = -1; // Or GENERIC_NEBULA - index
 		LocalFrame featuredNebulaFrame;
 		// The nebula shown close up in the last frame, and how far it had faded in (for its labels)
 		const Feature* hiddenNebula = nullptr;

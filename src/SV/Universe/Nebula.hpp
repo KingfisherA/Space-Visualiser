@@ -122,6 +122,9 @@ namespace SV
 		// The gas's structure is drawn out along these axes (the nebula's x, y and z) by these
 		// factors, for streaming wisps
 		glm::vec3 stretch{ 1.0f };
+		// Moves the noise its structure is drawn from, so nebulae made from the same parameters
+		// (such as the catalogue's, without presets) differ. 0 for the presets.
+		float seed = 0.0f;
 
 		std::vector<NebulaStar> stars;
 

@@ -28,7 +28,7 @@ namespace SV
 			glm::vec4 look;    // x = dust, y = filaments, z = star field brightness, w = pixel angle
 			glm::vec4 bounds;  // x = bounding radius, y = star count, z = steps, w = cloud count
 			glm::vec4 light;   // xyz = towards the stars lighting the pillars, w = the length of a step across the bounds
-			glm::vec4 stretch; // xyz = how much the structure is drawn out along each axis
+			glm::vec4 stretch; // xyz = how much the structure is drawn out along each axis, w = the noise's seed
 			glm::vec4 bubble;  // xyz = centre, w = radius
 			glm::vec4 bubbleShell; // x = thickness, y = brightness, z = clearing, w = oxygen
 			glm::vec4 hydrogenColour;
@@ -102,7 +102,7 @@ namespace SV
 				glm::vec4(p.dust, p.filaments, p.starFieldBrightness, pixelAngle),
 				glm::vec4(bounds, (float)starCount, (float)steps, (float)cloudCount),
 				glm::vec4(glm::normalize(p.lightDirection), 2.0f * bounds / (float)steps),
-				glm::vec4(p.stretch, 0.0f),
+				glm::vec4(p.stretch, p.seed),
 				glm::vec4(bubble.centre, bubble.radius),
 				glm::vec4(std::max(bubble.thickness, 1e-3f), bubble.brightness, bubble.clearing, bubble.oxygen),
 				glm::vec4(p.hubblePalette ? HUBBLE_HYDROGEN_COLOUR : HYDROGEN_COLOUR, 0.0f),

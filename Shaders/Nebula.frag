@@ -36,7 +36,7 @@ layout(std140, set = 1, binding = 0) uniform NebulaUniforms
     vec4 look;    // x = dust, y = filaments, z = star field brightness, w = pixel angle (radians)
     vec4 bounds;  // x = bounding radius, y = star count, z = steps, w = cloud count
     vec4 light;   // xyz = towards the stars lighting the pillars, w = the length of a step across the bounds (pc)
-    vec4 stretch; // xyz = how much the structure is drawn out along each axis
+    vec4 stretch; // xyz = how much the structure is drawn out along each axis, w = the noise's seed
     vec4 bubble;  // xyz = centre, w = radius (0 for none)
     vec4 bubbleShell; // x = thickness (pc), y = brightness, z = clearing, w = the share of [O III]
     // The emission lines' colours (luminance about 1): hydrogen, [O III], and [N II] and [S II]
@@ -155,9 +155,15 @@ vec3 StarColour(float temperature)
     return Blackbody(temperature);
 }
 
+// Where the seed moves the noise to (it tiles, so any offset will do)
+vec3 SeedOffset()
+{
+    return uNebula.stretch.w * vec3(17.31, 9.13, 23.71);
+}
+
 vec4 NoiseAt(vec3 p)
 {
-    return textureLod(uNoise, p * uNebula.form.y, 0.0);
+    return textureLod(uNoise, p * uNebula.form.y + SeedOffset(), 0.0);
 }
 
 // 1 on the noise's middle value, falling to 0 at its extremes: thin sheets through the volume
@@ -481,7 +487,7 @@ void EmissionNebula(vec3 p, out vec3 emission, out float dust)
         float roughness = CLOUD_ROUGHNESS * radius;
         if (d < 1.5 * roughness)
         {
-            vec4 rough = textureLod(uNoise, q / (CLOUD_NOISE_SCALE * radius) + 0.173 * float(i), 0.0);
+            vec4 rough = textureLod(uNoise, q / (CLOUD_NOISE_SCALE * radius) + 0.173 * float(i) + SeedOffset(), 0.0);
             d += roughness * (1.6 * (2.0 * rough.r - 1.0) + 0.6 * (2.0 * rough.g - 1.0));
         }
         float width = max(CLOUD_RIM * radius, 2.5 * uNebula.light.w);

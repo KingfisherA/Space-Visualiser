@@ -326,6 +326,16 @@ namespace SV
 			return glm::dmat3(major, normal, glm::cross(major, normal));
 		}
 
+		// The turn from a nebula model's axes to the world's that lines it up with its sprite: +x
+		// along the catalogue's major axis and +z towards the Sun (the model is seen from +z)
+		glm::dmat3 NebulaCatalogueFrame(const ExtendedObject& nebula)
+		{
+			const glm::dvec3 back = glm::normalize(glm::dvec3(nebula.normal));
+			glm::dvec3 major = glm::dvec3(nebula.majorAxis) - glm::dot(glm::dvec3(nebula.majorAxis), back) * back;
+			major = glm::length(major) > 1e-6 ? glm::normalize(major) : glm::normalize(glm::cross(back, glm::dvec3(0.0, 0.0, 1.0)));
+			return glm::dmat3(major, glm::cross(back, major), back);
+		}
+
 		double SmoothStep(const double edge0, const double edge1, const double x)
 		{
 			const double t = std::clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0);
@@ -431,6 +441,150 @@ namespace SV
 			p.starCount = (int)std::clamp(40000.0f * std::sqrt(galaxy.luminosity / 1e10f), 30000.0f, 120000.0f);
 			p.starBrightness = 0.05f * 250000.0f / (float)p.starCount * 0.4f;
 			p.noiseOffset = glm::vec3(9000.0f * galaxy.seed, 3000.0f * seed2, 9000.0f * seed3);
+			return p;
+		}
+
+		// A number in [0, 1) from a nebula's seed and a salt, for its further random choices
+		float SeedFraction(const float seed, const float salt)
+		{
+			const float x = std::sin(seed * 127.1f + salt * 311.7f) * 43758.5453f;
+			return x - std::floor(x);
+		}
+
+		// The nebula model's parameters for a nebula without a preset, from its catalogue entry: its
+		// kind, size, axis ratio and seed, scaled from the presets of its kind (whose detail and
+		// turbulence go with their size). Lined up with its sprite by NebulaCatalogueFrame.
+		NebulaParameters GenericNebulaParameters(const ExtendedObject& nebula)
+		{
+			NebulaParameters p;
+			const float seed = nebula.seed;
+			auto Random = [&](const float salt) { return SeedFraction(seed, salt); };
+			auto Between = [&](const float salt, const float low, const float high) { return low + (high - low) * Random(salt); };
+			// A point at a random direction, `reach` of the way out of the semi-axes
+			auto Around = [&](const float salt, const float reach)
+			{
+				const float azimuth = 6.2831853f * Random(salt);
+				const float cosine = 2.0f * Random(salt + 0.5f) - 1.0f;
+				const float sine = std::sqrt(std::max(1.0f - cosine * cosine, 0.0f));
+				return reach * p.size * glm::vec3(sine * std::cos(azimuth), sine * std::sin(azimuth), cosine);
+			};
+
+			// Its extent on the sky as the sprite's: the major axis along x, the minor along y, and
+			// its depth between the two
+			float extent = 0.85f;
+			switch (nebula.shape)
+			{
+			case SpriteShape::PlanetaryNebula: extent = 0.6f; break;
+			case SpriteShape::ShellRemnant: extent = 0.95f; break;
+			case SpriteShape::FilledRemnant: extent = 0.9f; break;
+			default: break;
+			}
+			const float radius = extent * std::max(nebula.radius, 0.01f);
+			p.size = radius * glm::vec3(1.0f, nebula.axisRatio, glm::mix(nebula.axisRatio, 1.0f, Random(1.0f)));
+			p.seed = seed;
+			p.starFieldBrightness = 0.0f;
+			p.hydrogen = Between(2.0f, 0.85f, 1.15f);
+			p.sulphur = Between(3.0f, 0.5f, 0.9f);
+
+			switch (nebula.shape)
+			{
+			case SpriteShape::PlanetaryNebula:
+			{
+				// A bright inner shell around its hot core, and (in most) lobes blown out along
+				// its long axis, tilted a little, with knots at their tips (as the Blue Flash's)
+				p.kind = NebulaKind::PlanetaryNebula;
+				p.oxygen = Between(4.0f, 1.0f, 1.8f);
+				p.continuum = 0.0f;
+				p.dust = 0.5f;
+				p.detail = 0.9f / radius;
+				p.turbulence = 0.15f * radius;
+				p.tilt = Between(5.0f, -25.0f, 25.0f);
+				if (Random(6.0f) < 0.7f)
+				{
+					// The shell narrower across the lobes' axis, and the lobes reaching out to the
+					// sprite's edge
+					p.size = radius * glm::vec3(0.55f, 0.55f * std::max(nebula.axisRatio, 0.7f), 0.55f);
+					const float reach = 1.45f * radius;
+					const float lean = Between(7.0f, -0.1f, 0.1f) * radius;
+					const float width = Between(8.0f, 0.35f, 0.55f) * radius * std::max(nebula.axisRatio, 0.6f);
+					const float brightness = Between(9.0f, 0.4f, 0.8f);
+					p.clouds = {
+						{ { 0.45f * radius, 0.0f, 0.0f }, { reach, lean, 0.3f * lean }, width, 0.45f * width, brightness },
+						{ { -0.45f * radius, 0.0f, 0.0f }, { -reach, -lean, -0.3f * lean }, width, 0.45f * width, brightness },
+					};
+				}
+				p.stars = { { "", { 0.0f, 0.0f, 0.0f }, Between(10.0f, 0.7f, 1.3f), Between(11.0f, 40000.0f, 60000.0f) } };
+				p.brightness = 1.4f;
+				break;
+			}
+			case SpriteShape::ShellRemnant:
+				// A rippled sheet of shocked gas, oxygen at its front (as the Veil's)
+				p.kind = NebulaKind::SupernovaShell;
+				p.oxygen = Between(4.0f, 1.0f, 1.8f);
+				p.continuum = 0.0f;
+				p.dust = 0.3f;
+				p.detail = 2.5f / radius;
+				p.turbulence = 0.05f * radius;
+				p.filaments = 1.0f;
+				p.filamentSharpness = Between(5.0f, 60.0f, 90.0f);
+				p.brightness = 2.2f;
+				p.steps = 300;
+				break;
+			case SpriteShape::FilledRemnant:
+				// A pulsar's synchrotron glow in a cage of filaments (as the Crab's)
+				p.kind = NebulaKind::SupernovaRemnant;
+				p.oxygen = Between(4.0f, 0.5f, 0.9f);
+				p.sulphur = Between(3.0f, 0.9f, 1.3f);
+				p.continuum = 1.0f;
+				p.dust = 0.4f;
+				p.detail = 0.7f / radius;
+				p.turbulence = 0.2f * radius;
+				p.filaments = 1.0f;
+				p.filamentSharpness = 10.0f;
+				p.stars = { { "", { 0.0f, 0.0f, 0.0f }, 0.8f, 25000.0f } };
+				break;
+			default:
+			{
+				// Gas ionised by a few hot stars near its middle, with clumps of dusty cloud around
+				// them (their heads towards the stars, their rims lit), and in some a cavity blown by
+				// their winds
+				p.kind = NebulaKind::EmissionNebula;
+				p.oxygen = Between(4.0f, 0.3f, 1.0f);
+				p.continuum = 0.12f;
+				p.dust = 1.0f;
+				p.detail = 2.5f / radius;
+				p.turbulence = 0.1f * radius;
+				p.filaments = Between(5.0f, 0.2f, 0.45f);
+				p.filamentSharpness = 4.0f;
+				const int starCount = 1 + (int)(3.0f * Random(6.0f));
+				for (int i = 0; i < starCount; i++)
+				{
+					const float salt = 20.0f + 3.0f * (float)i;
+					const float strength = (i == 0 ? 1.0f : 0.5f) * Between(salt, 0.6f, 1.0f);
+					p.stars.push_back({ "", Around(salt + 1.0f, 0.25f), 1.5f * strength + 0.5f, Between(salt + 2.0f, 30000.0f, 42000.0f),
+										Between(salt + 2.5f, 0.6f, 0.9f) * radius, strength });
+				}
+				if (Random(7.0f) < 0.45f)
+				{
+					const float bubble = Between(8.0f, 0.3f, 0.55f) * radius;
+					p.bubble = { p.stars[0].position, bubble, 0.12f * bubble, Between(9.0f, 1.0f, 2.5f), 0.9f, Between(10.0f, 0.3f, 0.5f) };
+				}
+				const int cloudCount = 2 + (int)(4.0f * Random(11.0f));
+				for (int i = 0; i < cloudCount; i++)
+				{
+					const float salt = 40.0f + 4.0f * (float)i;
+					glm::vec3 base = Around(salt, Between(salt + 1.0f, 0.55f, 0.95f));
+					// (Mostly in front of or beside the stars, so they show dark against the gas)
+					base.z = std::abs(base.z) * 0.6f;
+					const bool column = Random(salt + 2.0f) < 0.5f;
+					const glm::vec3 head = column ? glm::mix(base, p.stars[0].position, Between(salt + 3.0f, 0.25f, 0.45f)) : base;
+					const float width = Between(salt + 3.5f, 0.08f, 0.18f) * radius;
+					p.clouds.push_back({ base, head, width, column ? 0.55f * width : width, Between(salt + 2.5f, 0.7f, 1.3f) });
+				}
+				p.brightness = 1.8f;
+				break;
+			}
+			}
 			return p;
 		}
 
@@ -590,6 +744,7 @@ namespace SV
 			traits.designation.clear();
 			genericGalaxies.push_back(std::move(traits));
 		}
+		std::vector<bool> hasNebulaPreset(catalogue.nebulae.size(), false);
 		for (const auto& [id, type] : NEBULA_FEATURES)
 		{
 			for (const ExtendedObject& nebula : catalogue.nebulae)
@@ -602,8 +757,29 @@ namespace SV
 				feature.hideRadius = NEBULA_HIDE_RADIUS * std::max({ size.x, size.y, size.z });
 				feature.hideDepth = std::max(NEBULA_HIDE_DEPTH * glm::length(nebula.position), NEBULA_HIDE_MIN_DEPTH);
 				nebulaFeatures.push_back(feature);
+				hasNebulaPreset[(size_t)(&nebula - catalogue.nebulae.data())] = true;
 				break;
 			}
+		}
+		// The other nebulae, drawn close up by the nebula model with parameters made from what the
+		// catalogue says of them (not those within a preset's region, which its close-up draws),
+		// turned as their sprites are
+		for (size_t i = 0; i < catalogue.nebulae.size(); i++)
+		{
+			const ExtendedObject& nebula = catalogue.nebulae[i];
+			if (hasNebulaPreset[i] || nebula.radius <= 0.0f ||
+				std::any_of(nebulaFeatures.begin(), nebulaFeatures.end(), [&](const Feature& f) { return IsInNebulaRegion(f, nebula.position); }))
+				continue;
+			Feature feature{ nebula.position, nebula.radius, GENERIC_NEBULA - (int)genericNebulae.size(), NebulaCatalogueFrame(nebula) };
+			// (Hiding only its own sprite)
+			feature.hideRadius = nebula.radius;
+			feature.hideDepth = nebula.radius;
+			genericNebulaFeatures.push_back(feature);
+			ExtendedObject traits = nebula;
+			traits.name.clear();
+			traits.description.clear();
+			traits.designation.clear();
+			genericNebulae.push_back(std::move(traits));
 		}
 		for (const CompactSource& source : catalogue.compactSources)
 		{
@@ -929,6 +1105,16 @@ namespace SV
 			}
 		}
 		const Feature* nebula = showCloseUps && showNebulae ? FindFeature(nebulaFeatures, view, pixelAngle, nebulaPixels) : nullptr;
+		if (showCloseUps && showNebulae)
+		{
+			float genericPixels = 0.0f;
+			const Feature* generic = FindFeature(genericNebulaFeatures, view, pixelAngle, genericPixels);
+			if (generic != nullptr && genericPixels > nebulaPixels)
+			{
+				nebula = generic;
+				nebulaPixels = genericPixels;
+			}
+		}
 		CloseUps closeUps;
 		closeUps.galaxy = galaxy;
 		hiddenNebula = nebula;
@@ -963,7 +1149,9 @@ namespace SV
 			{
 				SceneContext nebulaContext = context;
 				nebulaContext.frameGroup = featuredNebulaFrame.group;
-				featuredNebula = umake<NebulaRenderer>(nebulaContext, GetNebulaPreset((NebulaType)nebula->preset).parameters);
+				const NebulaParameters parameters = nebula->preset >= 0 ? GetNebulaPreset((NebulaType)nebula->preset).parameters
+																		: GenericNebulaParameters(genericNebulae[(size_t)(GENERIC_NEBULA - nebula->preset)]);
+				featuredNebula = umake<NebulaRenderer>(nebulaContext, parameters);
 				featuredNebulaPreset = nebula->preset;
 			}
 			featuredNebula->parameters.starFieldBrightness = 0.0f;
