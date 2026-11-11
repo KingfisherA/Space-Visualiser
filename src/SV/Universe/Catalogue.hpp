@@ -64,6 +64,11 @@ namespace SV
 		// (which its remnant is moved to)
 		bool inRemnant = false;
 		bool measuredDistance = false;
+		// The stars known to orbit it (1 in a binary, 2 in a triple), and whether its companion is
+		// a massive star (in a high-mass X-ray binary) rather than a small one or a white dwarf
+		uint8_t companions = 0;
+		bool massiveCompanion = false;
+		float mass = 0.0f; // Solar masses (0 if unknown)
 	};
 
 	// The shapes of nebulae and galaxies drawn

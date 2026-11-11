@@ -266,10 +266,12 @@ namespace SV
 		constexpr float NEBULA_HIDE_RADIUS = 1.6f;
 		constexpr double NEBULA_HIDE_DEPTH = 0.25;
 		constexpr double NEBULA_HIDE_MIN_DEPTH = 30.0;
-		// And black holes and neutron stars as the zoom closes from the first to the second (in
-		// their Schwarzschild radii), when the camera is centred within COMPACT_REACH of one
+		// And black holes and neutron stars as the zoom closes from COMPACT_CLOSE_UP_START to half of
+		// it (in their Schwarzschild radii), when the camera is centred within COMPACT_REACH of one. A
+		// system with companions starts further out, from SYSTEM_CLOSE_UP_START times the zoom of its
+		// first view.
 		constexpr double COMPACT_CLOSE_UP_START = 1000.0;
-		constexpr double COMPACT_CLOSE_UP_END = 500.0;
+		constexpr double SYSTEM_CLOSE_UP_START = 2.5;
 		constexpr double COMPACT_REACH = 50.0;
 		// And stars as the Sun is in the solar system: its point gives way to its flare as the camera
 		// closes from the first distance to the second (AU: Application.cpp's SOLAR_SYSTEM_EXTENT and
@@ -300,6 +302,45 @@ namespace SV
 		constexpr double SCHWARZSCHILD_PC_PER_SOLAR_MASS = 2953.25 / 3.0856776e16;
 		constexpr double STELLAR_BLACK_HOLE_MASS = 10.0;
 		constexpr double NEUTRON_STAR_MASS = 1.4;
+		// Pulsars spinning faster than this (s) are shown spinning at it, so their beams don't flicker
+		// past the display's frame rate
+		constexpr float MIN_SHOWN_SPIN_PERIOD = 0.5f;
+
+		// How a black hole or neutron star of the catalogues is drawn close up
+		CompactSystemType CompactSystemOf(const CompactSource& source)
+		{
+			switch (source.kind)
+			{
+			case CatalogueKind::BlackHole:
+				if (source.companions == 0)
+					return CompactSystemType::BlackHole; // (Sagittarius A*)
+				if (source.name.find("V404") != std::string::npos)
+					return CompactSystemType::BlackHoleTriple;
+				return source.massiveCompanion ? CompactSystemType::BlackHoleHighMassBinary : CompactSystemType::BlackHoleLowMassBinary;
+			case CatalogueKind::XrayBinary:
+				return source.massiveCompanion ? CompactSystemType::NeutronStarHighMassBinary : CompactSystemType::NeutronStarLowMassBinary;
+			case CatalogueKind::Magnetar:
+				return CompactSystemType::Magnetar;
+			case CatalogueKind::NeutronStar:
+				return CompactSystemType::IsolatedNeutronStar;
+			default:
+				// Radio pulsars: alone, or with the white dwarfs that spun them up
+				return source.companions >= 2 ? CompactSystemType::TriplePulsar
+					   : source.companions == 1 ? CompactSystemType::BinaryPulsar
+												 : CompactSystemType::RadioPulsar;
+			}
+		}
+
+		// Its parameters: the system's, with what the catalogue knows of it
+		CompactObjectParameters CompactParameters(const CompactSystemType system, const float mass, const float spinPeriod)
+		{
+			CompactObjectParameters p = GetCompactSystemPreset(system).parameters;
+			if (mass > 0.0f)
+				p.mass = mass;
+			if (spinPeriod > 0.0f && p.type == CompactObjectType::NeutronStar)
+				p.spinPeriod = std::max(spinPeriod, MIN_SHOWN_SPIN_PERIOD);
+			return p;
+		}
 
 		// The objects shown close up by the test scenes' presets, by designation
 		constexpr std::pair<const char*, GalaxyType> GALAXY_FEATURES[] = {
@@ -900,8 +941,20 @@ namespace SV
 		for (const CompactSource& source : catalogue.compactSources)
 		{
 			const bool blackHole = source.kind == CatalogueKind::BlackHole;
-			const double mass = !blackHole ? NEUTRON_STAR_MASS : source.name == "Sagittarius A*" ? SGR_A_MASS : STELLAR_BLACK_HOLE_MASS;
-			compactPoints.push_back({ source.position, mass * SCHWARZSCHILD_PC_PER_SOLAR_MASS, blackHole });
+			const double mass = source.mass > 0.0f ? (double)source.mass
+								: !blackHole	   ? NEUTRON_STAR_MASS
+								: source.name == "Sagittarius A*" ? SGR_A_MASS
+																  : STELLAR_BLACK_HOLE_MASS;
+			CompactPoint point{ source.position, mass * SCHWARZSCHILD_PC_PER_SOLAR_MASS, blackHole };
+			const CompactSystemType system = CompactSystemOf(source);
+			const CompactSystemPreset& preset = GetCompactSystemPreset(system);
+			point.system = (int)system;
+			point.mass = (float)mass;
+			point.spinPeriod = source.period;
+			const bool companions = !preset.parameters.companions.empty();
+			point.viewZoom = companions ? preset.overviewZoom : blackHole ? BLACK_HOLE_VIEW_ZOOM : NEUTRON_STAR_VIEW_ZOOM;
+			point.closeUpZoom = std::max(COMPACT_CLOSE_UP_START, SYSTEM_CLOSE_UP_START * point.viewZoom);
+			compactPoints.push_back(point);
 		}
 		featuredGalaxyFrame = CreateLocalFrame();
 		featuredNebulaFrame = CreateLocalFrame();
@@ -1067,7 +1120,7 @@ namespace SV
 		const CompactPoint* point = showCloseUps && landmark.radius <= 0.0f && landmark.kind != CatalogueKind::Star ? FindCompactAt(landmark.position) : nullptr;
 		if (point == nullptr)
 			return 0.0;
-		return (point->blackHole ? BLACK_HOLE_VIEW_ZOOM : NEUTRON_STAR_VIEW_ZOOM) * point->schwarzschildRadius;
+		return point->viewZoom * point->schwarzschildRadius;
 	}
 
 	UniverseRenderer::~UniverseRenderer() = default;
@@ -1271,7 +1324,7 @@ namespace SV
 			compact = nullptr;
 		closeUps.compact = compact;
 		closeUps.compactPresence = compact != nullptr
-									   ? (float)SmoothStep(COMPACT_CLOSE_UP_START, COMPACT_CLOSE_UP_END, view.zoom / compact->schwarzschildRadius)
+									   ? (float)SmoothStep(compact->closeUpZoom, 0.5 * compact->closeUpZoom, view.zoom / compact->schwarzschildRadius)
 									   : 0.0f;
 		FindStarCloseUps(view, pixelAngle);
 
@@ -1321,13 +1374,21 @@ namespace SV
 		// The black hole or neutron star, fading in over everything (with its own sky, bent by it)
 		if (closeUps.compactPresence > 0.0f)
 		{
-			if (compactCloseUp == nullptr || compactCloseUpIsBlackHole != compact->blackHole)
+			// Drawn as its kind of system (a radio pulsar alone, a black hole feeding on its
+			// companion, ...), with its own mass and spin
+			if (compactCloseUp == nullptr || compactCloseUpPoint != compact)
 			{
-				SceneContext compactContext = context;
-				compactContext.frameGroup = compactFrame.group;
-				compactCloseUp = umake<CompactObjectRenderer>(compactContext, compact->blackHole ? GetBlackHolePreset() : GetPulsarPreset());
-				compactCloseUpIsBlackHole = compact->blackHole;
+				const CompactObjectParameters parameters = CompactParameters((CompactSystemType)compact->system, compact->mass, compact->spinPeriod);
+				if (compactCloseUp == nullptr)
+				{
+					SceneContext compactContext = context;
+					compactContext.frameGroup = compactFrame.group;
+					compactCloseUp = umake<CompactObjectRenderer>(compactContext, parameters);
+				}
+				compactCloseUp->parameters = parameters;
+				compactCloseUp->ResetOrbits();
 			}
+			compactCloseUpPoint = compact;
 			compactCloseUp->compositeMode = closeUps.compactPresence < 1.0f ? CompositeMode::Blend : CompositeMode::Replace;
 			compactCloseUp->opacity = closeUps.compactPresence;
 			// Centred on it exactly (its position is only as precise as a double far from the Sun)

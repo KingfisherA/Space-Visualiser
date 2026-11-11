@@ -43,6 +43,7 @@ namespace SV
 	class SplashScreen;
 	class StarSystemRenderer;
 	enum class StarSystemType;
+	enum class CompactSystemType;
 
 	namespace Universe
 	{
@@ -232,6 +233,8 @@ namespace SV
 		[[nodiscard]] std::vector<glm::vec3> GetBodyDiscs() const;
 		// How far from the Sun the camera is (world units)
 		[[nodiscard]] double GetSunDistance() const;
+		// The camera's centre in the universe: parsecs from the Sun (see universeAnchor)
+		[[nodiscard]] glm::dvec3 GetUniverseCentre() const;
 		// Whether the solar system is drawn (the camera is near enough to it)
 		[[nodiscard]] bool IsSolarSystemShown() const;
 		// Travel to a landmark, at a zoom to suit it
@@ -252,6 +255,13 @@ namespace SV
 		// The black hole's or pulsar's first view (and "Reset camera"): just above the disc (for
 		// the black hole, as in Interstellar)
 		[[nodiscard]] static CameraState GetCompactObjectOverview(SceneMode mode);
+		[[nodiscard]] static CameraState GetCompactObjectOverview(CompactSystemType type);
+		// Shows another system in the black hole or pulsar test: from its start, and its first view
+		void SetCompactSystemType(CompactSystemType type);
+		// The system shown in the black hole or pulsar test (whichever is shown)
+		[[nodiscard]] CompactSystemType GetCompactSystemType() const;
+		// Names the companion stars over the viewport (inside its ImGui window)
+		void DrawCompactObjectLabels();
 		// The renderer of the black hole or pulsar test (whichever is shown)
 		[[nodiscard]] CompactObjectRenderer& GetCompactObjectRenderer() const;
 		void RenderCompactObjectTest(DH::CommandList& cmd, FrameUniforms& frame, double deltaTime);
@@ -339,6 +349,9 @@ namespace SV
 		uRef<GalaxyRenderer> galaxyRenderer;
 		uRef<CompactObjectRenderer> blackHoleRenderer;
 		uRef<CompactObjectRenderer> pulsarRenderer;
+		// The systems they show (set as they are made)
+		CompactSystemType blackHoleSystem{};
+		CompactSystemType pulsarSystem{};
 		NebulaType nebulaType{}; // The Crab
 		uRef<NebulaRenderer> nebulaRenderer;
 		StarSystemType starSystemType{}; // A red dwarf
@@ -397,5 +410,14 @@ namespace SV
 		glm::dvec3 travelBodyPosition{ 0.0 };
 		float travelZoom = 0.0f;
 		sRef<CelestrialBody> followBody;
+
+		// The landmark the camera last went to, out in the universe: where it is from the Sun (pc)
+		// and the render coordinates it was gone to at. The camera's centre in the universe is
+		// measured from it (GetUniverseCentre), as the render coordinates are too coarse so far from
+		// the Sun (a quarter of an Earth radius at the nearer pulsars, hundreds of a neutron star's
+		// Schwarzschild radii) and are fixed to the solar system's barycentre, which the Sun (and so
+		// the universe) wobbles about. Cleared on coming back to the solar system.
+		std::optional<glm::dvec3> universeAnchor;
+		glm::dvec3 universeAnchorOrigin{ 0.0 };
 	};
 }

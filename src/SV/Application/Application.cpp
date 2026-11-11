@@ -180,7 +180,7 @@ constexpr float GALAXY_EXTENT = 100000.0f; // Past the Small Magellanic Cloud
 // views (just above the disc: for the black hole, as in Interstellar)
 constexpr float BLACK_HOLE_MIN_ZOOM = 2.0f;
 constexpr float PULSAR_MIN_ZOOM = 4.0f;
-constexpr float COMPACT_OBJECT_MAX_ZOOM = 1000.0f;
+constexpr float COMPACT_OBJECT_MAX_ZOOM = 3000.0f; // (Out past the triples' third stars)
 constexpr float COMPACT_OBJECT_FOV = 50.0f;
 constexpr float BLACK_HOLE_OVERVIEW_ZOOM = 22.0f;
 constexpr float BLACK_HOLE_OVERVIEW_PITCH = 3.0f;
@@ -546,6 +546,32 @@ void Application::CreateScene() {
     }
   }
 
+  // Start in the black hole or pulsar test with this system (by index), at
+  // SV_ZOOM (Schwarzschild radii), turned by SV_TURN
+  if (const char *system = std::getenv("SV_COMPACT")) // DEBUGHOOK
+  {
+    const CompactSystemType type = (CompactSystemType)std::clamp(
+        std::atoi(system), 0, (int)CompactSystemType::Count - 1);
+    SetSceneMode(IsBlackHoleSystem(type) ? SceneMode::BlackHole
+                                         : SceneMode::Pulsar);
+    SetCompactSystemType(type);
+    if (std::getenv("SV_ZOOM"))
+      camera.SetZoom((float)std::atof(std::getenv("SV_ZOOM")));
+    if (std::getenv("SV_TURN")) {
+      float p = 0, y = 0;
+      std::sscanf(std::getenv("SV_TURN"), "%f,%f", &p, &y);
+      TurnCamera(camera, p, y);
+    }
+    UpdateProjectionMatrix();
+  }
+  // Start in the star test with this system (by index)
+  if (const char *stars = std::getenv("SV_STARS")) // DEBUGHOOK
+  {
+    SetSceneMode(SceneMode::Stars);
+    SetStarSystemType((StarSystemType)std::clamp(
+        std::atoi(stars), 0, (int)StarSystemType::Count - 1));
+  }
+
   // The catalogues (stars, galaxies, nebulae and pulsars) load in the
   // background
   pendingCatalogue = std::async(std::launch::async, []() {
@@ -701,10 +727,7 @@ float Application::GetMinZoom() const {
           : MIN_ZOOM;
   // Outside a black hole's horizon (or a neutron star) the camera is centred on
   if (showUniverse && universeRenderer != nullptr) {
-    const glm::dvec3 centre =
-        (cameraOrigin + glm::dvec3(camera.GetCentrePosition()) -
-         lightSource->GetPosition()) /
-        PARSEC_IN_UNITS;
+    const glm::dvec3 centre = GetUniverseCentre();
     minZoom = std::max(minZoom, (float)(universeRenderer->GetMinZoom(centre) *
                                         PARSEC_IN_UNITS));
   }
@@ -804,8 +827,14 @@ void Application::UpdateCamera(const float deltaTime) {
     const float zoom = (float)std::exp(
         glm::mix(std::log((double)camera.GetZoom()), std::log(goalZoom), t));
 
+    // (Or within a few of the doubles' steps there: far from the Sun they are
+    // coarser than the zoom of a black hole or neutron star close up, so easing
+    // would stall short of it)
     constexpr double THRESHOLD = 1e-3;
-    if (glm::distance(cameraOrigin, target) < THRESHOLD * travelZoom &&
+    const double precision = 8.0 * std::numeric_limits<double>::epsilon() *
+                             glm::length(target);
+    if (glm::distance(cameraOrigin, target) <
+            std::max(THRESHOLD * travelZoom, precision) &&
         std::abs(std::log(zoom / travelZoom)) < THRESHOLD) {
       isTravelling = false;
       followBody = travelBody;
@@ -825,6 +854,13 @@ void Application::UpdateCamera(const float deltaTime) {
   }
 
   camera.UpdateCamera(deltaTime);
+
+  // Back in the solar system, its own coordinates are precise enough (and the
+  // Sun's wobble about its barycentre shows). Not while setting out from it.
+  if (sceneMode == SceneMode::SolarSystem && universeAnchor.has_value() &&
+      !isTravelling &&
+      GetSunDistance() < SOLAR_SYSTEM_EXTENT * Universe::AU_IN_UNITS)
+    universeAnchor.reset();
 }
 
 void Application::ClearViewport(DH::CommandList &cmd) {
@@ -1986,6 +2022,10 @@ void Application::OnImGuiRender() {
           DrawNebulaLabels();
         if (sceneMode == SceneMode::Stars && showLabels)
           DrawStarLabels();
+        if ((sceneMode == SceneMode::BlackHole ||
+             sceneMode == SceneMode::Pulsar) &&
+            showLabels)
+          DrawCompactObjectLabels();
       } else {
         if (showLabels && IsSolarSystemShown())
           DrawLabels();
@@ -2427,12 +2467,16 @@ void Application::SetSceneMode(const SceneMode mode) {
   if (mode == SceneMode::Galaxy && galaxyRenderer == nullptr)
     galaxyRenderer = umake<GalaxyRenderer>(
         sceneContext, GetGalaxyPreset(galaxyType).parameters);
-  if (mode == SceneMode::BlackHole && blackHoleRenderer == nullptr)
-    blackHoleRenderer =
-        umake<CompactObjectRenderer>(sceneContext, GetBlackHolePreset());
-  if (mode == SceneMode::Pulsar && pulsarRenderer == nullptr)
-    pulsarRenderer =
-        umake<CompactObjectRenderer>(sceneContext, GetPulsarPreset());
+  if (mode == SceneMode::BlackHole && blackHoleRenderer == nullptr) {
+    blackHoleSystem = CompactSystemType::BlackHole;
+    blackHoleRenderer = umake<CompactObjectRenderer>(
+        sceneContext, GetCompactSystemPreset(blackHoleSystem).parameters);
+  }
+  if (mode == SceneMode::Pulsar && pulsarRenderer == nullptr) {
+    pulsarSystem = CompactSystemType::XrayPulsar;
+    pulsarRenderer = umake<CompactObjectRenderer>(
+        sceneContext, GetCompactSystemPreset(pulsarSystem).parameters);
+  }
   if (mode == SceneMode::Nebula && nebulaRenderer == nullptr)
     nebulaRenderer = umake<NebulaRenderer>(
         sceneContext, GetNebulaPreset(nebulaType).parameters);
@@ -2619,8 +2663,67 @@ Application::GetCompactObjectOverview(const SceneMode mode) {
   return state;
 }
 
+Application::CameraState
+Application::GetCompactObjectOverview(const CompactSystemType type) {
+  const CompactSystemPreset &preset = GetCompactSystemPreset(type);
+  CameraState state;
+  state.camera.SetZoom(preset.overviewZoom);
+  TurnCamera(state.camera, preset.overviewPitch, 0.0f);
+  return state;
+}
+
 CompactObjectRenderer &Application::GetCompactObjectRenderer() const {
   return sceneMode == SceneMode::Pulsar ? *pulsarRenderer : *blackHoleRenderer;
+}
+
+CompactSystemType Application::GetCompactSystemType() const {
+  return sceneMode == SceneMode::Pulsar ? pulsarSystem : blackHoleSystem;
+}
+
+void Application::SetCompactSystemType(const CompactSystemType type) {
+  (sceneMode == SceneMode::Pulsar ? pulsarSystem : blackHoleSystem) = type;
+  CompactObjectRenderer &renderer = GetCompactObjectRenderer();
+  renderer.parameters = GetCompactSystemPreset(type).parameters;
+  renderer.ResetOrbits();
+  const CameraState overview = GetCompactObjectOverview(type);
+  camera = overview.camera;
+  cameraOrigin = overview.origin;
+  StopFollowing();
+  UpdateProjectionMatrix();
+}
+
+void Application::DrawCompactObjectLabels() {
+  const CompactObjectRenderer &renderer = GetCompactObjectRenderer();
+  const std::vector<glm::vec3> positions = renderer.GetCompanionPositions();
+  const glm::vec2 origin = GetViewportImageOrigin();
+  const glm::vec2 size((float)mViewportFramebuffer->GetWidth(),
+                       (float)mViewportFramebuffer->GetHeight());
+  ImDrawList *drawList = ImGui::GetWindowDrawList();
+  const float fontSize = ImGui::GetFontSize();
+  for (size_t i = 0; i < positions.size(); i++) {
+    const CompanionStar &star = renderer.parameters.companions[i];
+    if (star.name.empty())
+      continue;
+    // (The object is at the render origin's opposite: see RenderCompactObjectTest)
+    const glm::vec4 clip =
+        viewProjection *
+        glm::vec4(positions[i] - glm::vec3(cameraOrigin), 1.0f);
+    if (clip.w <= 0.0f)
+      continue;
+    const glm::vec2 ndc = glm::vec2(clip) / clip.w;
+    if (std::abs(ndc.x) > 1.0f || std::abs(ndc.y) > 1.0f)
+      continue;
+    const glm::vec2 point =
+        origin + glm::vec2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f) * size;
+    // Beside its disc (a donor's lobe reaches about a separation's third)
+    const float radius = star.fillsRocheLobe ? 0.35f * star.separation
+                                             : star.radius;
+    const float discPixels =
+        radius / clip.w * projectionMatrix[1][1] * 0.5f * size.y;
+    const float offset = std::max(discPixels, LABEL_DOT_RADIUS * 2.5f) + 4.0f;
+    drawList->AddText(ImVec2(point.x + offset, point.y - fontSize * 0.5f),
+                      IM_COL32(220, 220, 220, 210), star.name.c_str());
+  }
 }
 
 float Application::GetPixelAngle(const float fieldOfView) const {
@@ -2637,7 +2740,7 @@ Application::CameraState Application::GetTestOverview() const {
   case SceneMode::Stars:
     return GetStarSystemOverview(starSystemType);
   default:
-    return GetCompactObjectOverview(sceneMode);
+    return GetCompactObjectOverview(GetCompactSystemType());
   }
 }
 
@@ -2664,6 +2767,29 @@ void Application::RenderCompactObjectControls() {
   if (!ImGui::CollapsingHeader(isPulsar ? "Pulsar" : "Black hole",
                                ImGuiTreeNodeFlags_DefaultOpen))
     return;
+
+  // The systems of this kind of object: alone, binaries and triples
+  const CompactSystemType system = GetCompactSystemType();
+  if (ImGui::BeginCombo("System##Compact",
+                        GetCompactSystemPreset(system).name.c_str())) {
+    for (size_t i = 0; i < (size_t)CompactSystemType::Count; i++) {
+      const CompactSystemType type = (CompactSystemType)i;
+      if (IsBlackHoleSystem(type) == isPulsar)
+        continue;
+      const bool selected = type == system;
+      if (ImGui::Selectable(GetCompactSystemPreset(type).name.c_str(),
+                            selected) &&
+          !selected) {
+        SetCompactSystemType(type);
+        ImGui::EndCombo();
+        return;
+      }
+      if (selected)
+        ImGui::SetItemDefaultFocus();
+    }
+    ImGui::EndCombo();
+  }
+  ImGui::Checkbox("Show labels (L)", &showLabels);
 
   ImGui::SliderFloat("Brightness", &p.brightness, 0.05f, 20.0f, "%.2f",
                      ImGuiSliderFlags_Logarithmic);
@@ -2787,6 +2913,66 @@ void Application::RenderCompactObjectControls() {
   ImGui::SliderFloat("Jet length", &p.jetLength, 10.0f, 200.0f, "%.0f r_s");
   ImGui::EndDisabled();
 
+  if (!p.companions.empty()) {
+    ImGui::SeparatorText("Companion stars");
+    ImGui::Checkbox("Show companions", &p.showCompanions);
+    ImGui::SetItemTooltip(
+        "The stars orbiting it. Not to scale: a real X-ray binary's stars are "
+        "hundreds of thousands of Schwarzschild radii apart.");
+    ImGui::BeginDisabled(!p.showCompanions);
+    ImGui::SliderFloat("Orbit speed", &p.orbitTimeScale, 0.0f, 5000.0f,
+                       "%.0f", ImGuiSliderFlags_Logarithmic);
+    ImGui::SetItemTooltip(
+        "How fast the companions orbit (the time light takes to cross a "
+        "Schwarzschild radius, per second)");
+    const bool donor = p.companions.front().fillsRocheLobe;
+    if (donor) {
+      ImGui::SliderFloat("Stream brightness", &p.streamBrightness, 0.0f, 5.0f,
+                         "%.2f");
+      ImGui::SetItemTooltip(
+          "The gas the companion spills through the inner Lagrange point "
+          "(L1), bent along the orbit as it falls onto the disc, and the hot "
+          "spot where it strikes the disc's edge (0 for none)");
+      ImGui::SliderFloat("Stream width", &p.streamWidth, 0.2f, 6.0f,
+                         "%.2f r_s");
+      ImGui::SliderFloat("Stream temperature", &p.streamTemperature, 3000.0f,
+                         40000.0f, "%.0f K", ImGuiSliderFlags_Logarithmic);
+      ImGui::SliderFloat("Stream opacity", &p.streamOpacity, 0.0f, 0.95f);
+    }
+    for (size_t i = 0; i < std::min(p.companions.size(), MAX_COMPANION_STARS);
+         i++) {
+      CompanionStar &star = p.companions[i];
+      ImGui::PushID((int)i);
+      ImGui::TextDisabled("%s", star.name.c_str());
+      ImGui::SliderFloat("Temperature", &star.temperature, 2500.0f, 50000.0f,
+                         "%.0f K", ImGuiSliderFlags_Logarithmic);
+      ImGui::SliderFloat("Brightness", &star.brightness, 0.0f, 5.0f, "%.2f");
+      ImGui::SliderFloat("Mass", &star.mass, 0.05f, 60.0f, "%.2f suns",
+                         ImGuiSliderFlags_Logarithmic);
+      ImGui::SetItemTooltip("Its mass sets its orbit's speed and, for a "
+                            "donor, the shape of its Roche lobe");
+      ImGui::SliderFloat("Separation", &star.separation, 20.0f, 800.0f,
+                         "%.0f r_s", ImGuiSliderFlags_Logarithmic);
+      if (star.fillsRocheLobe) {
+        ImGui::SliderFloat("Roche lobe fill", &star.rocheFill, 0.5f, 1.0f,
+                           "%.2f");
+        ImGui::SetItemTooltip(
+            "How far its nose reaches towards L1: at 1 it fills its Roche "
+            "lobe, pulled into a teardrop, and spills gas onto the disc");
+      } else {
+        ImGui::SliderFloat("Radius", &star.radius, 0.5f, 60.0f, "%.1f r_s",
+                           ImGuiSliderFlags_Logarithmic);
+      }
+      ImGui::SliderFloat("X-ray heating", &star.irradiation, 0.0f, 2.0f,
+                         "%.2f");
+      ImGui::SetItemTooltip(
+          "How much the X-rays from close to the compact object heat the "
+          "side of the star facing it");
+      ImGui::PopID();
+    }
+    ImGui::EndDisabled();
+  }
+
   ImGui::SeparatorText("Sky");
   ImGui::SliderFloat("Stars", &p.starFieldBrightness, 0.0f, 10.0f, "%.2f");
   ImGui::SetItemTooltip("The sharp stars drawn over the sky (crowding into the "
@@ -2799,7 +2985,7 @@ void Application::RenderCompactObjectControls() {
       "The fraction of the viewport's resolution the light rays are traced at");
 
   if (ImGui::Button("Defaults"))
-    p = isPulsar ? GetPulsarPreset() : GetBlackHolePreset();
+    p = GetCompactSystemPreset(system).parameters;
 }
 
 Application::CameraState Application::GetNebulaOverview(const NebulaType type) {
@@ -3085,10 +3271,8 @@ bool Application::IsSolarSystemShown() const {
 void Application::RenderUniverse(DH::CommandList &cmd, const double deltaTime) {
   universeTime += deltaTime;
   // In parsecs from the Sun
-  const glm::dvec3 sun = lightSource->GetPosition();
   UniverseView &view = universeView;
-  view.origin = (cameraOrigin + glm::dvec3(camera.GetCentrePosition()) - sun) /
-                PARSEC_IN_UNITS;
+  view.origin = GetUniverseCentre();
   view.offset = (glm::dvec3(camera.GetActualPosition()) -
                  glm::dvec3(camera.GetCentrePosition())) /
                 PARSEC_IN_UNITS;
@@ -3121,6 +3305,16 @@ void Application::GoToLandmark(const CatalogueLandmark &landmark) {
                           : LANDMARK_POINT_ZOOM;
   MoveTo(lightSource->GetPosition() + landmark.position * PARSEC_IN_UNITS,
          (float)(zoom * PARSEC_IN_UNITS));
+  // (Measured from it from now on, so the camera arrives exactly on it)
+  universeAnchor = landmark.position;
+  universeAnchorOrigin = travelPoint;
+}
+
+glm::dvec3 Application::GetUniverseCentre() const {
+  const glm::dvec3 centre = cameraOrigin + glm::dvec3(camera.GetCentrePosition());
+  if (universeAnchor.has_value())
+    return *universeAnchor + (centre - universeAnchorOrigin) / PARSEC_IN_UNITS;
+  return (centre - lightSource->GetPosition()) / PARSEC_IN_UNITS;
 }
 
 void Application::DrawUniverseLabels() {

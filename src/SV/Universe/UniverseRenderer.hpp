@@ -78,8 +78,10 @@ namespace SV
 	// nebulae with presets (the Crab, Orion, Eagle, Bubble, Blue Flash, Box, Veil, North America,
 	// Carina, Rim, Rosette, Flaming Star and Lagoon nebulae) as the nebula model, the other nebulae as
 	// the nebula model with parameters made from their catalogue entries, and any black hole or
-	// neutron star the camera is centred on as the black hole or pulsar, each fading in over its
-	// sprite or marker.
+	// neutron star the camera is centred on by the compact object model (CompactObjectRenderer) as
+	// its kind of system: a radio pulsar or magnetar alone, a binary pulsar with its white dwarf, or
+	// an X-ray binary's black hole or neutron star feeding on its companion star (CompactSystemType),
+	// each fading in over its sprite or marker.
 	class UniverseRenderer
 	{
 	public:
@@ -162,6 +164,15 @@ namespace SV
 			glm::dvec3 position{ 0.0 };
 			double schwarzschildRadius = 0.0; // pc
 			bool blackHole = false;
+			// How it is drawn close up (CompactSystemType: alone, or with its companion stars), and
+			// what of it the catalogue knows
+			int system = 0;
+			float mass = 0.0f;       // Solar masses
+			float spinPeriod = 0.0f; // Seconds (0 if unknown)
+			// Its close-up fades in as the zoom closes from this to half of it (Schwarzschild radii),
+			// and "Go to" ends at the view zoom: wider for systems with companions
+			double closeUpZoom = 0.0;
+			double viewZoom = 0.0;
 		};
 
 		// A star, for close-ups
@@ -299,7 +310,8 @@ namespace SV
 		std::vector<StarCloseUp> starCloseUps;
 		std::array<LocalFrame, MAX_STAR_CLOSE_UPS> starFrames;
 		uRef<CompactObjectRenderer> compactCloseUp;
-		bool compactCloseUpIsBlackHole = false;
+		// The point it was last set up for
+		const CompactPoint* compactCloseUpPoint = nullptr;
 		LocalFrame compactFrame;
 	};
 }

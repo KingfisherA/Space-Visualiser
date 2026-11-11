@@ -686,6 +686,8 @@ namespace SV
 				if (!IsNumber(period) && IsNumber(frequency) && frequency > 0.0)
 					period = 1.0 / frequency;
 				const bool binary = !Get("BINARY").empty() || !Get("PB").empty();
+				// (The one known pulsar in a stellar triple: with two white dwarfs, Ransom et al. 2014)
+				const bool triple = jName == "J0337+1715";
 				fields.clear();
 				if (!IsNumber(distance) || distance <= 0.0 || glm::length(direction) < 0.5)
 					return;
@@ -729,13 +731,14 @@ namespace SV
 					}
 				}
 				char description[256];
-				std::snprintf(description, sizeof(description), "%s%s, %s%s%s", GetCatalogueKindName(source.kind), binary ? " (in a binary)" : "",
+				std::snprintf(description, sizeof(description), "%s%s, %s%s%s", GetCatalogueKindName(source.kind), triple ? " (in a triple)" : binary ? " (in a binary)" : "",
 							  FormatDistance(distance * 1000.0).c_str(),
 							  source.period > 0.0f ? ("\nSpins every " + std::string(source.period < 1.0f ? std::to_string((int)std::round(source.period * 1000.0f)) + " ms" : std::to_string(source.period).substr(0, 5) + " s")).c_str() : "",
 							  where.c_str());
 				source.description = description;
 				source.inRemnant = where.find("supernova") != std::string::npos;
 				source.measuredDistance = measured;
+				source.companions = triple ? 2 : binary ? 1 : 0;
 				if (!remnant.empty())
 					source.name += " (" + remnant + ")";
 				catalogue.landmarks.push_back({ source.name, source.description, source.kind, source.position, 0.0f, 0.0f,
@@ -770,7 +773,7 @@ namespace SV
 		{
 			size_t count = 0, blackHoles = 0;
 			auto Add = [&](const glm::dvec3& direction, const double distance, std::string name, const bool blackHole, const double period,
-						   const std::string& type)
+						   const std::string& type, const bool highMass, const double mass)
 			{
 				if (!IsNumber(distance) || distance <= 0.0 || name.empty())
 					return;
@@ -778,6 +781,9 @@ namespace SV
 				source.position = direction * distance;
 				source.kind = blackHole ? CatalogueKind::BlackHole : CatalogueKind::XrayBinary;
 				source.period = IsNumber(period) ? (float)period : 0.0f;
+				source.companions = 1;
+				source.massiveCompanion = highMass;
+				source.mass = IsNumber(mass) && mass > 0.0 ? (float)mass : 0.0f;
 				source.name = std::move(name);
 				source.description = std::string(blackHole ? "Stellar black hole feeding on a companion star (" : "Neutron star feeding on a companion star (") +
 									 type + "), " + FormatDistance(distance);
@@ -794,7 +800,7 @@ namespace SV
 					const double mass = table->Number(row, "Mx");
 					const std::string type = "high-mass X-ray binary";
 					Add(Universe::EquatorialDirectionToWorld(table->Number(row, "_RAJ2000"), table->Number(row, "_DEJ2000")), table->Number(row, "Dist"),
-						std::string(table->Get(row, "ID")), IsNumber(mass) && mass > 3.0, table->Number(row, "PerSpin"), type);
+						std::string(table->Get(row, "ID")), IsNumber(mass) && mass > 3.0, table->Number(row, "PerSpin"), type, true, mass);
 				}
 			}
 			else
@@ -808,7 +814,8 @@ namespace SV
 					const std::string_view types = table->Get(row, "XrayType");
 					const bool blackHole = types.find("BH") != std::string_view::npos;
 					Add(Universe::EquatorialDirectionToWorld(table->Number(row, "_RAJ2000"), table->Number(row, "_DEJ2000")), table->Number(row, "MeanDist"),
-						std::string(table->Get(row, "Name")), blackHole, table->Number(row, "Ppulse"), "low-mass X-ray binary");
+						std::string(table->Get(row, "Name")), blackHole, table->Number(row, "Ppulse"), "low-mass X-ray binary", false,
+						std::numeric_limits<double>::quiet_NaN());
 				}
 			}
 			else

@@ -4,6 +4,7 @@
 #include "Frame.glsl"
 #include "Maths/NoiseFunction.glsl"
 #include "Procedural.glsl"
+#include "Photosphere.glsl"
 #include "SkyMap.glsl"
 
 layout(location = 0) in vec2 vNdc;
@@ -30,8 +31,16 @@ layout(location = 0) out vec4 fragColour;
 //   - a black hole's jets: glowing gas flowing out from the poles along the y axis
 //   - a neutron star's beams, out from its magnetic poles, and the plasma glowing along its
 //     magnetic field lines
-// and, where it ends, the neutron star's boiling surface or the sky (lensed: bent around the
-// object): the sky map baked once by Shaders/SkyBake.frag, with sharp stars drawn over it. A neutron star's glare is added last, from how close the ray came to it.
+//   - the stream of gas a companion filling its Roche lobe spills from L1 onto the disc, and the
+//     hot spot where it strikes the disc's edge
+// and, where it ends, the neutron star's boiling surface, a companion star (a sphere, or a donor
+// filling its Roche lobe: the teardrop of the gravity and the orbit's turning, found by marching
+// to its potential's surface) or the sky (lensed: bent around the object): the sky map baked once
+// by Shaders/SkyBake.frag, with sharp stars drawn over it. A neutron star's glare is added last,
+// from how close the ray came to it, and companions too small to see as discs as points.
+
+const int MAX_COMPANIONS = 3; // Mirrors MAX_COMPANION_STARS in src/SV/Universe/CompactObject.hpp
+const int STREAM_POINTS = 24; // Mirrors STREAM_POINTS there
 
 // Mirrors CompactObjectUniforms in src/SV/Universe/CompactObject.cpp (std140)
 layout(std140, set = 1, binding = 0) uniform CompactObjectUniforms
@@ -48,6 +57,16 @@ layout(std140, set = 1, binding = 0) uniform CompactObjectUniforms
     vec4 glare;    // x = brightness, y = size
     vec4 skyMap;   // x = the angle across a texel of the sky map's first level (0 until it is baked), y = its last level
     vec4 discShape; // x = half thickness (scale height / radius; 0 for a thin sheet), y = brightness falloff, z = colour saturation
+    vec4 companion[MAX_COMPANIONS];     // xyz = centre (from the object), w = radius (0 for none; a donor's: its bounding radius)
+    vec4 companionLook[MAX_COMPANIONS]; // x = temperature (K), y = brightness, z = 1 for a Roche lobe filling donor, w = irradiation
+    // The donor's Roche lobe, in its orbit's units (the separation 1, the centre of mass at the
+    // origin, the object at x = share - 1 and the donor at x = share): x = the object's share of
+    // their mass, y = L1's x, z = the surface's potential, w = the gravity at the donor's back
+    vec4 roche;
+    vec4 rocheFrame; // xyz = towards the donor (unit), w = the separation
+    vec4 stream[STREAM_POINTS]; // xyz = a point along the stream from L1 to the disc, w = its width
+    vec4 streamLook;   // x = brightness (0 for none), y = temperature (K), z = opacity, w = bounding radius
+    vec4 streamBounds; // xyz = the bounding sphere's centre
     vec4 blackbody[BLACKBODY_SAMPLES]; // rgb = colour (luminance 1)
 } uObject;
 
@@ -144,6 +163,30 @@ const vec3 FIELD_LINE_COLOUR = vec3(0.55, 0.4, 1.0);
 const vec3 FIELD_LINE_CORE_COLOUR = vec3(0.85, 0.8, 1.0);
 const float FIELD_LINE_PULSES = 3.0;
 const float FIELD_LINE_PULSE_PERIOD = 40.0;
+
+// The companions: their glow just past their limbs (the width in their radii, and its brightness
+// relative to their surfaces'), how finely a Roche lobe's surface is marched to (of its radius),
+// and their gravity darkening (von Zeipel 1924: temperature goes as surface gravity to this power,
+// in stars with radiative and with convective envelopes (Lucy 1967))
+const float COMPANION_GLOW_WIDTH = 0.12;
+const float COMPANION_GLOW = 0.12;
+const int ROCHE_MARCH_STEPS = 48;
+const float ROCHE_PRECISION = 2e-4;
+const float RADIATIVE_GRAVITY_DARKENING = 0.25;
+const float CONVECTIVE_GRAVITY_DARKENING = 0.08;
+// Convection cells to a companion's radius (they show in cool stars only: see Granulation)
+const float COMPANION_GRANULES = 40.0;
+
+// The stream: its glow reaches this many widths from its axis; clumps of gas (this many widths
+// long) flow along it at this speed (Schwarzschild radii per unit time), each set remade every
+// STREAM_PERIOD (looping as the surface's); the hot spot where it strikes the disc is this many
+// of its widths across and this much brighter
+const float STREAM_REACH = 2.5;
+const float STREAM_CLUMP = 2.5;
+const float STREAM_SPEED = 0.15;
+const float STREAM_PERIOD = 200.0;
+const float HOT_SPOT_SIZE = 2.0;
+const float HOT_SPOT_GAIN = 4.0;
 
 // The stars drawn over the sky map: layers of them, each star in a cell of a grid around the sky's
 // sphere (cells per radian), the cells this likely to have one where the sky is emptiest and this
@@ -558,6 +601,237 @@ vec3 Glare(float closest)
     return uObject.glare.x * pulse * (core * GLARE_CORE_COLOUR + halo * GLARE_HALO_COLOUR);
 }
 
+// ---- Companion stars ---------------------------------------------------------------------------
+
+// (No spots are drawn on the companions: see Starspots in Photosphere.glsl)
+float SpotActivity(vec3 site)
+{
+    return 0.0;
+}
+
+bool IsDonor(int i)
+{
+    return uObject.companionLook[i].z > 0.5;
+}
+
+// A point (from the object) in the donor's orbit's units and frame: x from the centre of mass
+// towards the donor, y along the orbit, z out of the orbit's plane
+vec3 ToRoche(vec3 p)
+{
+    vec3 towards = uObject.rocheFrame.xyz;
+    vec3 along = vec3(-towards.z, 0.0, towards.x);
+    return vec3(dot(p, towards), dot(p, along), p.y) / uObject.rocheFrame.w + vec3(uObject.roche.x - 1.0, 0.0, 0.0);
+}
+
+// The potential of the gravity and the orbit's turning (RochePotential in
+// src/SV/Universe/CompactObject.cpp), and its gradient
+float RochePotential(vec3 q)
+{
+    float share = uObject.roche.x;
+    float ra = max(length(q - vec3(share - 1.0, 0.0, 0.0)), 1e-6);
+    float rd = max(length(q - vec3(share, 0.0, 0.0)), 1e-6);
+    return -share / ra - (1.0 - share) / rd - 0.5 * dot(q.xy, q.xy);
+}
+
+vec3 RocheGradient(vec3 q)
+{
+    float share = uObject.roche.x;
+    vec3 a = q - vec3(share - 1.0, 0.0, 0.0);
+    vec3 d = q - vec3(share, 0.0, 0.0);
+    float ra = max(length(a), 1e-6), rd = max(length(d), 1e-6);
+    return share * a / (ra * ra * ra) + (1.0 - share) * d / (rd * rd * rd) - vec3(q.xy, 0.0);
+}
+
+// About how far p (from the object) is outside the donor's surface (Schwarzschild radii): the
+// potential's excess over the surface's, over its slope, kept on the donor's side of L1 and
+// within its bounding sphere (past which the turning's potential falls under the surface's again)
+float DonorDistance(vec3 p)
+{
+    vec3 q = ToRoche(p);
+    float separation = uObject.rocheFrame.w;
+    float excess = (RochePotential(q) - uObject.roche.z) / max(length(RocheGradient(q)), 1e-4);
+    float distance = max(excess, uObject.roche.y - q.x) * separation;
+    return max(distance, length(p - uObject.companion[0].xyz) - uObject.companion[0].w);
+}
+
+// Where along the straight step from p (`direction`, `segment` long) it first meets companion i,
+// as a fraction of the step (or -1 if it doesn't)
+float HitCompanion(int i, vec3 p, vec3 direction, float segment)
+{
+    vec3 centre = uObject.companion[i].xyz;
+    float radius = uObject.companion[i].w;
+    vec3 offset = p - centre;
+    float b = dot(offset, direction);
+    float c = dot(offset, offset) - radius * radius;
+    float h = b * b - c;
+    if (h < 0.0)
+        return -1.0;
+    h = sqrt(h);
+    float enter = -b - h, leave = -b + h;
+    if (leave < 0.0 || enter > segment)
+        return -1.0;
+    if (!IsDonor(i))
+        return max(enter, 0.0) / segment;
+
+    // The donor's teardrop, marched to within its bounding sphere
+    float t = max(enter, 0.0);
+    float end = min(leave, segment);
+    for (int k = 0; k < ROCHE_MARCH_STEPS; k++)
+    {
+        float d = DonorDistance(p + direction * t);
+        if (d < ROCHE_PRECISION * radius)
+            return t / segment;
+        t += max(0.8 * d, 0.5 * ROCHE_PRECISION * radius);
+        if (t > end)
+            return -1.0;
+    }
+    return -1.0;
+}
+
+// The light of companion i's surface at `hit` (from the object), seen along `direction`: a
+// photosphere (limb darkened and granulated from its temperature: Photosphere.glsl), a donor's
+// cooled where its lobe stretches it thin towards L1 (gravity darkening), and either heated on the
+// side facing the object's X-rays
+vec3 CompanionSurface(int i, vec3 hit, vec3 direction)
+{
+    vec3 centre = uObject.companion[i].xyz;
+    float temperature = uObject.companionLook[i].x;
+    float local = temperature;
+    vec3 n;
+    vec3 around; // Where on it, for its granules (in its orbit's turning frame for a donor)
+    if (IsDonor(i))
+    {
+        vec3 q = ToRoche(hit);
+        vec3 g = RocheGradient(q);
+        vec3 towards = uObject.rocheFrame.xyz;
+        vec3 along = vec3(-towards.z, 0.0, towards.x);
+        n = normalize(g.x * towards + g.y * along + vec3(0.0, g.z, 0.0));
+        float darkening = temperature > 7000.0 ? RADIATIVE_GRAVITY_DARKENING : CONVECTIVE_GRAVITY_DARKENING;
+        local *= pow(clamp(length(g) / max(uObject.roche.w, 1e-6), 0.05, 2.0), darkening);
+        around = normalize(q - vec3(uObject.roche.x, 0.0, 0.0));
+    }
+    else
+    {
+        n = normalize(hit - centre);
+        around = n;
+    }
+    // Heated where the object's X-rays (from its disc, close to it) fall on it, as strongly as
+    // `irradiation` says at its centre's distance (a donor's: the separation)
+    float distance = length(hit);
+    float facing = max(dot(n, -hit / distance), 0.0);
+    float scale = IsDonor(i) ? uObject.rocheFrame.w : length(centre);
+    float heating = 4.0 * uObject.companionLook[i].w * facing * (scale * scale) / (distance * distance);
+    local *= pow(1.0 + heating, 0.25);
+
+    float radius = IsDonor(i) ? 0.75 * uObject.companion[i].w : uObject.companion[i].w;
+    float footprint = uObject.sky.z * length(uFrame.cameraPosition.xyz - uObject.centre.xyz - hit) / radius;
+    float granules = Granulation(around, COMPANION_GRANULES, uObject.centre.w * 0.01, footprint);
+    local *= 1.0 + GRANULATION_CONTRAST * GranulationStrength(temperature) * granules;
+
+    float mu = max(dot(n, -direction), 0.0);
+    return uObject.companionLook[i].y * Blackbody(temperature) * PhotosphereLight(temperature, local, mu);
+}
+
+// How much of companion i's light is drawn as a point rather than a disc: all of it once it is
+// smaller than a pixel, none once it is a pixel or two across
+float CompanionPointShare(int i)
+{
+    float distance = length(uFrame.cameraPosition.xyz - uObject.centre.xyz - uObject.companion[i].xyz);
+    float pixels = uObject.companion[i].w / max(distance * uObject.sky.z, 1e-9);
+    return 1.0 - smoothstep(0.6, 1.5, pixels);
+}
+
+// Companion i's glow, and its point (if it is too small to see as a disc), around a ray that came
+// as close as `closest` to its centre
+vec3 CompanionGlow(int i, float closest)
+{
+    float radius = uObject.companion[i].w;
+    // (A donor's bounding sphere is larger than it: its glow is from about its middle's width)
+    float limb = IsDonor(i) ? 0.75 * radius : radius;
+    vec3 surface = uObject.companionLook[i].y * Blackbody(uObject.companionLook[i].x);
+    float x = max(closest / limb - 1.0, 0.0);
+    vec3 glow = COMPANION_GLOW * surface * exp(-x / COMPANION_GLOW_WIDTH) * step(limb, closest);
+
+    float share = CompanionPointShare(i);
+    if (share <= 0.0)
+        return glow;
+    float distance = length(uFrame.cameraPosition.xyz - uObject.centre.xyz - uObject.companion[i].xyz);
+    float pixel = max(distance * uObject.sky.z, 1e-9);
+    float coverage = limb / pixel;
+    // A pixel wide, with the disc's light (pi coverage^2 pixels of it)
+    float offset = closest / pixel;
+    return glow + share * surface * coverage * coverage * exp(-offset * offset);
+}
+
+// ---- The stream ----------------------------------------------------------------------------
+
+// How far p is from the stream's axis, how far along it the nearest point is (0 at L1, 1 at the
+// disc), the stream's width there and its direction
+float StreamDistance(vec3 p, out float along, out float width, out vec3 tangent)
+{
+    float nearest = 1e9;
+    along = 0.0;
+    width = uObject.stream[0].w;
+    tangent = vec3(1.0, 0.0, 0.0);
+    for (int i = 0; i < STREAM_POINTS - 1; i++)
+    {
+        vec3 a = uObject.stream[i].xyz;
+        vec3 ab = uObject.stream[i + 1].xyz - a;
+        float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-9), 0.0, 1.0);
+        vec3 offset = p - a - ab * t;
+        float distance2 = dot(offset, offset);
+        if (distance2 < nearest)
+        {
+            nearest = distance2;
+            along = (float(i) + t) / float(STREAM_POINTS - 1);
+            width = mix(uObject.stream[i].w, uObject.stream[i + 1].w, t);
+            tangent = ab;
+        }
+    }
+    tangent = normalize(tangent);
+    return sqrt(nearest);
+}
+
+bool InStreamBounds(vec3 p)
+{
+    vec3 offset = p - uObject.streamBounds.xyz;
+    return dot(offset, offset) < uObject.streamLook.w * uObject.streamLook.w;
+}
+
+// Adds the stream's light along a step of the ray (`segment` long) sampled at p, and dims what is
+// behind it: hot gas in clumps flowing from L1, hotter and brighter as it falls, to the hot spot
+// where it strikes the disc's edge
+void AddStream(vec3 p, float segment, inout vec3 light, inout float transmittance)
+{
+    float along, width;
+    vec3 tangent;
+    float distance = StreamDistance(p, along, width, tangent);
+    vec3 end = uObject.stream[STREAM_POINTS - 1].xyz;
+    float spot = length(p - end) / (HOT_SPOT_SIZE * uObject.stream[STREAM_POINTS - 1].w);
+    if (distance > STREAM_REACH * width && spot > STREAM_REACH)
+        return;
+
+    // Clumps carried along it (as two sets, looping: see LoopPhase)
+    float clumps = 0.0;
+    for (int copy = 0; copy < 2; copy++)
+    {
+        float cycle;
+        vec2 phase = LoopPhase(STREAM_PERIOD, copy, cycle);
+        vec3 q = (p - tangent * STREAM_SPEED * phase.x) / (STREAM_CLUMP * width);
+        clumps += phase.y * Noise(q + LoopSeed(cycle, copy));
+    }
+    float x = distance / width;
+    float density = exp(-x * x) * (0.35 + 1.3 * clumps) * smoothstep(0.0, 0.05, along);
+    float hot = HOT_SPOT_GAIN * exp(-spot * spot);
+    // Per unit length: a crossing of its middle adds about its brightness (and its opacity)
+    float column = 1.0 / (1.7725 * width);
+    float temperature = uObject.streamLook.y * mix(0.6, 1.0, along) * (1.0 + 0.4 * hot / HOT_SPOT_GAIN);
+    vec3 emission = uObject.streamLook.x * Blackbody(temperature) * (density * (0.5 + along) + hot) * column;
+    float a = 1.0 - exp(-uObject.streamLook.z * density * column * segment);
+    light += transmittance * emission * segment;
+    transmittance *= 1.0 - a;
+}
+
 // The stars seen in a direction (galactic), where they crowd this much. Each is a Gaussian about a
 // pixel across: `footprint` (radians) wide in the sky, the angle the pixel's rays spread over
 // there. Where the lensing squeezes the sky into fewer pixels it is wider and fainter (keeping its
@@ -648,6 +922,15 @@ void main()
     // its angle to the surface's normal there, for the glare
     float closest = escapeRadius;
     float landing = -1.0;
+    // The companions, the nearest the ray comes to each (for their glows and points), and the stream
+    float companionClosest[MAX_COMPANIONS];
+    float companionDisc[MAX_COMPANIONS]; // How much of each is drawn as a disc (the rest as a point)
+    for (int c = 0; c < MAX_COMPANIONS; c++)
+    {
+        companionClosest[c] = 1e9;
+        companionDisc[c] = uObject.companion[c].w > 0.0 ? 1.0 - CompanionPointShare(c) : 0.0;
+    }
+    bool stream = uObject.streamLook.x > 0.0;
     for (int i = 0; i < MAX_STEPS; i++)
     {
         float r = length(position);
@@ -692,6 +975,15 @@ void main()
             lines = FieldLines(position, clearance);
             stepLength = min(stepLength, max(0.5 * FieldLineWidth(r), 0.5 * clearance));
         }
+        // Short enough near the stream to follow its profile (and not to step over it)
+        if (stream && InStreamBounds(position))
+        {
+            float along, width;
+            vec3 tangent;
+            float distance = StreamDistance(position, along, width, tangent);
+            float spot = length(position - uObject.stream[STREAM_POINTS - 1].xyz) - HOT_SPOT_SIZE * STREAM_REACH * uObject.stream[STREAM_POINTS - 1].w;
+            stepLength = min(stepLength, max(0.35 * width, min(distance - STREAM_REACH * width, spot)));
+        }
         // Not into the star past its surface
         if (pulsar)
             stepLength = min(stepLength, max(r - surface, 0.02 * surface) + 0.02 * surface);
@@ -711,18 +1003,52 @@ void main()
 
         vec3 midpoint = mix(position, next, dither);
         float segment = length(next - position);
-        if (jets)
+
+        // The companions: the step (taken as straight) ends at the nearest it meets, and only what
+        // is in front of it is added
+        vec3 stepDirection = (next - position) / max(segment, 1e-9);
+        float hitFraction = 2.0;
+        int hitCompanion = -1;
+        for (int c = 0; c < MAX_COMPANIONS; c++)
+        {
+            if (uObject.companion[c].w <= 0.0)
+                continue;
+            vec3 offset = position - uObject.companion[c].xyz;
+            float t = clamp(-dot(offset, stepDirection), 0.0, segment);
+            companionClosest[c] = min(companionClosest[c], length(offset + stepDirection * t));
+            float f = HitCompanion(c, position, stepDirection, segment);
+            if (f >= 0.0 && f < hitFraction)
+            {
+                hitFraction = f;
+                hitCompanion = c;
+            }
+        }
+        bool inFront = hitFraction > dither;
+
+        if (stream && inFront && InStreamBounds(midpoint))
+            AddStream(midpoint, segment, light, transmittance);
+        if (jets && inFront)
             light += transmittance * JetEmission(midpoint, normalize(velocity)) * segment;
-        if (pulsar)
+        if (pulsar && inFront)
             light += transmittance * (lines + (uObject.beams.x > 0.0 ? BeamEmission(midpoint) : vec3(0.0))) * segment;
-        if (thickDisc)
+        if (thickDisc && inFront)
         {
             AddDiscVolume(midpoint, normalize(velocity), segment, discFootprint, light, transmittance);
         }
         else if (disc && position.y * next.y < 0.0)
         {
             float f = position.y / (position.y - next.y);
-            AddDiscSheet(mix(position, next, f), normalize(mix(velocity, nextVelocity, f)), discFootprint, light, transmittance);
+            if (f < hitFraction)
+                AddDiscSheet(mix(position, next, f), normalize(mix(velocity, nextVelocity, f)), discFootprint, light, transmittance);
+        }
+        if (hitCompanion >= 0)
+        {
+            vec3 hit = position + stepDirection * hitFraction * segment;
+            light += transmittance * companionDisc[hitCompanion] * CompanionSurface(hitCompanion, hit, stepDirection);
+            // (Its point, if it is drawn as one, is added below, unhidden)
+            transmittance *= 1.0 - companionDisc[hitCompanion];
+            if (transmittance < 1e-3)
+                break;
         }
 
         position = next;
@@ -742,5 +1068,11 @@ void main()
     // star, and over its face only a little, rising to all of it at the limb
     if (pulsar)
         light += Glare(closest / uObject.star.x) * (landing < 0.0 ? 1.0 : mix(GLARE_OVER_STAR, 1.0, pow(1.0 - landing, 3.0)));
+    // The companions' glows, and those too small to see as discs as points
+    for (int c = 0; c < MAX_COMPANIONS; c++)
+    {
+        if (uObject.companion[c].w > 0.0 && companionClosest[c] < 1e8)
+            light += transmittance * CompanionGlow(c, companionClosest[c]);
+    }
     fragColour = vec4(light, 1.0);
 }
