@@ -44,6 +44,15 @@ namespace SV
 		GalaxyCompanionKind kind = GalaxyCompanionKind::Stars;
 	};
 
+	// An H II region placed where a real one is (such as the Milky Way's, from the catalogue),
+	// rather than at random, with a young cluster lighting it
+	struct GalaxyNebulaSeed
+	{
+		glm::vec3 position{ 0.0f }; // Galactic coordinates
+		float radius = 14.0f;       // pc
+		float brightness = 1.0f;    // Its surface brightness relative to a typical H II region's
+	};
+
 	// The shape and look of a spiral galaxy (by default the Milky Way). Lengths are in parsecs. The
 	// galactic centre is at the origin and the disc lies in the XZ plane. Seen from +y (for the
 	// Milky Way, the north galactic pole), the galaxy turns clockwise, towards +z at +x (the Sun).
@@ -59,6 +68,16 @@ namespace SV
 		float bulgeRadius = 400.0f;
 		// The bar's share of the central light and stars (the rest are in the round bulge)
 		float barShare = 0.8f;
+		// How much the bar thickens towards its ends (seen edge-on, a boxy/peanut bulge; 0 for none):
+		// its height grows by 1 + peanut (along / half-length)^2
+		float peanut = 0.0f;
+		// A long, thin bar at the same angle, reaching past the bar above (as in the Milky Way, whose
+		// boxy/peanut bulge is the inner part of a longer bar): its share of the bar's light (0 for
+		// none), and its shape
+		float longBarShare = 0.0f;
+		float longBarHalfLength = 5000.0f;
+		float longBarWidthRatio = 0.25f;
+		float longBarHeightRatio = 0.05f;
 
 		// The spiral arms: trailing logarithmic spirals. The major arms (Scutum-Centaurus and
 		// Perseus) leave the ends of the bar at armRadius, and the minor arms (Norma-Outer and
@@ -71,6 +90,17 @@ namespace SV
 		// The minor arms' share of the young stars (and of the old disc's crowding into the arms),
 		// relative to the major arms'
 		float minorArmStrength = 0.2f;
+
+		// A spur: a short arm segment (as the Milky Way's Local, or Orion, Arm, which the Sun is in),
+		// a trailing logarithmic spiral of its own. Its middle is at spurAngle (degrees from +x,
+		// towards +z) and spurRadius, and it reaches spurLength / 2 either way along itself. Its
+		// strength is relative to the arms' at the same radius (0 for none).
+		float spurStrength = 0.0f;
+		float spurAngle = 0.0f;
+		float spurRadius = 8000.0f;
+		float spurPitch = 12.0f; // Degrees
+		float spurLength = 5000.0f;
+		float spurWidth = 300.0f; // Standard deviation across it
 
 		// A ring of young stars, nebulae and dust (as in Andromeda; a strength of 0 for none)
 		float ringRadius = 10000.0f;
@@ -85,6 +115,15 @@ namespace SV
 		float dustScaleHeight = 100.0f;
 		// The dust lanes lie along the inner (concave) edges of the arms
 		float dustLaneOffset = 200.0f;
+		// The outer disc's warp: past warpStart, its mid-plane bends up towards warpAngle (degrees
+		// from +x, towards +z) and down opposite, growing as the square of the radius to
+		// warpAmplitude at the disc's edge (0 for none)
+		float warpAmplitude = 0.0f;
+		float warpStart = 9000.0f;
+		float warpAngle = 90.0f;
+		// And its flare: past warpStart its scale heights (the old and young discs' and the dust's)
+		// grow as exp((r - warpStart) / flareLength) (0 for none)
+		float flareLength = 0.0f;
 
 		// The glow of the unresolved stars and gas: the brightness of each component seen face-on
 		// at its brightest (the centre, or the middle of an arm)
@@ -109,12 +148,20 @@ namespace SV
 		// glow is set by armGlow and nebulaGlow.
 		float youngStars = 1.0f;
 
+		// H II regions where real ones are, before the rest are placed at random. They fade with
+		// GalaxyView::fixedNebulae (where they are drawn some other way).
+		std::vector<GalaxyNebulaSeed> fixedNebulae;
+
 		// Individual stars, as points (with H II regions, as small nebulae, numbering 2% of them)
 		int starCount = 250000;
 		float starBrightness = 0.05f;
 
 		// Exposure of the final image
 		float brightness = 0.9f;
+
+		// Where the noise breaking up the dust, streaks and clumps is sampled from (pc), so galaxies
+		// made from the same parameters don't all look alike
+		glm::vec3 noiseOffset{ 0.0f };
 	};
 
 	constexpr size_t MAX_COMPANIONS = 3;
@@ -180,6 +227,8 @@ namespace SV
 		// are drawn instead (0 for no hole)
 		glm::vec3 holeCentre{ 0.0f };
 		float holeRadius = 0.0f;
+		// How much of the fixed H II regions' light to show (GalaxyParameters::fixedNebulae)
+		float fixedNebulae = 1.0f;
 	};
 
 	// Draws the galaxy into a viewport framebuffer in three passes:

@@ -131,7 +131,7 @@ constexpr size_t MAX_SEARCH_RESULTS = 200;
 constexpr float GALAXY_MIN_ZOOM = 20.0f;
 constexpr float GALAXY_MAX_ZOOM = 500000.0f;
 constexpr float GALAXY_NEAR_PLANE_FRACTION = 1e-3f;
-constexpr float GALAXY_EXTENT = 60000.0f;
+constexpr float GALAXY_EXTENT = 100000.0f; // Past the Small Magellanic Cloud
 
 // The black hole and pulsar tests work in Schwarzschild radii: zoom limits
 // (outside the horizon or the star), the field of view (degrees) and the first
@@ -437,6 +437,24 @@ void Application::CreateScene() {
   solarSystem->SetRenderOrigin(cameraOrigin);
   camera.UpdateCamera(0.0f);
   UpdateProjectionMatrix();
+
+  // Start in the galaxy test with this preset (by index), at SV_ZOOM (pc),
+  // turned by SV_TURN
+  if (const char *galaxy = std::getenv("SV_GALAXY")) // DEBUGHOOK
+  {
+    SetSceneMode(SceneMode::Galaxy);
+    SetGalaxyType((GalaxyType)std::clamp(std::atoi(galaxy), 0,
+                                         (int)GalaxyType::Count - 1));
+    if (std::getenv("SV_ZOOM")) {
+      camera.SetZoom((float)std::atof(std::getenv("SV_ZOOM")));
+      UpdateProjectionMatrix();
+    }
+    if (std::getenv("SV_TURN")) {
+      float p = 0, y = 0;
+      std::sscanf(std::getenv("SV_TURN"), "%f,%f", &p, &y);
+      TurnCamera(camera, p, y);
+    }
+  }
 
   // The catalogues (stars, galaxies, nebulae and pulsars) load in the
   // background
@@ -806,6 +824,22 @@ void Application::OnRender(DH::CommandList &cmd) {
     catalogue->compactSources = {};
     catalogue->nebulae = {};
     catalogue->galaxies = {};
+    // Go to the first landmark whose name has this in it
+    if (const char *name = std::getenv("SV_LANDMARK")) // DEBUGHOOK
+    {
+      for (const CatalogueLandmark &landmark : catalogue->landmarks) {
+        if (landmark.name.find(name) != std::string::npos) {
+          std::cout << "Going to " << landmark.name << std::endl;
+          if (const char *zoom = std::getenv("SV_ZOOM")) // pc
+            MoveTo(lightSource->GetPosition() +
+                       landmark.position * PARSEC_IN_UNITS,
+                   (float)(std::atof(zoom) * PARSEC_IN_UNITS));
+          else
+            GoToLandmark(landmark);
+          break;
+        }
+      }
+    }
   }
   const bool drawUniverse = showUniverse && universeRenderer != nullptr;
   if (drawUniverse)
@@ -1400,6 +1434,14 @@ void Application::RenderGalaxyControls() {
   ImGui::SliderFloat("Bar length", &p.barHalfLength, 1000.0f, 8000.0f,
                      "%.0f pc");
   Reshape();
+  ImGui::SliderFloat("Peanut", &p.peanut, 0.0f, 3.0f);
+  Reshape();
+  ImGui::SetItemTooltip("How much the bar thickens towards its ends (seen "
+                        "edge-on, a boxy/peanut bulge)");
+  ImGui::SliderFloat("Long bar", &p.longBarShare, 0.0f, 1.0f);
+  Reshape();
+  ImGui::SetItemTooltip("A long, thin bar's share of the bar's light (0 for "
+                        "none)");
   ImGui::SliderInt("Arms", &p.armCount, 2, 8);
   Reshape();
   ImGui::SliderFloat("Arm pitch", &p.armPitch, 5.0f, 30.0f, "%.1f deg");
@@ -1413,6 +1455,18 @@ void Application::RenderGalaxyControls() {
       "The minor arms' young stars, relative to the major arms'");
   ImGui::SliderFloat("Arm width", &p.armWidth, 100.0f, 1500.0f, "%.0f pc");
   Reshape();
+  ImGui::SliderFloat("Spur", &p.spurStrength, 0.0f, 2.0f);
+  Reshape();
+  ImGui::SetItemTooltip("A short arm segment (in the Milky Way, the Local "
+                        "Arm), relative to the arms (0 for none)");
+  ImGui::SliderFloat("Warp", &p.warpAmplitude, -3000.0f, 3000.0f, "%.0f pc");
+  Reshape();
+  ImGui::SetItemTooltip("How far the disc's edge bends out of the plane");
+  ImGui::SliderFloat("Flare length", &p.flareLength, 0.0f, 30000.0f,
+                     "%.0f pc");
+  Reshape();
+  ImGui::SetItemTooltip("The outer disc's thickness grows by e over this (0 "
+                        "for no flare)");
   ImGui::SliderFloat("Disc scale length", &p.discScaleLength, 1000.0f, 8000.0f,
                      "%.0f pc");
   Reshape();

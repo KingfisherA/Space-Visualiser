@@ -232,10 +232,15 @@ namespace SV
 		// Close-ups: the objects that have them, and the renderer of each kind shown (created as
 		// the camera nears one)
 		std::vector<Feature> galaxyFeatures;
+		// Disc galaxies without presets, drawn close up by the galaxy model with parameters made
+		// from what the catalogue says of them (their features' presets are GENERIC_GALAXY - index)
+		std::vector<Feature> genericGalaxyFeatures;
+		std::vector<ExtendedObject> genericGalaxies;
+		static constexpr int GENERIC_GALAXY = -2;
 		std::vector<Feature> nebulaFeatures;
 		std::vector<CompactPoint> compactPoints;
 		uRef<GalaxyRenderer> featuredGalaxy;
-		int featuredGalaxyPreset = -1;
+		int featuredGalaxyPreset = -1; // Or GENERIC_GALAXY - index
 		LocalFrame featuredGalaxyFrame;
 		uRef<NebulaRenderer> featuredNebula;
 		int featuredNebulaPreset = -1;

@@ -55,7 +55,8 @@ void main()
     {
         if (t >= tFar)
             break;
-        float y = from.y + direction.y * t;
+        vec3 at = from + direction * t;
+        float y = at.y - WarpHeight(at.xz);
         float dt = VERTICAL_STEP * (abs(y) + uGalaxy.disc.z) / max(abs(direction.y), 1e-4);
         dt = clamp(min(dt, DISTANCE_STEP * t + NEAR_STEP), MIN_STEP, MAX_STEP_FRACTION * uGalaxy.centre.w);
         dt = min(dt, tFar - t);
@@ -63,7 +64,7 @@ void main()
         vec3 p = from + direction * (t + dither * dt);
         GalaxyPoint g = LocateInGalaxy(p);
         vec3 emission = GlowEmissionAt(p, g);
-        float dust = abs(p.y) < DustHalfThickness() ? DustDensityAt(p, g) : 0.0;
+        float dust = abs(g.height) < DustHalfThickness() ? DustDensityAt(p, g) : 0.0;
         if (dust > 0.0)
             emission += DustScatteredLight(p, g, dust);
         vec3 depth = uGalaxy.dust.x * dust * dt * DUST_REDDENING;

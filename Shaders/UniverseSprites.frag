@@ -6,6 +6,7 @@
 layout(location = 0) in vec2 vUv;
 layout(location = 1) flat in vec3 vRadiance;
 layout(location = 2) flat in vec4 vShape; // x = shape, y = seed, z = T-type, w = pass
+layout(location = 3) flat in vec2 vDisc;  // x = how face-on the disc is, y = its near side along vUv.y (+-1)
 
 // Added to the scene target (HDR)
 layout(location = 0) out vec4 fragColour;
@@ -23,57 +24,90 @@ const vec3 SYNCHROTRON = vec3(0.55, 0.68, 1.0);
 // The blue of young stars in galaxies' arms and irregulars
 const vec3 YOUNG_STARS = vec3(0.68, 0.82, 1.0);
 
+float Square(float x)
+{
+    return x * x;
+}
+
 vec4 NoiseAt(vec2 uv, float seed, float scale)
 {
     return textureLod(uNoise, vec3(uv * scale + seed * vec2(7.31, 3.17), seed * 5.73), 0.0);
 }
 
-// Galaxy discs (uv in radii, in the disc's plane)
-vec3 Disc(vec2 uv, int shape, float seed, float typeCode)
+// The arms' number: two in early types and half of the later ones, otherwise three or four (as the
+// close-ups' GenericGalaxyParameters in src/SV/Universe/UniverseRenderer.cpp)
+float ArmCount(float seed, float typeCode)
+{
+    float pick = fract(seed * 7.31);
+    return typeCode < 3.0 || pick < 0.5 ? 2.0 : pick < 0.8 ? 3.0 : 4.0;
+}
+
+// Galaxy discs (uv in radii, in the disc's plane), seen `facing` face-on with their near side along
+// `near` in uv.y
+vec3 Disc(vec2 uv, int shape, float seed, float typeCode, vec2 disc)
 {
     float r = length(uv);
-    float disc = exp(-r / DISC_SCALE) * (1.0 - smoothstep(0.9, 1.25, r));
+    float profile = exp(-r / DISC_SCALE) * (1.0 - smoothstep(0.9, 1.25, r));
     vec4 n = NoiseAt(uv, seed, 1.3);
     vec4 fine = NoiseAt(uv, seed + 0.37, 3.7);
+    // Old stars warm in the middle, young ones bluer outside
+    vec3 base = mix(vec3(1.0, 0.9, 0.78), vec3(1.0), smoothstep(0.05, 0.5, r));
+    // Seen edge-on: a dust lane along the mid-plane, just on the near side, reddening what it dims
+    float edgeOn = 1.0 - smoothstep(0.08, 0.45, disc.x);
+    // (uv.y on screen: the minor axis foreshortened, plus the disc's thickness, as UniverseSprites.vert draws it)
+    float onScreen = uv.y * (disc.x + 0.06 * sqrt(max(1.0 - disc.x * disc.x, 0.0)));
+    float lane = edgeOn * exp(-Square((onScreen - 0.012 * disc.y) / 0.025)) * (1.0 - smoothstep(0.6, 1.1, abs(uv.x))) * (0.6 + 0.5 * n.g);
+    vec3 laneDim = 1.0 - min(lane, 0.9) * vec3(0.8, 0.88, 0.95);
     if (shape == SHAPE_IRREGULAR)
     {
-        // Clumps of young stars, scattered off centre
+        // Clumps of young stars, scattered off centre, some of them glowing pink with hydrogen
         float clumps = 0.25 + 2.4 * n.r * n.r * (0.5 + fine.g);
-        return mix(vec3(1.0), YOUNG_STARS, 0.5) * disc * clumps;
+        vec3 colour = mix(mix(vec3(1.0), YOUNG_STARS, 0.5), H_ALPHA, 0.35 * smoothstep(0.6, 0.9, fine.r));
+        return colour * profile * clumps * laneDim;
     }
 
-    // Two trailing logarithmic arms (wound tighter in earlier types), with a bar in barred spirals
-    float angle = atan(uv.y, uv.x) + seed * TAU;
+    // Trailing logarithmic arms (wound tighter in earlier types), leaving a bar's ends in barred spirals
+    bool barred = shape == SHAPE_BARRED_SPIRAL;
+    const float BAR_LENGTH = 0.28;
+    float angle = atan(uv.y, uv.x) - seed * TAU;
     float arms = smoothstep(0.5, 2.5, typeCode) * (1.0 - smoothstep(7.5, 9.5, typeCode));
-    float pitch = radians(mix(11.0, 26.0, clamp((typeCode - 1.0) / 6.0, 0.0, 1.0)));
+    float pitch = radians(mix(11.0, 26.0, clamp((typeCode - 1.0) / 6.0, 0.0, 1.0)) + 4.0 * (fract(seed * 13.7) - 0.5));
+    float start = barred ? BAR_LENGTH : 0.12;
     // (Wobbled by the noise, so they aren't perfect spirals)
-    float phase = 2.0 * (angle - log(max(r, 0.03)) / tan(pitch)) + 1.5 * (n.a - 0.5);
+    float phase = ArmCount(seed, typeCode) * (angle - log(max(r, 0.03) / start) / tan(pitch)) + 1.5 * (n.a - 0.5);
     float arm = pow(0.5 + 0.5 * cos(phase), 6.0);
-    float mask = smoothstep(0.08, 0.3, r) * arms;
-    // Knots of young stars along the arms, and (in later types) flocculent fragments between them
+    float mask = smoothstep(0.7 * start, 1.4 * start, r) * arms;
+    // Knots of young stars along the arms, some of them H II regions, and (in later types)
+    // flocculent fragments between them
     float knots = 0.35 + 1.3 * fine.r * fine.r;
+    float hII = smoothstep(0.55, 0.85, fine.r) * arm * mask;
     float flocculent = smoothstep(3.0, 7.0, typeCode) * 0.6 * fine.g * fine.b;
     float pattern = mix(1.0, 0.45 + 3.2 * arm * knots + flocculent, mask);
     // Dust along the arms' inner edges
     float dust = pow(0.5 + 0.5 * cos(phase + 0.7), 6.0) * mask * smoothstep(0.35, 0.7, n.g);
     pattern *= 1.0 - 0.55 * dust;
-    vec3 colour = mix(vec3(1.0), YOUNG_STARS, clamp(arm * mask * 1.2, 0.0, 0.8));
-    vec3 light = colour * disc * pattern * mix(vec3(1.0), vec3(1.0, 0.85, 0.7), dust);
-    if (shape == SHAPE_BARRED_SPIRAL)
+    vec3 colour = mix(base, YOUNG_STARS, clamp(arm * mask * 1.2, 0.0, 0.8));
+    colour = mix(colour, H_ALPHA, 0.45 * hII);
+    vec3 light = colour * profile * pattern * mix(vec3(1.0), vec3(1.0, 0.85, 0.7), dust);
+    if (barred)
     {
-        // Old stars: a little warmer than the disc. The arms leave its ends.
+        // Old stars: a little warmer than the disc, with a faint ring around them (in some)
         vec2 b = vec2(cos(seed * TAU) * uv.x + sin(seed * TAU) * uv.y, -sin(seed * TAU) * uv.x + cos(seed * TAU) * uv.y);
-        light += vec3(1.0, 0.9, 0.78) * 0.8 * exp(-(b.x * b.x) / (0.28 * 0.28) - (b.y * b.y) / (0.06 * 0.06));
+        light += vec3(1.0, 0.9, 0.78) * 0.8 * exp(-(b.x * b.x) / (BAR_LENGTH * BAR_LENGTH) - (b.y * b.y) / (0.06 * 0.06));
+        float ring = step(0.5, fract(seed * 3.7)) * exp(-Square((r - 1.05 * BAR_LENGTH) / 0.03));
+        light += mix(YOUNG_STARS, H_ALPHA, 0.3 * fine.r) * 0.35 * ring * (0.5 + fine.g);
     }
-    return light;
+    return light * laneDim;
 }
 
-// Spheroids and bulges (uv in core radii)
-float Spheroid(vec2 uv)
+// Spheroids and bulges (uv in core radii). A bulge's near half is behind its disc, dimmed by the
+// disc's dust the more the disc is inclined.
+float Spheroid(vec2 uv, vec2 disc)
 {
     float r2 = dot(uv, uv);
     float profile = 1.0 / ((1.0 + r2) * (1.0 + r2));
-    return profile * (1.0 - smoothstep(0.7, 1.0, sqrt(r2) / SPHEROID_EXTENT));
+    float behindDisc = abs(disc.y) * (1.0 - disc.x) * smoothstep(-0.2, 0.6, uv.y * disc.y);
+    return profile * (1.0 - 0.6 * behindDisc) * (1.0 - smoothstep(0.7, 1.0, sqrt(r2) / SPHEROID_EXTENT));
 }
 
 // Nebulae (uv in radii): each averages about 1 inside its radius
@@ -128,11 +162,11 @@ void main()
     }
     else if (pass == PASS_GALAXY_DISCS)
     {
-        light = vRadiance * Disc(vUv, shape, vShape.y, vShape.z);
+        light = vRadiance * Disc(vUv, shape, vShape.y, vShape.z, vDisc);
     }
     else if (pass == PASS_GALAXY_SPHEROIDS)
     {
-        light = vRadiance * Spheroid(vUv);
+        light = vRadiance * Spheroid(vUv, vDisc);
     }
     else
     {

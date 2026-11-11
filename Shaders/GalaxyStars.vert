@@ -6,7 +6,7 @@
 
 layout(location = 0) in vec2 aCorner;  // The quad's corner, in [-1, 1]
 layout(location = 1) in vec4 aStar;    // xyz = position (galactic coordinates), w = luminosity
-layout(location = 2) in vec4 aColour;  // rgb = colour (linear, luminance 1), w = radius (0 for stars)
+layout(location = 2) in vec4 aColour;  // rgb = colour (linear, luminance 1), w = radius (0 for stars; negative for fixed nebulae)
 
 layout(location = 0) out vec2 vCorner;
 layout(location = 1) flat out vec3 vRadiance;
@@ -48,8 +48,12 @@ void main()
     vec3 camera = uFrame.cameraPosition.xyz;
     float distance = max(length(camera - position), MIN_DISTANCE);
 
-    float sigma = max(STAR_SIGMA_PIXELS * uGalaxy.view.x, aColour.w / distance); // Radians
-    float brightness = aColour.w > 0.0 ? uGalaxy.view.z : uGalaxy.view.y;
+    float radius = abs(aColour.w);
+    float sigma = max(STAR_SIGMA_PIXELS * uGalaxy.view.x, radius / distance); // Radians
+    float brightness = radius > 0.0 ? uGalaxy.view.z : uGalaxy.view.y;
+    // Fixed nebulae (where real ones are) fade where they are drawn some other way
+    if (aColour.w < 0.0)
+        brightness *= uGalaxy.view.w;
     float peak = aStar.w * brightness / (distance * distance * 6.28318531 * sigma * sigma);
     vRadiance = min(aColour.rgb * peak, vec3(MAX_RADIANCE)) * Extinction(aStar.xyz, camera - uGalaxy.centre.xyz);
     // Not inside the hole (where real stars are drawn instead)

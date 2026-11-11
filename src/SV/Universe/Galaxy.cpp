@@ -44,6 +44,11 @@ namespace SV
 			glm::vec4 shape;
 			glm::vec4 ring;
 			glm::vec4 hole;
+			glm::vec4 longBar;
+			glm::vec4 spur;
+			glm::vec4 spurShape;
+			glm::vec4 warp;
+			glm::vec4 noise;
 			std::array<glm::vec4, MAX_COMPANIONS> companionCentre;
 			std::array<glm::vec4, MAX_COMPANIONS> companionStretch;
 			std::array<glm::vec4, MAX_COMPANIONS> companionColour;
@@ -131,6 +136,19 @@ namespace SV
 			float radius;    // Where the major arms leave the bar
 			float discRadius;
 			float scaleLength;
+			// The spur: the angle of its middle (radians), its pitch, and half its length in ln(radius)
+			float spurAngle;
+			float spurTanPitch;
+			float spurSinPitch;
+			float spurHalfLength;
+			float spurRadius;
+			float spurWidth;
+			float spurStrength;
+			// The warp and flare
+			float warpAmplitude;
+			float warpStart;
+			glm::vec2 warpTowards;
+			float inverseFlareLength;
 
 			explicit ArmGeometry(const GalaxyParameters& p) :
 				angle(glm::radians(p.barAngle)),
@@ -139,8 +157,59 @@ namespace SV
 				spacing(2.0f * PI / (float)p.armCount),
 				radius(p.armRadius),
 				discRadius(p.discRadius),
-				scaleLength(p.discScaleLength)
+				scaleLength(p.discScaleLength),
+				spurAngle(glm::radians(p.spurAngle)),
+				spurTanPitch(std::tan(glm::radians(std::max(p.spurPitch, 1.0f)))),
+				spurSinPitch(std::sin(glm::radians(std::max(p.spurPitch, 1.0f)))),
+				spurHalfLength(std::max(0.5f * p.spurLength * spurSinPitch / std::max(p.spurRadius, 1.0f), 1e-3f)),
+				spurRadius(std::max(p.spurRadius, 1.0f)),
+				spurWidth(std::max(p.spurWidth, 1.0f)),
+				spurStrength(std::max(p.spurStrength, 0.0f)),
+				warpAmplitude(p.warpAmplitude),
+				warpStart(p.warpStart),
+				warpTowards(std::cos(glm::radians(p.warpAngle)), std::sin(glm::radians(p.warpAngle))),
+				inverseFlareLength(p.flareLength > 0.0f ? 1.0f / p.flareLength : 0.0f)
 			{
+			}
+
+			// The spur's strength along its length at radius r (0 past its ends)
+			[[nodiscard]] float SpurWeight(const float r) const
+			{
+				const float along = std::log(std::max(r, 1.0f) / spurRadius);
+				return spurStrength * (1.0f - SmoothStep(0.6f, 1.0f, std::abs(along) / spurHalfLength));
+			}
+
+			// The spur's angle at radius r
+			[[nodiscard]] float SpurAngle(const float r) const
+			{
+				return spurAngle - std::log(std::max(r, 1.0f) / spurRadius) / spurTanPitch;
+			}
+
+			// The spur as Arms, `width` wide across it (mirrors SpurArm in the glow)
+			[[nodiscard]] float Spur(const float x, const float z, const float width) const
+			{
+				if (spurStrength <= 0.0f)
+					return 0.0f;
+				const float r = std::sqrt(x * x + z * z);
+				float offset = std::atan2(z, x) - SpurAngle(r);
+				offset -= 2.0f * PI * std::floor((offset + PI) / (2.0f * PI));
+				const float across = offset * r * spurSinPitch / width;
+				return SpurWeight(r) * std::exp(-0.5f * across * across);
+			}
+
+			// The mid-plane's height (the warp), and how much the disc's scale heights have grown
+			// (the flare), mirroring WarpHeight and Flare in the glow
+			[[nodiscard]] float Warp(const float x, const float z) const
+			{
+				if (warpAmplitude == 0.0f)
+					return 0.0f;
+				const float r = std::sqrt(x * x + z * z);
+				const float grow = std::max(r - warpStart, 0.0f) / std::max(discRadius - warpStart, 1.0f);
+				return warpAmplitude * grow * grow * (x * warpTowards.x + z * warpTowards.y) / std::max(r, 1.0f);
+			}
+			[[nodiscard]] float Flare(const float r) const
+			{
+				return std::exp(std::max(r - warpStart, 0.0f) * inverseFlareLength);
 			}
 
 			// The arms either side of a point: a Gaussian `width` wide across each, with the minor
@@ -356,10 +425,15 @@ namespace SV
 			glm::vec3 position;
 			if (random.Uniform() < p.barShare)
 			{
-				// Density exp(-(m / scale)^2): normal along each axis
-				const float deviation = BAR_SCALE * std::numbers::sqrt2_v<float> * 0.5f * p.barHalfLength;
+				// The bar or the long bar: density exp(-(m / scale)^2), normal along each axis, the
+				// bar thickening towards its ends (as Bar in the glow)
+				const bool longBar = random.Uniform() < std::clamp(p.longBarShare, 0.0f, 1.0f);
+				const float halfLength = longBar ? p.longBarHalfLength : p.barHalfLength;
+				const float deviation = BAR_SCALE * std::numbers::sqrt2_v<float> * 0.5f * halfLength;
 				const glm::vec3 d(random.Normal(deviation), random.Normal(deviation), random.Normal(deviation));
-				const glm::vec3 local(d.x, d.y * p.barHeightRatio, d.z * p.barWidthRatio);
+				const float along = d.x / halfLength;
+				const float height = longBar ? p.longBarHeightRatio : p.barHeightRatio * (1.0f + p.peanut * along * along);
+				const glm::vec3 local(d.x, d.y * height, d.z * (longBar ? p.longBarWidthRatio : p.barWidthRatio));
 				position = { barCos * local.x - barSin * local.z, local.y, barSin * local.x + barCos * local.z };
 			}
 			else
@@ -381,15 +455,15 @@ namespace SV
 				continue;
 			const float angle = random.Uniform(0.0f, 2.0f * PI);
 			const float x = r * std::cos(angle), z = r * std::sin(angle);
-			const float arm = arms.Arms(x, z, 1.6f * p.armWidth, p.minorArmStrength);
-			const float weight = arms.DiscCutoffs(r) * (1.0f + arm * arms.Envelope(r)) / 2.4f;
+			const float arm = arms.Arms(x, z, 1.6f * p.armWidth, p.minorArmStrength) + arms.Spur(x, z, 1.6f * p.spurWidth);
+			const float weight = arms.DiscCutoffs(r) * (1.0f + arm * arms.Envelope(r)) / (2.4f + arms.spurStrength);
 			if (random.Uniform() >= weight)
 				continue;
 
 			const float type = random.Uniform();
 			const float temperature = type < 0.7f ? random.Uniform(3400.0f, 5300.0f) :
 									  type < 0.95f ? random.Uniform(5300.0f, 7500.0f) : random.Uniform(7500.0f, 10000.0f);
-			Add({ x, random.Laplace(p.discScaleHeight), z }, temperature, random.Luminosity(OLD_LUMINOSITY));
+			Add({ x, arms.Warp(x, z) + random.Laplace(p.discScaleHeight * arms.Flare(r)), z }, temperature, random.Luminosity(OLD_LUMINOSITY));
 			i++;
 		}
 
@@ -403,15 +477,54 @@ namespace SV
 			return glm::vec3(r * std::cos(angle), 0.0f, r * std::sin(angle));
 		};
 
+		// The spur's share of the rest: its young stars along its length against the arms' (each
+		// as broad as it is wide, as in the glow)
+		float spurShare = 0.0f;
+		if (arms.spurStrength > 0.0f)
+		{
+			constexpr int STEPS = 256;
+			const int majorArms = (p.armCount + 1) / 2, minorArms = p.armCount / 2;
+			float armWeight = 0.0f, spurWeight = 0.0f;
+			for (int i = 0; i < STEPS; i++)
+			{
+				const float r = glm::mix(0.6f * p.armRadius, p.discRadius, ((float)i + 0.5f) / (float)STEPS);
+				const float young = arms.YoungEnvelope(r);
+				armWeight += young * ((float)majorArms + (float)minorArms * p.minorArmStrength) / arms.sinPitch;
+				spurWeight += young * arms.SpurWeight(r) * (p.spurWidth / p.armWidth) / arms.spurSinPitch;
+			}
+			spurShare = spurWeight / std::max(armWeight + spurWeight, 1e-6f);
+		}
+		// A place on the spur (drawn in proportion to the young stars there), `shift` towards its
+		// inner edge and spread `width` across it; false to try again
+		auto OnSpur = [&](glm::vec3& centre, const float shift, const float width)
+		{
+			const float along = random.Uniform(-arms.spurHalfLength, arms.spurHalfLength);
+			const float r = arms.spurRadius * std::exp(along);
+			const float weight = arms.YoungEnvelope(r) * arms.SpurWeight(r) / arms.spurStrength * std::exp(along - arms.spurHalfLength);
+			if (random.Uniform() >= weight)
+				return false;
+			const float angle = arms.SpurAngle(r);
+			// Across the spur, at the pitch: nearly along the radius
+			const float across = (random.Normal(width) - shift) / std::cos(std::atan(arms.spurTanPitch));
+			centre = { (r + across) * std::cos(angle), 0.0f, (r + across) * std::sin(angle) };
+			return true;
+		};
+
 		// Young stars along the arms (and ring), in clusters and associations: hot and bright,
 		// with a few red supergiants
 		const size_t youngEnd = stars.size() + (size_t)(YOUNG_SHARE * youngStars * (float)total);
 		while (stars.size() < youngEnd)
 		{
 			glm::vec3 centre;
-			if (random.Uniform() < ringShare)
+			const float place = random.Uniform();
+			if (place < ringShare)
 			{
 				centre = OnRing();
+			}
+			else if (place < ringShare + spurShare * (1.0f - ringShare))
+			{
+				if (!OnSpur(centre, 0.0f, p.spurWidth))
+					continue;
 			}
 			else
 			{
@@ -424,7 +537,8 @@ namespace SV
 				const float across = random.Normal(p.armWidth);
 				centre = { (r + across) * std::cos(angle), 0.0f, (r + across) * std::sin(angle) };
 			}
-			centre.y = random.Laplace(0.5f * p.youngScaleHeight);
+			const float centreRadius = glm::length(glm::vec2(centre.x, centre.z));
+			centre.y = arms.Warp(centre.x, centre.z) + random.Laplace(0.5f * p.youngScaleHeight * arms.Flare(centreRadius));
 
 			const int members = 1 + (int)random.Gamma(1, 25.0f);
 			const float size = random.Uniform(10.0f, 60.0f);
@@ -447,6 +561,20 @@ namespace SV
 		// edges of the arms (just past the dust lanes), with a few between them
 		const glm::vec3 nebulaColour = NEBULA_COLOUR / glm::dot(NEBULA_COLOUR, glm::vec3(0.2126f, 0.7152f, 0.0722f));
 		const size_t nebulaEnd = stars.size() + (size_t)(NEBULA_SHARE * youngStars * (float)total);
+		// First the real ones (marked by a negative radius, to fade with GalaxyView::fixedNebulae),
+		// each with a small cluster of hot stars lighting it. They take the place of random ones.
+		for (const GalaxyNebulaSeed& seed : p.fixedNebulae)
+		{
+			const float radius = std::max(seed.radius, 1.0f);
+			const float luminosity = NEBULA_SURFACE_LUMINOSITY * radius * radius * std::max(seed.brightness, 0.0f);
+			stars.push_back({ glm::vec4(seed.position, luminosity), glm::vec4(nebulaColour, -radius) });
+			for (int m = 0; m < 12; m++)
+			{
+				const glm::vec3 position = seed.position + glm::vec3(random.Normal(0.3f * radius), random.Normal(0.2f * radius), random.Normal(0.3f * radius));
+				const float u = random.Uniform();
+				Add(position, 12000.0f * std::pow(35000.0f / 12000.0f, u * u), random.Luminosity(YOUNG_LUMINOSITY));
+			}
+		}
 		while (stars.size() < nebulaEnd)
 		{
 			glm::vec3 centre;
@@ -454,6 +582,11 @@ namespace SV
 			if (place < ringShare)
 			{
 				centre = OnRing();
+			}
+			else if (place < ringShare + spurShare * 0.85f * (1.0f - ringShare))
+			{
+				if (!OnSpur(centre, 0.15f * p.spurWidth, 0.3f * p.spurWidth))
+					continue;
 			}
 			else if (place < ringShare + 0.85f * (1.0f - ringShare))
 			{
@@ -473,7 +606,7 @@ namespace SV
 				const float angle = random.Uniform(0.0f, 2.0f * PI);
 				centre = { r * std::cos(angle), 0.0f, r * std::sin(angle) };
 			}
-			centre.y = random.Laplace(0.3f * p.youngScaleHeight);
+			centre.y = arms.Warp(centre.x, centre.z) + random.Laplace(0.3f * p.youngScaleHeight * arms.Flare(glm::length(glm::vec2(centre.x, centre.z))));
 
 			const int members = 1 + (int)random.Gamma(1, 1.5f);
 			for (int m = 0; m < members && stars.size() < nebulaEnd; m++)
@@ -588,6 +721,7 @@ namespace SV
 		EnsureTargets(width, height);
 
 		const GalaxyParameters& p = parameters;
+		const ArmGeometry arms(p);
 		const float luminance = glm::dot(NEBULA_COLOUR, glm::vec3(0.2126f, 0.7152f, 0.0722f));
 		GalaxyUniforms uniforms{
 			glm::vec4(view.centre, p.discRadius),
@@ -600,10 +734,15 @@ namespace SV
 			glm::vec4(BlackbodyColour(p.discTemperature), 0.0f),
 			glm::vec4(BlackbodyColour(p.youngTemperature), 0.0f),
 			glm::vec4(NEBULA_COLOUR / luminance, 0.0f),
-			glm::vec4(view.pixelAngle, p.starBrightness, p.nebulaGlow, 0.0f),
-			glm::vec4(p.minorArmStrength, p.barShare, 0.0f, 0.0f),
+			glm::vec4(view.pixelAngle, p.starBrightness, p.nebulaGlow, view.fixedNebulae),
+			glm::vec4(p.minorArmStrength, p.barShare, 0.0f, p.peanut),
 			glm::vec4(p.ringRadius, p.ringWidth, p.ringStrength, 0.0f),
 			glm::vec4(view.holeCentre, view.holeRadius),
+			glm::vec4(p.longBarHalfLength, p.longBarWidthRatio, p.longBarHeightRatio, std::clamp(p.longBarShare, 0.0f, 1.0f)),
+			glm::vec4(arms.spurAngle, p.spurRadius, arms.spurTanPitch, std::max(p.spurStrength, 0.0f)),
+			glm::vec4(p.spurWidth, arms.spurHalfLength, arms.spurSinPitch, 0.0f),
+			glm::vec4(p.warpAmplitude, p.warpStart, glm::radians(p.warpAngle), p.flareLength > 0.0f ? 1.0f / p.flareLength : 0.0f),
+			glm::vec4(p.noiseOffset, 0.0f),
 			{}, {}, {}
 		};
 		const size_t companionCount = std::min(p.companions.size(), MAX_COMPANIONS);
@@ -652,9 +791,55 @@ namespace SV
 		{
 			GalaxyPreset preset;
 			preset.name = "Milky Way";
-			// The Sun: 8.2 kpc from the centre, 20 pc above the plane (between the Sagittarius-Carina
-			// and Perseus arms). Seen face-on from the north galactic pole with the Sun below the
-			// centre, as in the usual maps of the Milky Way.
+			GalaxyParameters& p = preset.parameters;
+			// The bar as measured (Wegg & Gerhard 2013, Wegg et al. 2015): a boxy/peanut bulge
+			// 2.2 kpc long either way, the inner part of a long, thin bar reaching 5 kpc, both about
+			// 28 degrees from the Sun-centre line
+			p.barAngle = 28.0f;
+			p.barHalfLength = 2200.0f;
+			p.barWidthRatio = 0.45f;
+			p.barHeightRatio = 0.3f;
+			p.peanut = 1.2f;
+			p.longBarShare = 0.35f;
+			p.longBarHalfLength = 5000.0f;
+			p.longBarWidthRatio = 0.25f;
+			p.longBarHeightRatio = 0.04f;
+			// The arms leave the long bar's ends. With the bar's angle, this puts the Sun 0.8 kpc
+			// outside Sagittarius-Carina and 2.8 kpc inside Perseus.
+			p.armRadius = 4450.0f;
+			// The Local (Orion) Arm, which the Sun is just inside: from 8 degrees behind the Sun to
+			// 27 degrees ahead of it, pitched at 11.5 degrees (Reid et al. 2019), about 5 kpc long
+			p.spurStrength = 0.6f;
+			p.spurAngle = 10.0f;
+			p.spurRadius = 8010.0f;
+			p.spurPitch = 11.5f;
+			p.spurLength = 5500.0f;
+			p.spurWidth = 300.0f;
+			// The outer disc warps up on the side the Sun turns towards (+z, l = 90 degrees) and
+			// down opposite, and flares
+			p.warpAmplitude = 900.0f;
+			p.warpStart = 9000.0f;
+			p.warpAngle = 90.0f;
+			p.flareLength = 9000.0f;
+
+			// The largest satellites, placed from their galactic coordinates and distances (the
+			// model's x = 8200 - d cos b cos l, y = 20 + d sin b, z = d cos b sin l). Their
+			// brightnesses make their light about 1/20, 1/80 and 1/500 of the Milky Way's (about
+			// 6.5e7 in the glow's units, mostly the disc's).
+			//  - The Large Magellanic Cloud (l 280.5, b -32.9, 49.6 kpc): young and blue, with a bar
+			//  - The Small Magellanic Cloud (l 302.8, b -44.3, 62 kpc): drawn out along the line of
+			//    sight from the Sun, which it is being torn apart along
+			//  - The Sagittarius dwarf (l 5.6, b -14.2, 26 kpc): old and faint, beyond the bulge,
+			//    stretched along its nearly polar orbit
+			p.companions = {
+				{ "Large Magellanic Cloud", glm::vec3(630.0f, -26900.0f, -40960.0f), 1500.0f, glm::vec3(700.0f, 300.0f, 0.0f), 0.14f, 6500.0f, 0.3f },
+				{ "Small Magellanic Cloud", glm::vec3(-15840.0f, -43300.0f, -37300.0f), 900.0f, glm::vec3(-590.0f, -1050.0f, -900.0f), 0.09f, 7000.0f, 0.2f },
+				{ "Sagittarius Dwarf", glm::vec3(-16880.0f, -6380.0f, 2460.0f), 600.0f, glm::vec3(1000.0f, 2500.0f, 0.0f), 0.035f, 4800.0f, 0.0f },
+			};
+
+			// The Sun: 8.2 kpc from the centre, 20 pc above the plane (in the Local Arm, between the
+			// Sagittarius-Carina and Perseus arms). Seen face-on from the north galactic pole with the
+			// Sun below the centre, as in the usual maps of the Milky Way.
 			preset.markers = { { "Galactic centre", glm::vec3(0.0f) }, { "Sun", glm::vec3(8200.0f, 20.0f, 0.0f) } };
 			preset.overviewPitch = 90.0f;
 			preset.overviewYaw = -90.0f;

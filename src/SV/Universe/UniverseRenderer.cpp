@@ -317,6 +317,108 @@ namespace SV
 			return t * t * (3.0 - 2.0 * t);
 		}
 
+		// The Milky Way's model as the universe shows it: without its satellites (the catalogue has
+		// the Magellanic Clouds) and with its H II regions where the catalogue's are, so the two
+		// agree as the camera leaves the Sun's neighbourhood
+		GalaxyParameters MilkyWayParameters(const Catalogue& catalogue)
+		{
+			GalaxyParameters parameters = GetGalaxyPreset(GalaxyType::MilkyWay).parameters;
+			parameters.companions.clear();
+
+			const glm::dmat3 worldToGalaxy = glm::transpose(GetGalacticModelToWorld());
+			const glm::dvec3 centre = GetGalacticCentre();
+			std::vector<const ExtendedObject*> regions;
+			std::vector<float> surfaces;
+			for (const ExtendedObject& nebula : catalogue.nebulae)
+			{
+				if (nebula.shape != SpriteShape::HIIRegion || nebula.radius <= 0.0f)
+					continue;
+				regions.push_back(&nebula);
+				surfaces.push_back(nebula.luminosity / (nebula.radius * nebula.radius));
+			}
+			if (regions.empty())
+				return parameters;
+			// Their brightnesses relative to the median surface brightness (compressed, as the
+			// catalogue's luminosities are rough)
+			std::vector<float> sorted = surfaces;
+			std::nth_element(sorted.begin(), sorted.begin() + (std::ptrdiff_t)(sorted.size() / 2), sorted.end());
+			const float median = std::max(sorted[sorted.size() / 2], 1e-12f);
+			for (size_t i = 0; i < regions.size(); i++)
+			{
+				GalaxyNebulaSeed seed;
+				seed.position = glm::vec3(worldToGalaxy * (regions[i]->position - centre));
+				seed.radius = regions[i]->radius;
+				seed.brightness = std::clamp(std::sqrt(surfaces[i] / median), 0.4f, 2.5f);
+				parameters.fixedNebulae.push_back(seed);
+			}
+			return parameters;
+		}
+
+		// Disc galaxies at least this luminous (solar, B band) without presets get close-ups
+		constexpr float MIN_GENERIC_LUMINOSITY = 1e9f;
+
+		// The galaxy model's parameters for a disc galaxy without a preset, from its catalogue
+		// entry: its size, Hubble type (T-type), bar, colour and luminosity, scaled from the Milky
+		// Way's (whose disc is 15 kpc across, with a T-type of about 4)
+		GalaxyParameters GenericGalaxyParameters(const ExtendedObject& galaxy)
+		{
+			GalaxyParameters p;
+			const float radius = std::max(galaxy.radius, 1000.0f);
+			const float type = galaxy.typeCode;
+			const float bulge = BulgeShare(galaxy);
+			const bool barred = galaxy.shape == SpriteShape::BarredSpiralGalaxy;
+			// Further random choices from its seed
+			const float seed2 = std::fmod(galaxy.seed * 7.31f, 1.0f), seed3 = std::fmod(galaxy.seed * 13.7f, 1.0f);
+
+			p.discRadius = radius;
+			p.discScaleLength = 0.18f * radius;
+			p.discScaleHeight = std::clamp(0.02f * radius, 100.0f, 450.0f);
+			p.youngScaleHeight = 0.27f * p.discScaleHeight;
+			p.dustScaleHeight = 0.33f * p.discScaleHeight;
+
+			// The bulge (as its sprite: larger for earlier types), its glow keeping its share of
+			// the light against the disc's
+			p.bulgeRadius = 0.03f * (0.6f + 2.0f * bulge) * radius;
+			const float bulgeToDisc = (bulge / (1.0f - bulge)) / (0.21f / 0.79f);
+			const float scale = (p.discScaleLength / 2600.0f) / (p.bulgeRadius / 400.0f);
+			p.bulgeGlow = std::clamp(5.0f * bulgeToDisc * scale * scale, 0.5f, 25.0f);
+			p.bulgeTemperature = 4400.0f;
+			p.discTemperature = std::clamp(galaxy.temperature, 4300.0f, 6500.0f);
+
+			// A bar (in barred spirals) or a small oval, at a random angle
+			p.barAngle = 180.0f * galaxy.seed;
+			p.barShare = barred ? 0.75f : 0.15f;
+			p.barHalfLength = barred ? 0.25f * radius : 2.5f * p.bulgeRadius;
+			p.barWidthRatio = barred ? 0.3f : 0.6f;
+			p.barHeightRatio = barred ? 0.3f : 0.5f;
+			p.peanut = barred ? 0.8f : 0.0f;
+
+			// The arms: two in early types (and half of the later ones), otherwise three or four,
+			// opening out in later types
+			p.armCount = type < 3.0f || seed2 < 0.5f ? 2 : seed2 < 0.8f ? 3 : 4;
+			p.minorArmStrength = p.armCount == 4 ? 0.5f : 1.0f;
+			p.armPitch = glm::mix(11.0f, 26.0f, std::clamp((type - 1.0f) / 6.0f, 0.0f, 1.0f)) + 4.0f * (seed3 - 0.5f);
+			p.armRadius = barred ? 0.9f * p.barHalfLength : std::max(0.1f * radius, 2.0f * p.bulgeRadius);
+			p.armWidth = 0.028f * radius * (1.0f + 0.05f * std::max(type, 0.0f));
+			p.dustLaneOffset = 0.5f * p.armWidth;
+
+			// Star formation: none in lenticulars, most in late types
+			p.youngStars = std::clamp((type + 0.5f) / 4.0f, 0.0f, 1.3f);
+			// Later types' light is more in their arms (as the Whirlpool preset's), less in the disc
+			const float late = std::clamp((type - 2.0f) / 4.0f, 0.0f, 1.0f);
+			p.discGlow = glm::mix(1.25f, 0.7f, late);
+			p.armGlow = std::min(p.youngStars, 1.0f) * glm::mix(1.0f, 1.8f, late) * (type > 7.0f ? 0.6f : 1.0f);
+			p.nebulaGlow = 0.8f * std::min(p.youngStars, 1.0f);
+			p.dustDepth = type < 0.5f ? 2.0f : type > 7.0f ? 2.5f : 5.0f;
+			p.youngTemperature = 18000.0f;
+
+			// More stars in more luminous galaxies, each the brighter for fewer
+			p.starCount = (int)std::clamp(40000.0f * std::sqrt(galaxy.luminosity / 1e10f), 30000.0f, 120000.0f);
+			p.starBrightness = 0.05f * 250000.0f / (float)p.starCount * 0.4f;
+			p.noiseOffset = glm::vec3(9000.0f * galaxy.seed, 3000.0f * seed2, 9000.0f * seed3);
+			return p;
+		}
+
 		// The Milky Way is drawn relative to the camera's centre in parsecs, so the galaxy's model
 		// stays in floats wherever the camera is
 		constexpr float GALAXY_NEAR_FRACTION = 1e-3f;
@@ -431,20 +533,43 @@ namespace SV
 		galaxyFrameGroup = DH::BindGroup::Create(context.frameLayout, { DH::BindGroupEntry::UniformBuffer(0, galaxyFrameBuffer) });
 		SceneContext galaxyContext = context;
 		galaxyContext.frameGroup = galaxyFrameGroup;
-		milkyWay = umake<GalaxyRenderer>(galaxyContext, GetGalaxyPreset(GalaxyType::MilkyWay).parameters);
+		milkyWay = umake<GalaxyRenderer>(galaxyContext, MilkyWayParameters(catalogue));
 		galaxyToWorld = GetGalacticModelToWorld();
 
 		// Close-ups: the galaxies and nebulae with presets, and the black holes and neutron stars
+		std::vector<bool> hasPreset(catalogue.galaxies.size(), false);
 		for (const auto& [id, type] : GALAXY_FEATURES)
 		{
-			for (const ExtendedObject& galaxy : catalogue.galaxies)
+			for (size_t i = 0; i < catalogue.galaxies.size(); i++)
 			{
+				const ExtendedObject& galaxy = catalogue.galaxies[i];
 				if (!HasDesignation(galaxy.designation, id))
 					continue;
 				const GalaxyPreset& preset = GetGalaxyPreset(type);
 				galaxyFeatures.push_back({ galaxy.position, galaxy.radius, (int)type, PresetToWorld(galaxy.position, preset.overviewPitch, preset.overviewYaw) });
+				hasPreset[i] = true;
 				break;
 			}
+		}
+		// The other bright disc galaxies (not the Milky Way, which is drawn from the inside),
+		// turned as their sprites are: the model's +x along the major axis and +y along the normal
+		const glm::dvec3 galacticCentre = GetGalacticCentre();
+		for (size_t i = 0; i < catalogue.galaxies.size(); i++)
+		{
+			const ExtendedObject& galaxy = catalogue.galaxies[i];
+			if (hasPreset[i] || galaxy.luminosity < MIN_GENERIC_LUMINOSITY ||
+				(galaxy.shape != SpriteShape::SpiralGalaxy && galaxy.shape != SpriteShape::BarredSpiralGalaxy) ||
+				glm::length(galaxy.position - galacticCentre) < 1000.0)
+				continue;
+			const glm::dvec3 major = glm::normalize(glm::dvec3(galaxy.majorAxis));
+			const glm::dvec3 normal = glm::normalize(glm::dvec3(galaxy.normal));
+			const glm::dmat3 modelToWorld(major, normal, glm::cross(major, normal));
+			genericGalaxyFeatures.push_back({ galaxy.position, galaxy.radius, GENERIC_GALAXY - (int)genericGalaxies.size(), modelToWorld });
+			ExtendedObject traits = galaxy;
+			traits.name.clear();
+			traits.description.clear();
+			traits.designation.clear();
+			genericGalaxies.push_back(std::move(traits));
 		}
 		for (const auto& [id, type] : NEBULA_FEATURES)
 		{
@@ -748,7 +873,10 @@ namespace SV
 		galaxyView.centre = centre;
 		galaxyView.pixelAngle = pixelAngle;
 		galaxyView.holeCentre = glm::vec3(worldToGalaxy * -GetGalacticCentre());
-		galaxyView.holeRadius = LOCAL_HOLE_RADIUS * (float)(1.0 - SmoothStep(STAR_FADE_START, STAR_FADE_END, sunDistance));
+		const float leftSun = (float)SmoothStep(STAR_FADE_START, STAR_FADE_END, sunDistance);
+		galaxyView.holeRadius = LOCAL_HOLE_RADIUS * (1.0f - leftSun);
+		// The catalogue's H II regions in the model take over from their sprites as the stars do
+		galaxyView.fixedNebulae = leftSun;
 		milkyWay->RenderLayers(cmd, scene.GetWidth(), scene.GetHeight(), galaxyView);
 	}
 
@@ -761,6 +889,16 @@ namespace SV
 		// The close-ups shown, and how far each has faded in
 		float galaxyPixels = 0.0f, nebulaPixels = 0.0f;
 		const Feature* galaxy = showCloseUps && showGalaxies ? FindFeature(galaxyFeatures, view, pixelAngle, galaxyPixels) : nullptr;
+		if (showCloseUps && showGalaxies)
+		{
+			float genericPixels = 0.0f;
+			const Feature* generic = FindFeature(genericGalaxyFeatures, view, pixelAngle, genericPixels);
+			if (generic != nullptr && genericPixels > galaxyPixels)
+			{
+				galaxy = generic;
+				galaxyPixels = genericPixels;
+			}
+		}
 		const Feature* nebula = showCloseUps && showNebulae ? FindFeature(nebulaFeatures, view, pixelAngle, nebulaPixels) : nullptr;
 		CloseUps closeUps;
 		closeUps.galaxy = galaxy;
@@ -927,10 +1065,12 @@ namespace SV
 			{
 				SceneContext galaxyContext = context;
 				galaxyContext.frameGroup = featuredGalaxyFrame.group;
-				featuredGalaxy = umake<GalaxyRenderer>(galaxyContext, GetGalaxyPreset((GalaxyType)galaxy.preset).parameters);
+				const GalaxyParameters parameters = galaxy.preset >= 0 ? GetGalaxyPreset((GalaxyType)galaxy.preset).parameters
+																		: GenericGalaxyParameters(genericGalaxies[(size_t)(GENERIC_GALAXY - galaxy.preset)]);
+				featuredGalaxy = umake<GalaxyRenderer>(galaxyContext, parameters);
 				featuredGalaxyPreset = galaxy.preset;
 			}
-			UpdateLocalFrame(featuredGalaxyFrame, view, galaxy.modelToWorld, galaxy.position, 1.0, GALAXY_EXTENT, aspect);
+			UpdateLocalFrame(featuredGalaxyFrame, view, galaxy.modelToWorld, galaxy.position, 1.0, std::max(GALAXY_EXTENT, 3.0f * galaxy.radius), aspect);
 			GalaxyView galaxyView;
 			galaxyView.pixelAngle = pixelAngle;
 			featuredGalaxy->RenderLayers(cmd, scene.GetWidth(), scene.GetHeight(), galaxyView);

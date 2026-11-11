@@ -21,10 +21,15 @@ layout(std140, set = 1, binding = 0) uniform GalaxyUniforms
     vec4 discColour;
     vec4 youngColour;
     vec4 nebulaColour;
-    vec4 view;    // x = pixel angle (radians), y = star brightness, z = nebula (H II region) brightness
-    vec4 shape;   // x = minor arms' strength, y = the bar's share of the central light, z = companion count
+    vec4 view;    // x = pixel angle (radians), y = star brightness, z = nebula (H II region) brightness, w = fixed nebulae's
+    vec4 shape;   // x = minor arms' strength, y = the bar's share of the central light, z = companion count, w = peanut
     vec4 ring;    // x = radius, y = width, z = strength
     vec4 hole;    // xyz = centre (galactic coordinates), w = radius: the stars inside it fade out (0 for none)
+    vec4 longBar; // x = half-length, y = width ratio, z = height ratio, w = share of the bar's light
+    vec4 spur;    // x = angle of its middle (radians), y = radius there, z = tan(pitch), w = strength (0 for none)
+    vec4 spurShape; // x = width, y = half its length in ln(radius), z = sin(pitch)
+    vec4 warp;    // x = amplitude at the disc's edge, y = start radius, z = angle (radians), w = 1 / flare length (0 for none)
+    vec4 noise;   // xyz = where the noise is sampled from (pc)
     // Each companion: xyz = centre (galactic coordinates), w = its halo's standard deviation; xyz =
     // its stretch, w = its luminosity; rgb = colour, a = how bright its core and nucleus are
     vec4 companionCentre[MAX_COMPANIONS];
@@ -60,20 +65,41 @@ const float DETAIL_NOISE_PERIOD = 2300.0;
 // Dust absorbs blue light more than red (relative optical depth by channel)
 const vec3 DUST_REDDENING = vec3(0.65, 1.0, 1.45);
 
-// How far from the plane there is anything to see: the bar's thickness, and the dust's
+float Square(float x)
+{
+    return x * x;
+}
+
+// The outer disc's mid-plane height (the warp) at a point in the plane
+float WarpHeight(vec2 xz)
+{
+    if (uGalaxy.warp.x == 0.0)
+        return 0.0;
+    float r = length(xz);
+    float grow = max(r - uGalaxy.warp.y, 0.0) / max(uGalaxy.centre.w - uGalaxy.warp.y, 1.0);
+    // cos(angle - warp angle), without the atan
+    vec2 towards = vec2(cos(uGalaxy.warp.z), sin(uGalaxy.warp.z));
+    return uGalaxy.warp.x * grow * grow * dot(xz, towards) / max(r, 1.0);
+}
+
+// How much the disc's scale heights grow (the flare) at radius r
+float Flare(float r)
+{
+    return exp(max(r - uGalaxy.warp.y, 0.0) * uGalaxy.warp.w);
+}
+
+// How far from the plane there is anything to see: the bar's thickness (at its ends, if it is a
+// peanut), the thick disc's (flared at the edge, and warped) and the bulge's
 float GalaxyHalfThickness()
 {
-    return max(max(2.5 * uGalaxy.bar.y * uGalaxy.bar.w, 8.0 * uGalaxy.disc.y), 10.0 * uGalaxy.dust.z);
+    float bar = 2.5 * uGalaxy.bar.y * uGalaxy.bar.w * (1.0 + uGalaxy.shape.w);
+    float disc = 6.0 * 3.0 * uGalaxy.disc.y * Flare(uGalaxy.centre.w) + abs(uGalaxy.warp.x);
+    return max(max(bar, disc), 10.0 * uGalaxy.dust.z);
 }
 
 float DustHalfThickness()
 {
-    return 6.0 * uGalaxy.disc.w;
-}
-
-float Square(float x)
-{
-    return x * x;
+    return 6.0 * uGalaxy.disc.w * Flare(uGalaxy.centre.w) + abs(uGalaxy.warp.x);
 }
 
 // Vertical profile, normalised so it integrates to 1 through the plane
@@ -91,6 +117,10 @@ struct GalaxyPoint
     vec2 offsets;
     vec2 majors;     // 1 for the major arms (the even ones), 0 for the minor ones
     float envelope;  // The arms' strength along their length
+    float height;    // Above the disc's (warped) mid-plane
+    float flare;     // How much the disc's scale heights have grown
+    float spurOffset; // Signed distance across the spur (as offsets.x)
+    float spurWeight; // The spur's strength along its length (0 off it)
     vec4 filaments;  // Noise drawn out along the arms (r: dust, g: young stars, b: nebulae)
     float clumps;    // Noise in clumps
     float detail;    // Finer grained noise, breaking the dust and streaks up close
@@ -125,17 +155,32 @@ GalaxyPoint LocateInGalaxy(vec3 p)
     float sinPitch = tanPitch * inversesqrt(1.0 + tanPitch * tanPitch);
     g.offsets = vec2(x - inside, x - inside - 1.0) * (spacing * g.r * sinPitch);
     g.envelope = ArmEnvelope(g.r);
+    g.height = p.y - WarpHeight(p.xz);
+    g.flare = Flare(g.r);
 
-    g.clumps = textureLod(uGalaxyNoise, CLUMP_NOISE_ROTATION * p / CLUMP_NOISE_PERIOD, 0.0).a;
-    g.detail = textureLod(uGalaxyNoise, CLUMP_NOISE_ROTATION * p / DETAIL_NOISE_PERIOD, 0.0).g;
+    // The spur: its own spiral, faded out past its ends (mirrors ArmGeometry::Spur)
+    g.spurOffset = 0.0;
+    g.spurWeight = 0.0;
+    if (uGalaxy.spur.w > 0.0)
+    {
+        float along = log(max(g.r, 1.0) / uGalaxy.spur.y);
+        g.spurWeight = uGalaxy.spur.w * (1.0 - smoothstep(0.6, 1.0, abs(along) / uGalaxy.spurShape.y));
+        float angle = atan(p.z, p.x) - (uGalaxy.spur.x - along / uGalaxy.spur.z);
+        angle = mod(angle + 3.14159265, TAU) - 3.14159265;
+        g.spurOffset = angle * g.r * uGalaxy.spurShape.z;
+    }
+
+    vec3 n = p + uGalaxy.noise.xyz;
+    g.clumps = textureLod(uGalaxyNoise, CLUMP_NOISE_ROTATION * n / CLUMP_NOISE_PERIOD, 0.0).a;
+    g.detail = textureLod(uGalaxyNoise, CLUMP_NOISE_ROTATION * n / DETAIL_NOISE_PERIOD, 0.0).g;
     // Bent a little by the clumps, so they aren't all parallel
-    vec3 spiral = vec3(psi * (SPIRAL_NOISE_TURNS / TAU), lnr * SPIRAL_NOISE_ALONG, p.y / SPIRAL_NOISE_HEIGHT);
+    vec3 spiral = vec3(psi * (SPIRAL_NOISE_TURNS / TAU), lnr * SPIRAL_NOISE_ALONG, p.y / SPIRAL_NOISE_HEIGHT) + uGalaxy.noise.xyz / CLUMP_NOISE_PERIOD;
     spiral.x += 0.35 * (g.clumps - 0.5);
     g.filaments = textureLod(uGalaxyNoise, spiral, 0.0);
     float spiralWeight = smoothstep(0.4 * uGalaxy.arms.z, 0.8 * uGalaxy.arms.z, g.r);
     if (spiralWeight < 1.0)
     {
-        vec4 clouds = textureLod(uGalaxyNoise, CLUMP_NOISE_ROTATION * (p.zyx + vec3(1700.0, 0.0, 900.0)) / INNER_NOISE_PERIOD, 0.0);
+        vec4 clouds = textureLod(uGalaxyNoise, CLUMP_NOISE_ROTATION * (n.zyx + vec3(1700.0, 0.0, 900.0)) / INNER_NOISE_PERIOD, 0.0);
         g.filaments = mix(clouds, g.filaments, spiralWeight);
     }
     return g;
@@ -150,6 +195,15 @@ float Arms(GalaxyPoint g, float shift, float width, float minorWeight)
     return dot(exp(-0.5 * across * across), mix(vec2(minorWeight), vec2(1.0), g.majors));
 }
 
+// The spur as Arms: a Gaussian `widthScale` times its width, moved `shift` towards its inner edge
+float SpurArm(GalaxyPoint g, float shift, float widthScale)
+{
+    if (g.spurWeight <= 0.0)
+        return 0.0;
+    float across = (g.spurOffset + shift) / (widthScale * uGalaxy.spurShape.x);
+    return g.spurWeight * exp(-0.5 * across * across);
+}
+
 // The ring (if any): its strength at radius r
 float Ring(float r)
 {
@@ -160,13 +214,13 @@ float Ring(float r)
 // the face-on depth through an arm
 float DustDensityAt(vec3 p, GalaxyPoint g)
 {
-    float vertical = Vertical(p.y, uGalaxy.disc.w);
+    float vertical = Vertical(g.height, uGalaxy.disc.w * g.flare);
 
-    // Lanes along the inner edges of the arms, reaching in around the bar's ends
+    // Lanes along the inner edges of the arms (and the spur), reaching in around the bar's ends
     float r0 = uGalaxy.arms.z;
     float laneEnvelope = smoothstep(0.35 * r0, 0.7 * r0, g.r) * smoothstep(uGalaxy.centre.w, 0.8 * uGalaxy.centre.w, g.r) *
                          exp(-(g.r - r0) / (1.6 * uGalaxy.disc.x));
-    float lane = Arms(g, uGalaxy.dust.y, 0.45 * uGalaxy.arms.w, 1.0) * laneEnvelope;
+    float lane = (Arms(g, uGalaxy.dust.y, 0.45 * uGalaxy.arms.w, 1.0) + SpurArm(g, uGalaxy.dust.y, 0.45)) * laneEnvelope;
     // Thinner dust through the disc, reaching further out than its stars (so edge-on, the disc's
     // rim is dark against the bulge), thickest around the bar
     float disc = 0.6 * exp(-(g.r - r0) / (2.0 * uGalaxy.disc.x)) *
@@ -185,7 +239,7 @@ float DustDensityAt(vec3 p, GalaxyPoint g)
 
 float DustDensity(vec3 p)
 {
-    if (abs(p.y) > DustHalfThickness())
+    if (abs(p.y - WarpHeight(p.xz)) > DustHalfThickness())
         return 0.0;
     return DustDensityAt(p, LocateInGalaxy(p));
 }
@@ -205,9 +259,24 @@ vec3 DustScatteredLight(vec3 p, GalaxyPoint g, float dustDensity)
 {
     float bulge = uGalaxy.glow.x * exp(-length(p) / uGalaxy.dust.z) / (2.0 * uGalaxy.dust.z);
     float disc = uGalaxy.glow.y * exp(-g.r / uGalaxy.disc.x) * smoothstep(uGalaxy.centre.w, 0.85 * uGalaxy.centre.w, g.r) *
-                 Vertical(p.y, 2.0 * uGalaxy.disc.y);
+                 Vertical(g.height, 2.0 * uGalaxy.disc.y * g.flare);
     vec3 ambient = uGalaxy.bulgeColour.rgb * bulge + uGalaxy.discColour.rgb * disc;
     return DUST_ALBEDO * DUST_REDDENING * (SCATTER_LENGTH * uGalaxy.dust.x * dustDensity) * ambient;
+}
+
+// A bar's density at a point in its frame (`inBar`: along and across it, in the plane), with a boxy
+// (rather than elliptical) outline, `a` its half-length. Flat topped, so the bar is bright along its
+// length rather than only at its centre: it falls to 1/e at BAR_SCALE of its half-length (mirrors
+// src/SV/Universe/Galaxy.cpp, which places the bar's stars). It thickens towards its ends by
+// 1 + peanut (along / a)^2. Normalised, like the bulge, so it integrates to 1 face-on through the centre.
+const float BAR_SCALE = 0.45;
+float Bar(vec2 inBar, float y, float a, float widthRatio, float heightRatio, float peanut)
+{
+    float along = inBar.x / a;
+    float height = a * heightRatio * (1.0 + peanut * along * along);
+    vec3 q = abs(vec3(along, y / height, inBar.y / (a * widthRatio)));
+    float m = pow(pow(q.x, 3.0) + pow(q.y, 3.0) + pow(q.z, 3.0), 1.0 / 3.0);
+    return exp(-Square(m / BAR_SCALE)) / (1.77245385 * BAR_SCALE * height);
 }
 
 // Light given off per parsec at `p` (galactic coordinates, located at `g`), from the unresolved
@@ -216,38 +285,34 @@ vec3 GlowEmissionAt(vec3 p, GalaxyPoint g)
 {
     float r0 = uGalaxy.arms.z;
 
-    // The bar, in its own frame, with a boxy (rather than elliptical) outline
+    // The bar, in its own frame, and the long bar if there is one
     float c = cos(uGalaxy.bar.x), s = sin(uGalaxy.bar.x);
     vec2 inBar = vec2(c * p.x + s * p.z, -s * p.x + c * p.z);
-    float a = uGalaxy.bar.y;
-    vec3 q = abs(vec3(inBar.x / a, p.y / (a * uGalaxy.bar.w), inBar.y / (a * uGalaxy.bar.z)));
-    float m = pow(pow(q.x, 3.0) + pow(q.y, 3.0) + pow(q.z, 3.0), 1.0 / 3.0);
-    // Flat topped, so the bar is bright along its length rather than only at its centre: it falls
-    // to 1/e at BAR_SCALE of its half-length (mirrors src/SV/Universe/Galaxy.cpp, which places the
-    // bar's stars). Normalised, like the bulge, so it integrates to 1 face-on through the centre.
-    const float BAR_SCALE = 0.45;
-    float bar = exp(-Square(m / BAR_SCALE)) / (1.77245385 * BAR_SCALE * a * uGalaxy.bar.w);
+    float bar = Bar(inBar, p.y, uGalaxy.bar.y, uGalaxy.bar.z, uGalaxy.bar.w, uGalaxy.shape.w);
+    if (uGalaxy.longBar.w > 0.0)
+        bar = mix(bar, Bar(inBar, p.y, uGalaxy.longBar.x, uGalaxy.longBar.y, uGalaxy.longBar.z, 0.0), uGalaxy.longBar.w);
     float bulgeRadius = uGalaxy.dust.z;
     float bulge = exp(-length(p) / bulgeRadius) / (2.0 * bulgeRadius);
     vec3 light = uGalaxy.bulgeColour.rgb * uGalaxy.glow.x * mix(bulge, bar, uGalaxy.shape.y);
 
     // The arms' cores, and the young stars spread further either side of them, the major arms
     // the brighter
-    float arm = Arms(g, 0.0, uGalaxy.arms.w, uGalaxy.shape.x);
-    float armWide = Arms(g, 0.0, 1.6 * uGalaxy.arms.w, uGalaxy.shape.x);
+    float arm = Arms(g, 0.0, uGalaxy.arms.w, uGalaxy.shape.x) + SpurArm(g, 0.0, 1.0);
+    float armWide = Arms(g, 0.0, 1.6 * uGalaxy.arms.w, uGalaxy.shape.x) + SpurArm(g, 0.0, 1.6);
 
     // The old disc, slightly denser along the arms (most of all the major arms), and bluer outside
     // the bar, where stars are still forming. A faint, thicker disc reaches further out.
     float edge = smoothstep(uGalaxy.centre.w, 0.85 * uGalaxy.centre.w, g.r);
     float discProfile = exp(-g.r / uGalaxy.disc.x) * mix(0.6, 1.0, smoothstep(0.3 * r0, r0, g.r)) * edge;
-    float disc = discProfile * (1.0 + armWide * g.envelope) * Vertical(p.y, uGalaxy.disc.y) +
-                 0.12 * exp(-g.r / (2.0 * uGalaxy.disc.x)) * smoothstep(uGalaxy.centre.w, 0.7 * uGalaxy.centre.w, g.r) * Vertical(p.y, 3.0 * uGalaxy.disc.y);
+    float disc = discProfile * (1.0 + armWide * g.envelope) * Vertical(g.height, uGalaxy.disc.y * g.flare) +
+                 0.12 * exp(-g.r / (2.0 * uGalaxy.disc.x)) * smoothstep(uGalaxy.centre.w, 0.7 * uGalaxy.centre.w, g.r) * Vertical(g.height, 3.0 * uGalaxy.disc.y * g.flare);
     vec3 discColour = mix(uGalaxy.discColour.rgb, uGalaxy.youngColour.rgb, 0.5 * smoothstep(r0, 2.5 * r0, g.r));
     light += discColour * uGalaxy.glow.y * disc;
 
     // Young stars and nebulae, close to the plane along the arms, drawn out into streaks
     float ring = Ring(g.r);
-    float young = ((0.85 * arm + 0.15 * armWide) * YoungEnvelope(g.r, g.envelope) + ring) * Vertical(p.y, uGalaxy.disc.z);
+    float youngVertical = Vertical(g.height, uGalaxy.disc.z * g.flare);
+    float young = ((0.85 * arm + 0.15 * armWide) * YoungEnvelope(g.r, g.envelope) + ring) * youngVertical;
     if (young > 1e-8)
     {
         // Streaks along the arms, and stretches of them brighter than others, with finer grain
@@ -255,9 +320,9 @@ vec3 GlowEmissionAt(vec3 p, GalaxyPoint g)
         float streaks = (0.4 + 1.2 * g.filaments.g) * (0.4 + 1.2 * g.clumps) * (0.7 + 0.6 * g.detail);
         light += uGalaxy.youngColour.rgb * uGalaxy.glow.z * young * streaks;
         // A faint glow of ionised gas along the inner edges, where the H II regions are
-        float innerEdge = Arms(g, 0.5 * uGalaxy.dust.y, 0.6 * uGalaxy.arms.w, 1.0);
+        float innerEdge = Arms(g, 0.5 * uGalaxy.dust.y, 0.6 * uGalaxy.arms.w, 1.0) + SpurArm(g, 0.5 * uGalaxy.dust.y, 0.6);
         float nebula = (innerEdge + ring) * smoothstep(0.45, 0.85, g.filaments.b) * smoothstep(0.3, 0.7, g.clumps);
-        light += uGalaxy.nebulaColour.rgb * (0.4 * uGalaxy.glow.w) * Vertical(p.y, uGalaxy.disc.z) * g.envelope * nebula;
+        light += uGalaxy.nebulaColour.rgb * (0.4 * uGalaxy.glow.w) * youngVertical * g.envelope * nebula;
     }
     return light;
 }
