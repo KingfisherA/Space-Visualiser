@@ -194,6 +194,14 @@ Two files in `Icons/` are generated from `Icons/SpaceVisualiser Icon.svg`:
 image, embedded in the executable). If you edit the SVG, run `Scripts/MakeIcons.sh` (needs
 Inkscape) to regenerate them.
 
+### Fonts
+
+The interface uses [Inter](https://rsms.me/inter/) (SIL Open Font License) with the
+[Lucide](https://lucide.dev) icons (ISC License) merged in, embedded in the executable. The files in
+`Fonts/` are subsets with only the characters and icons used: after adding an icon to
+`src/SV/UI/Icons.hpp`, run `Scripts/MakeFonts.sh` (needs `pyftsubset` from fonttools) to rebuild
+them.
+
 ## Running
 
 ```sh
@@ -240,7 +248,8 @@ cmake/                  CMake helpers (file embedding, app bundle Info.plist)
 src/SV/                 Space Visualiser sources and CMakeLists.txt
 Shaders/                Shaders (Vulkan GLSL, compiled to SPIR-V and embedded at build time)
 Icons/                  Space Visualiser icon (SVG source, generated .icns and .png)
-Scripts/                Helper scripts (icon generation)
+Fonts/                  The interface's fonts (subsets of Inter and Lucide, with their licences)
+Scripts/                Helper scripts (icon and font generation)
 Tools/Textures/         Texture preparation scripts
 Tools/Catalogues/       Catalogue download script
 ```

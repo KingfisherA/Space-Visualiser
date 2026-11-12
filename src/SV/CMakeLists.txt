@@ -6,6 +6,7 @@
 
 set(SV_SHADER_DIR ${PROJECT_SOURCE_DIR}/Shaders)
 set(SV_ICON_DIR ${PROJECT_SOURCE_DIR}/Icons)
+set(SV_FONT_DIR ${PROJECT_SOURCE_DIR}/Fonts)
 
 #   sv_add_executable(<target> [add_executable options and extra sources...])
 function(sv_add_executable TARGET)
@@ -73,6 +74,11 @@ function(sv_add_executable TARGET)
     Universe/StarSystem.hpp
     Universe/UniverseRenderer.cpp
     Universe/UniverseRenderer.hpp
+    UI/Icons.hpp
+    UI/Theme.cpp
+    UI/Theme.hpp
+    UI/Widgets.cpp
+    UI/Widgets.hpp
   )
 
   # Trackpad scrolling and pinch gestures (AppKit)
@@ -138,8 +144,14 @@ function(sv_add_executable TARGET)
       ${SV_SHADER_DIR}/Precompute/MultipleScattering.frag
   )
 
-  # The splash screen's icon (see Application/SplashScreen.cpp)
-  sv_embed_files(${TARGET} "${SV_ICON_DIR}/SpaceVisualiser Icon.png")
+  # The splash screen's icon (see Application/SplashScreen.cpp), and the interface's fonts (see
+  # UI/Theme.cpp; Scripts/MakeFonts.sh makes them)
+  sv_embed_files(${TARGET}
+    "${SV_ICON_DIR}/SpaceVisualiser Icon.png"
+    "${SV_FONT_DIR}/Inter-Regular.ttf"
+    "${SV_FONT_DIR}/Inter-SemiBold.ttf"
+    "${SV_FONT_DIR}/Lucide.ttf"
+  )
 
   target_include_directories(${TARGET} PRIVATE ${PROJECT_SOURCE_DIR}/src)
   target_compile_definitions(${TARGET} PRIVATE
@@ -149,7 +161,7 @@ function(sv_add_executable TARGET)
   )
   target_compile_options(${TARGET} PRIVATE
     $<$<CXX_COMPILER_ID:Clang,AppleClang,GNU>:-Wall -Wextra>
-    $<$<CXX_COMPILER_ID:MSVC>:/W4>
+    $<$<CXX_COMPILER_ID:MSVC>:/W4 /utf-8>
   )
 
   # Dahlia's public headers bring in glm and ImGui. ImGui is linked here too as the app calls it
