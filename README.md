@@ -21,9 +21,20 @@ under simulated N-body gravity. It renders:
   with a lens flare when it is far away
 - Earth's specular oceans, clouds and night lights
 
-The interface lets you fly to any body, change the time scale, exposure and render style, and
-toggle the ecliptic grid and labels. A splash screen shows loading progress while the atmospheres
-are precomputed and the textures load.
+The scene fills the window, with a heads-up display over it:
+
+- a top bar with the menu, a search for anything by name (planets, moons, comets, stars, nebulae,
+  galaxies, clusters, pulsars and black holes), and a trail showing where the camera is;
+- a toolbar of layers (labels, orbits, the ecliptic grid, asteroids, comet tails, constellations,
+  sky grids and the universe's layers);
+- a time bar to pause, reverse, speed up or slow down time, or go to a date;
+- an info card for the selected body or landmark, with its physical data and a button to go there;
+- a Browse window (the solar system's bodies, places in the universe and your bookmarks), a
+  settings drawer, and the controls (F1).
+
+The test scenes (a galaxy, black hole, pulsar, nebula or star system alone) and the camera and
+renderer details are in the Developer window (Menu > Developer, or `` ` ``). A splash screen shows
+loading progress while the atmospheres are precomputed and the textures load.
 
 Rendering is done by [Dahlia](https://github.com/KingfisherA/GraphicsEngine), which provides Metal,
 Vulkan and OpenGL 4.1 backends. Metal is the default on macOS, and OpenGL 4.1 elsewhere.
@@ -212,31 +223,45 @@ them.
 ./build/SV/SV --catalogues <dir>  # Load the catalogues from <dir>
 ```
 
-The window layout is saved to `imgui.ini` in a per-user settings folder:
+The settings, bookmarks and recent searches are saved to `settings.ini`, and the positions of the
+Browse and Developer windows to `imgui.ini`, in a per-user settings folder:
 `~/Library/Application Support/Space Visualiser` on macOS, `%APPDATA%\Space Visualiser` on Windows,
-or `~/.config/space-visualiser` elsewhere. Delete it to restore the default layout.
+or `~/.config/space-visualiser` elsewhere. Delete them to restore the defaults (each settings tab also
+has a Reset button).
 
 ### Controls
 
-| Input                                   | Action                                   |
-|-----------------------------------------|------------------------------------------|
-| Drag / two-finger scroll                | Orbit                                    |
-| Right drag, Option + drag / Shift + scroll | Pan                                   |
-| Mouse wheel, Shift + drag / pinch, Cmd + scroll | Zoom                             |
-| W / A / S / D                           | Move (slowing as you near a surface)     |
-| `-` / `=`                               | Decrease / increase exposure             |
-| 1 / 2 / 3                               | Solid / wireframe / points               |
-| G / L                                   | Toggle the grid / labels                 |
+| Input                                           | Action                                   |
+|-------------------------------------------------|------------------------------------------|
+| Drag / two-finger scroll                        | Orbit                                    |
+| Right drag, Option + drag / Shift + scroll      | Pan                                      |
+| Mouse wheel, Shift + drag / pinch, Cmd + scroll | Zoom                                     |
+| Click                                           | Select a body or landmark (and its menu) |
+| W / A / S / D                                   | Move (slowing as you near a surface)     |
+| Cmd + K (Ctrl + K)                              | Find anything                            |
+| Cmd + E / Cmd + ,                               | Browse / settings                        |
+| F1 or ?                                         | The controls                             |
+| Esc                                             | Close the top window, then the info card |
+| Space / R / `,` / `.` / N                       | Pause / reverse / slower / faster / now  |
+| L / O / G / B / T / C / U                       | Labels / orbits / grid / asteroids / comet tails / constellations / universe |
+| `-` / `=`                                       | Decrease / increase exposure             |
+| H                                               | Hide the interface                       |
+| F12                                             | Screenshot (Pictures/Space Visualiser)   |
+| `` ` ``                                         | Developer window                         |
+| 1 / 2 / 3                                       | Solid / wireframe / points               |
 
-Use **Go to** in the Bodies panel to fly to a body and follow it. Panning or moving stops
-following it.
+(Cmd is Ctrl on Windows and Linux.) Going to a body flies to it and then follows it; panning or
+moving stops following it.
 
-To go somewhere in the universe:
-- search by name in the Universe panel (stars, nebulae, galaxies, pulsars and black holes);
-- or use its shortcuts;
+To go somewhere:
+- find it by name (Cmd + K): the solar system's bodies, and the catalogues' stars, nebulae,
+  galaxies, clusters, pulsars and black holes;
+- or pick it in Browse, or from Menu > Go to;
 - or click a label in the viewport, or the sky near an object. Hovering over the sky rings and names
   the object a click would select, including pulsars, black holes and small nebulae too faint or
   small to see from the solar system.
+- Click the places in the top bar's trail to go back up (to a moon's planet, the solar system, the
+  Milky Way, ...).
 
 Close up, a black hole or neutron star is shown by the black hole or pulsar renderer.
 

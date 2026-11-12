@@ -23,6 +23,8 @@
 #include "SV/Universe/SkyLines.hpp"
 #include "SV/Universe/SmallBodies.hpp"
 #include "SV/Universe/UniverseRenderer.hpp"
+#include "SV/UI/Search.hpp"
+#include "SV/UI/Widgets.hpp"
 
 namespace DH
 {
@@ -118,8 +120,6 @@ namespace SV
 		// Clears the viewport framebuffer, for frames before the scene is rendered
 		void ClearViewport(DH::CommandList& cmd);
 		void DrawSplashScreen();
-		// Docks the controls panel to the left of the viewport (when there is no saved layout)
-		void ApplyDefaultLayout();
 
 		void UpdateProjectionMatrix();
 		void UpdateCamera(float deltaTime);
@@ -140,9 +140,6 @@ namespace SV
 		// The orbits drawn this frame (into orbitLines): the planets', and the regular moons' of the
 		// planet the camera is at (or going to)
 		void UpdateOrbitLines();
-		void RenderControlsPanel();
-		// Pause, reverse, the time scale and the date (the solar system's)
-		void RenderTimeControls();
 		// The solar system's exposure: the slider's, times the auto exposure's adaptation
 		[[nodiscard]] float GetSolarSystemExposure() const { return exposure * exposureAdaptation; }
 		// Eases the auto exposure towards the body the camera is at: as the planets' lighting falls
@@ -179,13 +176,83 @@ namespace SV
 		};
 		[[nodiscard]] Bookmark MakeBookmark(const std::string& name) const;
 		void GoToBookmark(const Bookmark& bookmark);
-		void RenderBookmarkControls();
-		// The selected object's physical data
-		void RenderInfoPanel();
-		void RenderBodyInfo(const NamedBody& namedBody);
+		// Saves the current view as a bookmark (named after the date if the name is empty)
+		void AddBookmark(std::string name);
 		// What a named body is ("Planet", "Moon of Jupiter", ...)
 		static std::string GetBodyKind(const NamedBody& namedBody);
+
+		// ---- The interface (Application/UI/): a heads-up display over the full-window viewport ----
+
+		// Something the user can do, from a key, the toolbar, the menus or the help: defined once
+		// here so they all agree
+		struct Action
+		{
+			const char* id = "";
+			const char* label = "";
+			const char* icon = nullptr;
+			const char* tooltip = nullptr;
+			DH::KeyCode key = DH::KeyCode::UNKNOWN;
+			// Held with the key: Cmd on macOS, Ctrl elsewhere
+			bool command = false;
+			const char* keyName = nullptr; // As shown ("Space", "F1", ...); the key's letter if null
+			std::function<void()> run;
+			std::function<bool()> isOn;      // For toggles
+			std::function<bool()> available; // Shown and usable (always if empty)
+		};
+		void CreateActions();
+		[[nodiscard]] const Action* FindAction(const char* id) const;
+		[[nodiscard]] static std::string GetShortcutText(const Action& action);
+		// The action's toggle as an icon button (with its name and shortcut as its tooltip)
+		void ActionButton(const char* id);
+		// The action's toggle as a menu item (with its shortcut)
+		void ActionMenuItem(const char* id);
+
+		// The viewport: the scene's image over the whole window, with its labels and selection
+		void RenderViewportWindow();
+		// The heads-up display
+		void RenderHud();
+		void RenderTopBar();
+		void RenderMainMenu();
+		void RenderSearch(float width);
+		void RenderSearchResults(ImVec2 position, float width);
+		void ActivateSearchEntry(const UI::SearchEntry& entry);
+		// (Re)builds the search index: the bodies, and the landmarks once the catalogues load
+		void BuildSearchIndex();
+		// Where the camera is, as a trail of places that can be clicked to go back up
+		void RenderBreadcrumb();
+		void RenderTimeBar();
+		void RenderLayerBar();
+		void RenderSkyLayers();
+		// What the camera is doing (travelling, following), with a button to stop it
+		void RenderStatus();
+		void RenderInfoCard();
+		void RenderBodyInfo(const NamedBody& namedBody);
 		void RenderLandmarkInfo(const CatalogueLandmark& landmark);
+		// A row of the info card's table (only the first few until it is expanded)
+		void InfoRow(const char* label, const std::string& value);
+		void RenderBrowseWindow();
+		void RenderBodyTree();
+		void RenderPlaces();
+		void RenderBookmarks();
+		void RenderSettingsDrawer();
+		void RenderHelpWindow();
+		void RenderDeveloperWindow();
+		void RenderCameraReadout();
+		// Selects a body or landmark (showing its info card)
+		void SelectBody(size_t index);
+		void SelectLandmark(size_t index);
+		// Goes to a body or landmark, selecting it
+		void GoToBody(size_t index);
+		void GoToLandmark(size_t index);
+		// The solar system from above the inner planets ("Reset camera")
+		void GoToOverview();
+		// Resets these settings to how they were before the settings file was read
+		void ResetSettings(std::initializer_list<const char*> keys);
+		// Notes each setting's value before the settings file is applied, for ResetSettings
+		void RecordDefaultSettings();
+		void ShowToast(std::string text, UI::Toasts::Kind kind = UI::Toasts::Kind::Info);
+		// The heads-up display's distance from the window's edges (points)
+		[[nodiscard]] float GetHudMargin() const;
 
 		// Saves the viewport (as last rendered) as a PNG in the screenshot folder
 		void SaveScreenshot();
@@ -207,7 +274,6 @@ namespace SV
 		// The universe around the solar system (from the catalogues), drawn behind it. The solar
 		// system itself is only drawn while the camera is near enough to see anything of it.
 		void RenderUniverse(DH::CommandList& cmd, double deltaTime);
-		void RenderUniverseControls();
 		// The constellations and sky grid (inside a pass into the viewport), fading out as the
 		// camera leaves the Sun's neighbourhood
 		void RenderSkyLines(DH::CommandList& cmd);
@@ -244,6 +310,7 @@ namespace SV
 
 		// Shows another scene, swapping the camera to where it was in that scene
 		void SetSceneMode(SceneMode mode);
+		[[nodiscard]] static const char* GetSceneName(SceneMode mode);
 		// Shows another galaxy: its parameters and stars, from its first view
 		void SetGalaxyType(GalaxyType type);
 		// A galaxy's first view (and "Reset camera"): the whole galaxy, as it is usually seen
@@ -371,9 +438,17 @@ namespace SV
 		bool showUniverse = true;
 		UniverseView universeView; // This frame's
 		double universeTime = 0.0;
-		// The landmark search ("Find") and the landmark whose menu is open
+		// The search ("Find anything") and the landmark whose menu is open
 		std::array<char, 64> landmarkFilter{};
+		UI::SearchIndex searchIndex;
+		bool searchIndexHasCatalogue = false;
+		bool searchOpen = false;    // The results are showing
+		bool focusSearch = false;   // Put the cursor in the search field next frame
+		int searchSelection = 0;    // The result Enter goes to
+		std::vector<std::string> recentSearches; // Names gone to from the search, latest first
 		std::optional<size_t> selectedLandmark;
+		// The landmark last gone to (for the breadcrumb)
+		std::optional<size_t> lastLandmark;
 		std::vector<std::pair<glm::vec4, size_t>> landmarkLabelRects;
 
 		// Whether the cursor is over the viewport window (updated each ImGui frame)
@@ -397,12 +472,38 @@ namespace SV
 		SettingsEntries savedSettings; // As read at start up
 		std::vector<Bookmark> bookmarks;
 		std::array<char, 48> bookmarkName{};
-		// A screenshot is taken at the start of the next frame (once the last has been drawn), and
-		// what became of it shown for a while
+		// A screenshot is taken at the start of the next frame (once the last has been drawn)
 		bool screenshotRequested = false;
-		std::string screenshotMessage;
-		double screenshotMessageTime = 0.0;
-		bool applyDefaultLayout = false;
+		// Each setting's value before the settings file was applied (see ResetSettings)
+		SettingsEntries defaultSettings;
+
+		// The interface's state
+		std::vector<Action> actions;
+		UI::Toasts toasts;
+		bool hudHidden = false;        // H hides everything but the scene
+		double hudHiddenTime = 0.0;
+		bool idleFade = false;         // Fade the display while the mouse is still
+		float hudAlpha = 1.0f;
+		double lastActivityTime = 0.0;
+		bool showSettings = false;
+		float settingsSlide = 0.0f;    // The drawer's slide in, 0 to 1
+		bool showHelp = false;
+		bool showBrowse = false;
+		bool showDeveloper = false;
+		bool showImGuiMetrics = false;
+		bool infoExpanded = false;     // The info card shows every row
+		int infoRows = 0;              // Rows of the info card's table this frame (InfoRow)
+		int infoRowsHidden = 0;
+		float infoCardAlpha = 0.0f;
+		bool firstRun = false;         // There was no settings file
+		bool welcomeShown = false;
+		bool catalogueToastShown = false;
+		int browseTabRequest = -1;     // The browse window's tab to show next frame
+		bool searchResultsHovered = false;
+		// Sizes of the display's windows last frame, to place the others around them
+		float topBarRightWidth = 0.0f;
+		float timeBarHeight = 0.0f;
+		float timeBarWidth = 0.0f;
 
 		// Smooth camera travel to a body ("Go to"), which the camera then follows, or to a point
 		bool isTravelling = false;

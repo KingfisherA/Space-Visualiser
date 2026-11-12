@@ -32,6 +32,10 @@
 #include "Dahlia/Maths/Geometry.h"
 #include "Dahlia/Maths/Maths.h"
 #include "Dahlia/Platform/GPUContext.h"
+#include "SV/Application/ApplicationInternal.hpp"
+#include "SV/UI/Icons.hpp"
+#include "SV/UI/Theme.hpp"
+#include "SV/UI/Widgets.hpp"
 #include "SV/Application/SplashScreen.hpp"
 #include "SV/Graphics/AsyncTexture.hpp"
 #include "SV/Graphics/DisplaySettings.hpp"
@@ -53,261 +57,6 @@ struct GridPushConstants {
   glm::mat4 transform;
   glm::vec4 params; // x = fade distance, y = opacity
 };
-
-constexpr float FOV = 45.0f;
-// The solar system spans millions of units, so the near and far planes are
-// fitted to the scene each frame: the near plane is this fraction of the
-// distance to the nearest surface
-constexpr float NEAR_PLANE_FRACTION = 0.05f;
-constexpr float MIN_NEAR_PLANE = 1e-6f;
-// Extents of a body in its radii: its surface (with the atmosphere), and
-// everything drawn around it (rings and coronae)
-constexpr float BODY_SURFACE_EXTENT = 1.02f;
-constexpr float BODY_BOUNDING_EXTENT = 10.0f;
-
-// The grid lies in the ecliptic, drawn at two scales a factor of 10 apart
-// (powers of 10 chosen from the zoom; the finer fades out as the camera zooms
-// out). Each scale is a square of GRID_LINES spacings around the camera's
-// centre, fading out GRID_FADE_SPACINGS from it.
-constexpr unsigned int GRID_LINES = 100;
-constexpr float GRID_FADE_SPACINGS = 40.0f;
-// The finer scale's spacing is at most the zoom divided by this
-constexpr float GRID_SPACINGS_PER_ZOOM = 30.0f;
-constexpr float GRID_OPACITY = 0.35f;
-
-// Orbit lines: their opacity at the body (planets' and moons'), fading in as an
-// orbit grows from ORBIT_MIN_PIXELS to ORBIT_FULL_PIXELS across (its semi-major
-// axis on screen), and out as the camera comes within ORBIT_NEAR_RADII to
-// ORBIT_FAR_RADII of the body's radius (where the line would cross its disc)
-constexpr float ORBIT_OPACITY = 0.45f;
-constexpr float MOON_ORBIT_OPACITY = 0.35f;
-constexpr float ORBIT_MIN_PIXELS = 12.0f;
-constexpr float ORBIT_FULL_PIXELS = 40.0f;
-constexpr float ORBIT_NEAR_RADII = 3.0f;
-constexpr float ORBIT_FAR_RADII = 12.0f;
-const glm::vec3 PLANET_ORBIT_COLOUR(0.45f, 0.62f, 1.0f);
-const glm::vec3 DWARF_PLANET_ORBIT_COLOUR(0.78f, 0.64f, 0.46f);
-const glm::vec3 MOON_ORBIT_COLOUR(0.66f, 0.68f, 0.74f);
-const glm::vec3 COMET_ORBIT_COLOUR(0.45f, 0.85f, 0.8f);
-
-// The constellations and sky grids fade out as the camera goes from this far
-// from the Sun (pc) to the next, where the sky's directions stop matching its
-// stars
-constexpr double SKY_LINES_FADE_START = 0.3;
-constexpr double SKY_LINES_FADE_END = 1.0;
-
-// The time scale's range (simulated days per second): up to a year a second
-constexpr float MIN_DAYS_PER_SECOND = 0.001f;
-constexpr float MAX_DAYS_PER_SECOND = 3650.0f;
-
-// The bodies of the solar system that are dwarf planets (the rest that orbit
-// the Sun are planets)
-bool IsDwarfPlanet(const std::string &name) {
-  static const char *const DWARF_PLANETS[] = {"Pluto", "Ceres", "Vesta",
-                                              "Pallas", "Eris", "Haumea",
-                                              "Makemake", "Sedna"};
-  for (const char *dwarf : DWARF_PLANETS)
-    if (name == dwarf)
-      return true;
-  return false;
-}
-
-// About 300 m: the smallest moons are a kilometre or two across
-constexpr float MIN_ZOOM = 5e-5f;
-// Out past the most distant galaxies of the catalogues (1.5 Gpc)
-constexpr float MAX_ZOOM = (float)(1.5e9 * PARSEC_IN_UNITS);
-// Closest zoom to the body being followed, in its radii
-constexpr float MIN_ZOOM_PER_RADIUS = 1.1f;
-
-// Camera input
-constexpr float WHEEL_ZOOM_STEP =
-    0.1f; // Fraction of the distance per wheel notch
-constexpr float TRACKPAD_ZOOM_STEP = 0.02f; // Per point of two finger scrolling
-constexpr float PINCH_ZOOM_SCALE = 2.0f;    // Per unit of pinch magnification
-constexpr float DRAG_ZOOM_SCALE = 5.0f; // Per window height of Shift + dragging
-constexpr float TRACKPAD_ORBIT_SCALE =
-    1.0f; // Relative to dragging the same distance
-// Pan speed per unit of zoom distance, so panning moves the view by a similar
-// amount at any distance
-constexpr float PAN_ACCELERATION_PER_ZOOM = 6.0f;
-// W/A/S/D move the camera's centre this many zooms (its distance from the
-// centre), or distances to the nearest surface if that is nearer, per second
-constexpr float KEY_MOVE_SPEED = 1.0f;
-// "Go to" zoom distance per unit of the body's radius
-constexpr float GO_TO_ZOOM = 6.0f;
-// Fraction of the remaining distance (and log zoom) covered each 1/60 s when
-// travelling to a body
-constexpr float TRAVEL_RATE = 0.11f;
-// "Reset camera" zoom: the inner solar system, around the Sun
-constexpr double OVERVIEW_ZOOM = 4.0 * Universe::AU_IN_UNITS;
-// Travelling further than this (AU) zooms out on the way, to this fraction of
-// the distance left, so the destination stays in view rather than rushing past
-constexpr double FAR_TRAVEL = 1000.0;
-constexpr double FAR_TRAVEL_ZOOM = 0.6;
-constexpr double FAR_TRAVEL_RATE = 0.045; // As TRAVEL_RATE
-
-// The universe: the solar system is drawn while the camera is within
-// SOLAR_SYSTEM_EXTENT of the Sun (AU), and the Sun drawn as a star of the
-// universe from SUN_POINT_START (its glare fading out as it does)
-constexpr double SUN_POINT_START = 2000.0;
-constexpr double SOLAR_SYSTEM_EXTENT = 20000.0;
-// Universe landmarks: at most this many labels (see
-// UniverseRenderer::GetProminence for which), or this many inside the solar
-// system (around its own labels)
-constexpr size_t MAX_LANDMARK_LABELS = 60;
-constexpr size_t MAX_SKY_LABELS = 20;
-// Clicking the sky picks a landmark within this many pixels
-constexpr float LANDMARK_PICK_PIXELS = 10.0f;
-// Landmarks near the cursor are picked by their prominence (up to this) less
-// twice their distance from it in LANDMARK_PICK_PIXELS
-constexpr float LANDMARK_PICK_MAX_PROMINENCE = 4.0f;
-constexpr const char *LANDMARK_MENU = "LandmarkMenu";
-// "Go to" a landmark: the zoom (in its radii, or parsecs for points)
-constexpr double LANDMARK_ZOOM_RADII = 3.0;
-constexpr double LANDMARK_POINT_ZOOM = 2.0;
-constexpr size_t MAX_SEARCH_RESULTS = 200;
-
-// The galaxy test works in parsecs: zoom limits, the near plane as a fraction
-// of the zoom, and how far past the galactic centre anything is drawn (each
-// galaxy's first view is in its GalaxyPreset)
-constexpr float GALAXY_MIN_ZOOM = 20.0f;
-constexpr float GALAXY_MAX_ZOOM = 500000.0f;
-constexpr float GALAXY_NEAR_PLANE_FRACTION = 1e-3f;
-constexpr float GALAXY_EXTENT = 100000.0f; // Past the Small Magellanic Cloud
-
-// The black hole and pulsar tests work in Schwarzschild radii: zoom limits
-// (outside the horizon or the star), the field of view (degrees) and the first
-// views (just above the disc: for the black hole, as in Interstellar)
-constexpr float BLACK_HOLE_MIN_ZOOM = 2.0f;
-constexpr float PULSAR_MIN_ZOOM = 4.0f;
-constexpr float COMPACT_OBJECT_MAX_ZOOM = 3000.0f; // (Out past the triples' third stars)
-constexpr float COMPACT_OBJECT_FOV = 50.0f;
-constexpr float BLACK_HOLE_OVERVIEW_ZOOM = 22.0f;
-constexpr float BLACK_HOLE_OVERVIEW_PITCH = 3.0f;
-constexpr float PULSAR_OVERVIEW_ZOOM = 45.0f;
-constexpr float PULSAR_OVERVIEW_PITCH = 12.0f;
-
-// The nebula test works in parsecs (each nebula's first view is in its
-// NebulaPreset)
-constexpr float NEBULA_MIN_ZOOM = 0.2f;
-constexpr float NEBULA_MAX_ZOOM = 300.0f;
-
-// The star test works in solar radii: zoom limits (outside the body followed,
-// at least STAR_MIN_ZOOM_PER_RADIUS of its radius from its centre), and the
-// field of view (degrees)
-constexpr float STAR_MIN_ZOOM = 0.002f;
-constexpr float STAR_MIN_ZOOM_PER_RADIUS = 1.15f;
-constexpr float STAR_MAX_ZOOM = 2.0e6f;
-constexpr float STAR_FOV = 45.0f;
-constexpr double SOLAR_RADII_PER_AU = 215.032;
-
-// Camera3D can only be turned by input, which it eases out over the following
-// frames, so turn it with one impulse and run the easing to its end: the angle
-// turned is the impulse's velocity times dt / (1 - decay)
-void TurnCamera(DH::Camera3D &camera, const float pitchDegrees,
-                const float yawDegrees) {
-  constexpr float DT = 1.0f / 60.0f;
-  const float scale =
-      (1.0f - camera.GetDecayFactor()) / (DT * camera.GetPitchYawAcc());
-  camera.UpdateMovement(glm::vec2(yawDegrees * scale, -pitchDegrees * scale),
-                        DH::MouseButton::Left);
-  for (int i = 0; i < 400; i++)
-    camera.UpdateCamera(DT);
-}
-
-// The crosshair at the camera's orbit centre, in pixels: the length of each
-// arm, the gap between the arms and the centre, and the lines' thickness
-constexpr float CROSSHAIR_ARM = 8.0f;
-constexpr float CROSSHAIR_GAP = 3.0f;
-constexpr float CROSSHAIR_THICKNESS = 1.5f;
-
-// Body labels: a dot for bodies smaller than this on screen, and no label for
-// bodies larger than this fraction of the viewport's height. Labels that would
-// overlap one already drawn (larger bodies are labelled first) are left out.
-constexpr float LABEL_DOT_RADIUS = 2.5f;
-constexpr float LABEL_MAX_DISC_FRACTION = 0.25f;
-constexpr float LABEL_PADDING = 3.0f;
-
-// Selecting a body by clicking it: bodies smaller than this on screen (pixels,
-// as a radius) are picked within it, and the selected body is ringed this far
-// outside its disc
-constexpr float PICK_RADIUS_PIXELS = 6.0f;
-constexpr float SELECTION_RING_GAP = 4.0f;
-constexpr const char *BODY_MENU = "BodyMenu";
-
-// The radius of everything drawn of a body's sphere: its atmosphere's top for
-// planets and moons
-float GetOuterRadius(const CelestrialBody &body) {
-  const float radius = body.GetScale().x;
-  if (body.GetType() == CelestrialBodyType::Planet ||
-      body.GetType() == CelestrialBodyType::Moon ||
-      body.GetType() == CelestrialBodyType::Comet) {
-    const auto &atmosphere =
-        static_cast<const Planet &>(body).GetAtmosphere()->GetAtmosphericData();
-    return radius * atmosphere.topRadius / atmosphere.bottomRadius;
-  }
-  return radius;
-}
-
-// Days since J2000.0 (UTC) as a calendar date and time
-std::string FormatDate(const double days) {
-  // From the Julian day (Fliegel and Van Flandern)
-  const double julianDay = days + 2451545.0;
-  const double shifted = julianDay + 0.5;
-  const long z = (long)std::floor(shifted);
-  const double fraction = shifted - z;
-  long a = z + 32044;
-  const long b = (4 * a + 3) / 146097;
-  const long c = a - 146097 * b / 4;
-  const long d = (4 * c + 3) / 1461;
-  const long e = c - 1461 * d / 4;
-  const long m = (5 * e + 2) / 153;
-  const long day = e - (153 * m + 2) / 5 + 1;
-  const long month = m + 3 - 12 * (m / 10);
-  const long year = 100 * b + d - 4800 + m / 10;
-  const long minutes = (long)std::floor(fraction * 1440.0);
-  char text[64];
-  std::snprintf(text, sizeof(text), "%04ld-%02ld-%02ld %02ld:%02ld UTC", year,
-                month, day, minutes / 60, minutes % 60);
-  return text;
-}
-
-// Days since J2000.0 (UTC) of a calendar date and time (Fliegel and Van
-// Flandern; the divisions truncate, as in C)
-double DaysFromDate(const long year, const long month, const long day,
-                    const long hour, const long minute) {
-  const long a = (month - 14) / 12;
-  const long julianDayNumber = (1461 * (year + 4800 + a)) / 4 +
-                               (367 * (month - 2 - 12 * a)) / 12 -
-                               (3 * ((year + 4900 + a) / 100)) / 4 + day -
-                               32075;
-  return (double)julianDayNumber - 0.5 + (hour + minute / 60.0) / 24.0 -
-         2451545.0;
-}
-
-// Reads "YYYY-MM-DD" or "YYYY-MM-DD HH:MM" (UTC) as days since J2000.0
-std::optional<double> ParseDate(const char *text) {
-  int year = 0, month = 0, day = 0, hour = 0, minute = 0;
-  const int read = std::sscanf(text, " %d-%d-%d %d:%d", &year, &month, &day,
-                               &hour, &minute);
-  if ((read != 3 && read != 5) || month < 1 || month > 12 || day < 1 ||
-      day > 31 || hour < 0 || hour > 23 || minute < 0 || minute > 59)
-    return std::nullopt;
-  return DaysFromDate(year, month, day, hour, minute);
-}
-
-constexpr double ANIMATION_SPEED = 0.2;
-constexpr double MAX_FRAME_TIME = 0.1;
-constexpr double SECONDS_PER_DAY = 86400.0;
-
-// The splash screen shows for at least this long, and stops waiting for
-// textures after the longest time (planets are drawn black until their maps
-// load)
-constexpr double MIN_SPLASH_SECONDS = 1.5;
-constexpr double MAX_SPLASH_SECONDS = 15.0;
-// The default layout: the controls panel docked to the left of the viewport,
-// with this fraction of the window's width
-constexpr float CONTROLS_PANEL_FRACTION = 0.25f;
 
 // Where ImGui keeps the window layout (imgui.ini): a per-user settings
 // directory, so it is the same however Space Visualiser is launched (an app
@@ -337,16 +86,6 @@ std::filesystem::path GetSettingsDirectory() {
 #endif
   return base.empty() || !base.is_absolute() ? std::filesystem::current_path()
                                              : base / name;
-}
-
-// The top left of the viewport image in screen coordinates, inside the
-// viewport's ImGui window (the image fills the window's content region at the
-// framebuffer's size)
-glm::vec2 GetViewportImageOrigin() {
-  const ImVec2 windowPos = ImGui::GetWindowPos();
-  const ImVec2 start = ImGui::GetCursorStartPos();
-  return {windowPos.x + start.x - ImGui::GetScrollX(),
-          windowPos.y + start.y - ImGui::GetScrollY()};
 }
 
 // A line list grid on the XZ plane, from (0, 0, 0) to (scale, 0, scale)
@@ -394,23 +133,37 @@ Application::~Application() = default;
 bool Application::OnInit() {
   GRAPHICS_APP_INIT_IMGUI_CTX
 
-  mRenderViewport = true;
-  mViewportName = "Viewport";
+  // The viewport fills the window, under the heads-up display (see
+  // RenderViewportWindow), rather than being docked beside the controls
+  mRenderViewport = false;
+  mViewportName = "###Viewport";
+  m_ImGuiLayer->SetDockspaceEnabled(false);
+  // The interface stays inside the main window
+  ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;
+
+  // The interface's fonts and look. ImGui works in points on macOS (where the
+  // display's scale is the framebuffer's) and in pixels elsewhere.
+#ifdef __APPLE__
+  const float interfaceScale = 1.0f;
+#else
+  const float interfaceScale = std::max(mWindow->GetContentScaling().x, 1.0f);
+#endif
+  UI::LoadFonts(interfaceScale);
+  UI::ApplyTheme(interfaceScale);
 
   std::cout << "Space Visualiser running on " << mVersionStr << " ("
             << mVendorStr << ")\n";
   std::cout << "Textures are loaded from \"" << GetTextureDirectory().string()
             << "\"\n";
 
-  // Keep the window layout in the settings directory, docking the windows on
-  // the first run
+  // Keep the window layout (the developer window's) in the settings directory
   const std::filesystem::path settingsDirectory = GetSettingsDirectory();
   std::error_code error;
   std::filesystem::create_directories(settingsDirectory, error);
   imguiIniPath = (settingsDirectory / "imgui.ini").string();
   settingsPath = settingsDirectory / "settings.ini";
+  firstRun = !std::filesystem::exists(settingsPath, error);
   savedSettings = ReadSettings(settingsPath);
-  applyDefaultLayout = !std::filesystem::exists(imguiIniPath, error);
   ImGui::GetIO().IniFilename = imguiIniPath.c_str();
 
   camera.SetCentrePosition(glm::vec3(0.0f));
@@ -454,6 +207,7 @@ bool Application::OnInit() {
   sceneContext.blackTexture =
       DH::Texture2D::Create({1, 1}, black, DH::Format::RGBA8);
 
+  CreateActions();
   return true;
 }
 
@@ -488,7 +242,9 @@ void Application::CreateScene() {
     namedBodies.push_back({body.name, body.body, body.parent});
   lightSource = namedBodies.front().body;
 
+  RecordDefaultSettings();
   ApplySettings();
+  BuildSearchIndex();
 
   // Start at a date (YYYY-MM-DD or YYYY-MM-DD HH:MM), paused if SV_PAUSE is set
   if (const char *date = std::getenv("SV_DATE")) // DEBUGHOOK
@@ -531,6 +287,23 @@ void Application::CreateScene() {
   solarSystem->SetRenderOrigin(cameraOrigin);
   camera.UpdateCamera(0.0f);
   UpdateProjectionMatrix();
+
+  // Open the interface's windows (a comma separated list of settings, help,
+  // browse, developer, hidden, or search=<text>)
+  if (const char *ui = std::getenv("SV_UI")) // DEBUGHOOK
+  {
+    const std::string list = ui;
+    showSettings = list.find("settings") != std::string::npos;
+    showHelp = list.find("help") != std::string::npos;
+    showBrowse = list.find("browse") != std::string::npos;
+    showDeveloper |= list.find("developer") != std::string::npos;
+    hudHidden = list.find("hidden") != std::string::npos;
+    if (const size_t search = list.find("search="); search != std::string::npos) {
+      const std::string text = list.substr(search + 7, list.find(',', search) - search - 7);
+      std::snprintf(landmarkFilter.data(), landmarkFilter.size(), "%s", text.c_str());
+      searchOpen = true;
+    }
+  }
 
   // Start in the galaxy test with this preset (by index), at SV_ZOOM (pc),
   // turned by SV_TURN
@@ -999,16 +772,19 @@ void Application::OnRender(DH::CommandList &cmd) {
     catalogue->starsByHip = {};
     catalogue->starsByHd = {};
     // (The settings of the renderers just made)
+    RecordDefaultSettings();
     ApplySettings();
     // Only the landmarks are kept: the rest is on the GPU
     catalogue->stars = {};
     catalogue->compactSources = {};
     catalogue->nebulae = {};
     catalogue->galaxies = {};
+    BuildSearchIndex();
     // Go to the first landmark whose name has this in it
     if (const char *name = std::getenv("SV_LANDMARK")) // DEBUGHOOK
     {
-      for (const CatalogueLandmark &landmark : catalogue->landmarks) {
+      for (size_t i = 0; i < catalogue->landmarks.size(); i++) {
+        const CatalogueLandmark &landmark = catalogue->landmarks[i];
         if (landmark.name.find(name) != std::string::npos) {
           std::cout << "Going to " << landmark.name << std::endl;
           if (const char *zoom = std::getenv("SV_ZOOM")) // pc
@@ -1016,7 +792,7 @@ void Application::OnRender(DH::CommandList &cmd) {
                        landmark.position * PARSEC_IN_UNITS,
                    (float)(std::atof(zoom) * PARSEC_IN_UNITS));
           else
-            GoToLandmark(landmark);
+            GoToLandmark(i);
           break;
         }
       }
@@ -1191,7 +967,7 @@ void Application::DrawConstellationLabels() {
       hidden |= glm::distance(glm::vec2(disc), point) < disc.z;
     if (hidden)
       continue;
-    drawList->AddText(
+    UI::ShadowedText(drawList, 
         ImVec2(point.x - textSize.x * 0.5f, point.y - textSize.y * 0.5f),
         colour, name.c_str());
   }
@@ -1211,7 +987,7 @@ void Application::DrawExoplanetLabels() {
     if (!point || point->x < origin.x || point->y < origin.y ||
         point->x > origin.x + size.x || point->y > origin.y + size.y)
       continue;
-    drawList->AddText(ImVec2(point->x + 6.0f, point->y - fontSize * 0.5f),
+    UI::ShadowedText(drawList, ImVec2(point->x + 6.0f, point->y - fontSize * 0.5f),
                       IM_COL32(170, 230, 210, 220), label.name.c_str());
   }
 }
@@ -1389,6 +1165,18 @@ std::vector<Application::Setting> Application::GetSettings() {
   Float("daysPerSecond", &daysPerSecond, MIN_DAYS_PER_SECOND,
         MAX_DAYS_PER_SECOND);
   Bool("showUniverse", &showUniverse);
+  Bool("ui.idleFade", &idleFade);
+  Bool("ui.developer", &showDeveloper);
+  if (starRenderer != nullptr) {
+    StarRenderer &stars = *starRenderer;
+    Enum("stars.surfaceView", &stars.surfaceView, 4);
+    Float("stars.sunspots", &stars.sunspots, 0.0f, 1.5f);
+    Float("stars.hydrogenEmission", &stars.hydrogenEmission, 0.0f, 4.0f);
+    Float("stars.solarFlares", &stars.solarFlares, 0.0f, 2.0f);
+    Float("stars.flareIntensity", &stars.flareIntensity, 0.0f, 2.0f);
+  }
+  if (planetRenderer != nullptr)
+    Float("faintRingGain", &planetRenderer->diffuseRingGain, 0.0f, 3000.0f);
   if (cometRenderer != nullptr)
     Float("cometGlow", &cometRenderer->brightness, 0.05f, 20.0f);
   if (smallBodyRenderer != nullptr)
@@ -1408,6 +1196,8 @@ std::vector<Application::Setting> Application::GetSettings() {
     Float("universe.starBrightness", &universe.starBrightness, 0.05f, 20.0f);
     Float("universe.milkyWayBrightness", &universe.milkyWayBrightness, 0.0f,
           20.0f);
+    Float("universe.solarSystemMilkyWay", &universe.solarSystemMilkyWay,
+          0.005f, 1.0f);
     Float("universe.galaxyBrightness", &universe.galaxyBrightness, 0.05f,
           20.0f);
     Float("universe.nebulaBrightness", &universe.nebulaBrightness, 0.05f,
@@ -1426,6 +1216,13 @@ void Application::ApplySettings() {
     for (const Setting &setting : settings) {
       if (setting.key == key)
         setting.set(value);
+    }
+  }
+  // The names last gone to from the search, latest first
+  if (recentSearches.empty()) {
+    for (const auto &[key, value] : savedSettings) {
+      if (key == "recent" && !value.empty())
+        recentSearches.push_back(value);
     }
   }
   // Bookmarks: name|body|x|y|z|zoom|pitch|yaw|days
@@ -1468,7 +1265,7 @@ void Application::SaveSettings() {
   // Those whose renderers never loaded (such as without the catalogues) are
   // kept as they were
   for (const auto &[key, value] : savedSettings) {
-    if (key == "bookmark")
+    if (key == "bookmark" || key == "recent")
       continue;
     bool listed = false;
     for (const Setting &setting : settings)
@@ -1484,9 +1281,43 @@ void Application::SaveSettings() {
                   bookmark.zoom, bookmark.pitch, bookmark.yaw, bookmark.days);
     entries.emplace_back("bookmark", text);
   }
+  for (const std::string &name : recentSearches)
+    entries.emplace_back("recent", name);
   if (!WriteSettings(settingsPath, entries))
     std::cerr << "Couldn't save the settings to \"" << settingsPath.string()
               << "\"\n";
+}
+
+void Application::RecordDefaultSettings() {
+  for (const Setting &setting : GetSettings()) {
+    bool recorded = false;
+    for (const auto &[key, value] : defaultSettings)
+      recorded |= key == setting.key;
+    if (!recorded)
+      defaultSettings.emplace_back(setting.key, setting.get());
+  }
+}
+
+void Application::ResetSettings(const std::initializer_list<const char *> keys) {
+  const std::vector<Setting> settings = GetSettings();
+  for (const char *key : keys) {
+    for (const auto &[defaultKey, value] : defaultSettings) {
+      if (defaultKey != key)
+        continue;
+      for (const Setting &setting : settings) {
+        if (setting.key == key)
+          setting.set(value);
+      }
+    }
+  }
+}
+
+void Application::AddBookmark(std::string name) {
+  std::replace(name.begin(), name.end(), '|', '/');
+  if (name.empty())
+    name = FormatDate(solarSystem->GetTime());
+  bookmarks.push_back(MakeBookmark(name));
+  ShowToast("Saved the view as \"" + name + "\"", UI::Toasts::Kind::Success);
 }
 
 Application::Bookmark Application::MakeBookmark(const std::string &name) const {
@@ -1524,44 +1355,6 @@ void Application::GoToBookmark(const Bookmark &bookmark) {
              bookmark.yaw - camera.GetYaw());
 }
 
-void Application::RenderBookmarkControls() {
-  if (!ImGui::CollapsingHeader("Bookmarks"))
-    return;
-  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.6f);
-  const bool entered =
-      ImGui::InputTextWithHint("##BookmarkName", "Name this view",
-                               bookmarkName.data(), bookmarkName.size(),
-                               ImGuiInputTextFlags_EnterReturnsTrue);
-  ImGui::SameLine();
-  if ((ImGui::Button("Save view") || entered) &&
-      sceneMode == SceneMode::SolarSystem) {
-    std::string name(bookmarkName.data());
-    std::replace(name.begin(), name.end(), '|', '/');
-    if (name.empty())
-      name = FormatDate(solarSystem->GetTime());
-    bookmarks.push_back(MakeBookmark(name));
-    bookmarkName[0] = '\0';
-  }
-  ImGui::SetItemTooltip("Saves where the camera is, how it is turned and the "
-                        "date (kept between runs)");
-  std::optional<size_t> removed;
-  for (size_t i = 0; i < bookmarks.size(); i++) {
-    ImGui::PushID((int)i);
-    if (ImGui::SmallButton("Go"))
-      GoToBookmark(bookmarks[i]);
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Delete"))
-      removed = i;
-    ImGui::SameLine();
-    ImGui::TextUnformatted(bookmarks[i].name.c_str());
-    if (!bookmarks[i].body.empty() && ImGui::IsItemHovered())
-      ImGui::SetTooltip("At %s, %s", bookmarks[i].body.c_str(),
-                        FormatDate(bookmarks[i].days).c_str());
-    ImGui::PopID();
-  }
-  if (removed)
-    bookmarks.erase(bookmarks.begin() + (std::ptrdiff_t)*removed);
-}
 
 void Application::SaveScreenshot() {
   // In the user's Pictures folder
@@ -1593,7 +1386,7 @@ void Application::SaveScreenshot() {
       mViewportFramebuffer->GetAttachmentTexture(0);
   const DH::Format format = texture->GetFormat();
   if (format != DH::Format::RGBA8 && format != DH::Format::BGRA8) {
-    screenshotMessage = "Screenshots need an 8 bit viewport";
+    ShowToast("Screenshots need an 8 bit viewport", UI::Toasts::Kind::Warning);
   } else {
     std::vector<uint8_t> pixels(texture->GetReadSize());
     texture->ReadData(pixels.data());
@@ -1608,349 +1401,15 @@ void Application::SaveScreenshot() {
     const bool saved =
         DH::WritePNG(path.string(), (uint32_t)texture->GetWidth(),
                      (uint32_t)texture->GetHeight(), 3, rgb.data());
-    screenshotMessage = saved ? "Saved " + path.string()
-                              : "Couldn't save " + path.string();
-  }
-  std::cout << screenshotMessage << std::endl;
-  screenshotMessageTime = ImGui::GetTime();
-}
-
-namespace {
-// A distance (world units) in the unit that suits it
-std::string FormatLength(const double units) {
-  const double km = units * Universe::KM_PER_UNIT;
-  const double au = units / Universe::AU_IN_UNITS;
-  const double parsecs = units / PARSEC_IN_UNITS;
-  char text[64];
-  if (km < 1e6)
-    std::snprintf(text, sizeof(text), "%.4g km", km);
-  else if (au < 5000.0)
-    std::snprintf(text, sizeof(text), "%.4g AU (%.3g million km)", au, km / 1e6);
-  else if (parsecs < 1e3)
-    std::snprintf(text, sizeof(text), "%.3g light years (%.3g pc)",
-                  parsecs * 3.26156, parsecs);
-  else if (parsecs < 1e6)
-    std::snprintf(text, sizeof(text), "%.3g thousand light years (%.3g kpc)",
-                  parsecs * 3.26156e-3, parsecs / 1e3);
-  else
-    std::snprintf(text, sizeof(text), "%.3g million light years (%.3g Mpc)",
-                  parsecs * 3.26156e-6, parsecs / 1e6);
-  return text;
-}
-
-// A mass (kg), and in Earth's or the Sun's
-std::string FormatMass(const double kg) {
-  constexpr double EARTH = 5.9722e24, SUN = 1.98847e30;
-  char text[80];
-  if (kg >= 0.01 * SUN)
-    std::snprintf(text, sizeof(text), "%.3g kg (%.3g solar masses)", kg, kg / SUN);
-  else if (kg >= 1e-4 * EARTH)
-    std::snprintf(text, sizeof(text), "%.4g kg (%.3g Earth masses)", kg, kg / EARTH);
-  else
-    std::snprintf(text, sizeof(text), "%.3g kg", kg);
-  return text;
-}
-
-// A time (s) in hours, days or years
-std::string FormatDuration(const double seconds) {
-  const double hours = seconds / 3600.0, days = hours / 24.0;
-  char text[64];
-  if (hours < 48.0)
-    std::snprintf(text, sizeof(text), "%.4g hours", hours);
-  else if (days < 1000.0)
-    std::snprintf(text, sizeof(text), "%.4g days", days);
-  else
-    std::snprintf(text, sizeof(text), "%.4g years", days / 365.25);
-  return text;
-}
-
-// A row of the info panel's table
-void InfoRow(const char *label, const std::string &value) {
-  ImGui::TableNextRow();
-  ImGui::TableSetColumnIndex(0);
-  ImGui::TextDisabled("%s", label);
-  ImGui::TableSetColumnIndex(1);
-  ImGui::TextWrapped("%s", value.c_str());
-}
-
-std::string Format(const char *format, const double value) {
-  char text[64];
-  std::snprintf(text, sizeof(text), format, value);
-  return text;
-}
-} // namespace
-
-void Application::RenderInfoPanel() {
-  const bool hasBody = infoBody && *infoBody < namedBodies.size();
-  const bool hasLandmark = infoLandmark && catalogue != nullptr &&
-                           *infoLandmark < catalogue->landmarks.size();
-  if (!hasBody && !hasLandmark)
-    return;
-  if (!ImGui::CollapsingHeader("Selected object",
-                               ImGuiTreeNodeFlags_DefaultOpen))
-    return;
-  if (ImGui::SmallButton("Clear")) {
-    infoBody.reset();
-    infoLandmark.reset();
-    return;
-  }
-  ImGui::SameLine();
-  if (ImGui::SmallButton("Go to")) {
-    if (hasBody)
-      MoveTo(namedBodies[*infoBody].body,
-             GO_TO_ZOOM * GetOuterRadius(*namedBodies[*infoBody].body));
-    else
-      GoToLandmark(catalogue->landmarks[*infoLandmark]);
-  }
-  if (hasBody)
-    RenderBodyInfo(namedBodies[*infoBody]);
-  else
-    RenderLandmarkInfo(catalogue->landmarks[*infoLandmark]);
-}
-
-std::string Application::GetBodyKind(const NamedBody &namedBody) {
-  const CelestrialBodyType type = namedBody.body->GetType();
-  return type == CelestrialBodyType::Star    ? "Star"
-         : type == CelestrialBodyType::Comet ? "Comet"
-         : type == CelestrialBodyType::Moon  ? "Moon of " + namedBody.parent
-         : IsDwarfPlanet(namedBody.name)     ? "Dwarf planet"
-                                             : "Planet";
-}
-
-void Application::RenderBodyInfo(const NamedBody &namedBody) {
-  using SV::Maths::Gravity::G;
-  const CelestrialBody &body = *namedBody.body;
-  const CelestrialBodyType type = body.GetType();
-  const std::string kind = GetBodyKind(namedBody);
-  ImGui::Text("%s", namedBody.name.c_str());
-  ImGui::SameLine();
-  ImGui::TextDisabled("(%s)", kind.c_str());
-  if (type == CelestrialBodyType::Comet) {
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextDisabled("%s",
-                        static_cast<const Comet &>(body).GetData().description);
-    ImGui::PopTextWrapPos();
-  }
-
-  if (!ImGui::BeginTable("Info", 2, ImGuiTableFlags_SizingStretchProp))
-    return;
-  const double mass = body.GetMass();
-  const double radiusKm = body.GetScale().x * Universe::KM_PER_UNIT;
-  // Its mean radius: a spheroid's volume is that of a sphere of this radius
-  double meanRadiusKm = radiusKm;
-  if (type != CelestrialBodyType::Star)
-    meanRadiusKm *=
-        std::cbrt((double)static_cast<const Planet &>(body).GetPolarRatio());
-  const double meanRadius = meanRadiusKm * 1000.0;
-  InfoRow("Mass", FormatMass(mass));
-  InfoRow(type == CelestrialBodyType::Comet ? "Nucleus radius"
-                                            : "Equatorial radius",
-          Format("%.5g km", radiusKm));
-  if (type == CelestrialBodyType::Moon &&
-      static_cast<const Moon &>(body).GetData().radiusEstimated)
-    InfoRow("", "(estimated from its brightness)");
-  InfoRow("Mean density",
-          Format("%.3g g/cm3", mass / (4.0 / 3.0 * 3.14159265358979 *
-                                       meanRadius * meanRadius * meanRadius) /
-                                   1000.0));
-  InfoRow("Surface gravity",
-          Format("%.3g m/s2", G * mass / (meanRadius * meanRadius)));
-  InfoRow("Escape velocity",
-          Format("%.3g km/s", std::sqrt(2.0 * G * mass / meanRadius) / 1000.0));
-  if (const Universe::BodyFacts *facts = Universe::GetBodyFacts(namedBody.name)) {
-    if (std::isfinite(facts->rotationHours))
-      InfoRow("Rotation period",
-              FormatDuration(std::abs(facts->rotationHours) * 3600.0) +
-                  (facts->rotationHours < 0.0 ? " (retrograde)" : ""));
-    if (std::isfinite(facts->axialTilt))
-      InfoRow("Axial tilt", Format("%.4g degrees", facts->axialTilt));
-    if (std::isfinite(facts->meanTemperature))
-      InfoRow(type == CelestrialBodyType::Star ? "Surface temperature"
-                                               : "Mean temperature",
-              Format("%.0f K", facts->meanTemperature) +
-                  Format(" (%.0f C)", facts->meanTemperature - 273.15));
-  }
-
-  const glm::dvec3 eye = cameraOrigin + glm::dvec3(camera.GetActualPosition());
-  if (namedBody.body != lightSource)
-    InfoRow("From the Sun",
-            FormatLength(glm::distance(body.GetPosition(),
-                                       lightSource->GetPosition())));
-  InfoRow("From the camera",
-          FormatLength(std::max(glm::distance(body.GetPosition(), eye) -
-                                    body.GetScale().x,
-                                0.0)) +
-              " (to its surface)");
-
-  // Its orbit, about the Sun or its planet
-  std::optional<OrbitEllipse> orbit;
-  if (type == CelestrialBodyType::Moon) {
-    const auto &moon = static_cast<const Moon &>(body);
-    const Universe::MoonData &data = moon.GetData();
-    const double days = solarSystem->GetTime();
-    const double step =
-        360.0 / std::max(std::abs(data.meanLongitudeRate), 1e-9) / 2000.0;
-    const glm::dvec3 velocity = (moon.GetOrbitOffset(days + step) -
-                                 moon.GetOrbitOffset(days - step)) /
-                                (2.0 * step) * Universe::METRES_PER_UNIT /
-                                SECONDS_PER_DAY;
-    double planetMass = 0.0;
-    for (const NamedBody &other : namedBodies) {
-      if (other.parent.empty() && other.name == namedBody.parent)
-        planetMass = other.body->GetMass();
-    }
-    orbit = OsculatingEllipse(moon.GetOrbitOffset(days), velocity,
-                              G * (planetMass + mass));
-    if (orbit)
-      InfoRow("Orbital speed", Format("%.4g km/s", glm::length(velocity) / 1000.0));
-  } else if (namedBody.body != lightSource) {
-    const glm::dvec3 velocity = body.GetVelocity() - lightSource->GetVelocity();
-    orbit = OsculatingEllipse(body.GetBarycentre() - lightSource->GetBarycentre(),
-                              velocity,
-                              G * (lightSource->GetMass() + body.GetSystemMass()));
-    if (orbit)
-      InfoRow("Orbital speed", Format("%.4g km/s", glm::length(velocity) / 1000.0));
-  }
-  if (orbit) {
-    InfoRow("Semi-major axis", FormatLength(orbit->semiMajorAxis));
-    InfoRow("Eccentricity", Format("%.4f", orbit->eccentricity));
-    InfoRow("Orbital period", FormatDuration(orbit->period));
-  }
-  if (type == CelestrialBodyType::Moon) {
-    const Universe::MoonData &data = static_cast<const Moon &>(body).GetData();
-    InfoRow("Inclination", Format("%.3g degrees", data.inclination));
-    InfoRow("Geometric albedo", Format("%.2f", data.albedo));
-    InfoRow("Kind", std::string(data.regular ? "Regular" : "Irregular (captured)") +
-                        (data.synchronous ? ", keeps one face to its planet" : ""));
-  }
-  if (type == CelestrialBodyType::Comet) {
-    const auto &comet = static_cast<const Comet &>(body);
-    InfoRow("Perihelion", Format("%.4g AU", comet.GetData().perihelionDistance));
-    InfoRow("Activity", comet.GetActivity() < 0.01f
-                            ? std::string("None (too far from the Sun)")
-                            : Format("%.2f", comet.GetActivity()));
-    InfoRow("Period", Format("%.3g years", comet.GetPeriod() / 365.25));
-    InfoRow("Next perihelion",
-            FormatDate(comet.GetPerihelion(solarSystem->GetTime(), true)));
-  }
-  ImGui::EndTable();
-
-  if (type == CelestrialBodyType::Comet) {
-    // A comet only has its tails near the Sun: go to when it is nearest
-    const auto &comet = static_cast<const Comet &>(body);
-    const double days = solarSystem->GetTime();
-    // (Only within the dates the solar system is computed for)
-    const double previous = comet.GetPerihelion(days, false);
-    const double next = comet.GetPerihelion(days, true);
-    ImGui::BeginDisabled(previous < Universe::FIRST_VALID_DAY);
-    if (ImGui::Button("Previous perihelion"))
-      SetDate(previous);
-    ImGui::EndDisabled();
-    ImGui::SetItemTooltip(
-        "Go to the comet's last closest pass of the Sun before this date, "
-        "when its coma and tails are at their largest");
-    ImGui::SameLine();
-    ImGui::BeginDisabled(next > Universe::LAST_VALID_DAY);
-    if (ImGui::Button("Next perihelion"))
-      SetDate(next);
-    ImGui::EndDisabled();
-    ImGui::SetItemTooltip(
-        "Go to the comet's next closest pass of the Sun after this date, "
-        "when its coma and tails are at their largest");
+    const std::string message = saved ? "Saved " + path.filename().string() +
+                                            " in Pictures/Space Visualiser"
+                                      : "Couldn't save " + path.string();
+    std::cout << message << std::endl;
+    ShowToast(message, saved ? UI::Toasts::Kind::Success
+                             : UI::Toasts::Kind::Warning);
   }
 }
 
-void Application::RenderLandmarkInfo(const CatalogueLandmark &landmark) {
-  ImGui::Text("%s", landmark.name.c_str());
-  ImGui::SameLine();
-  ImGui::TextDisabled("(%s)", GetCatalogueKindName(landmark.kind));
-  ImGui::PushTextWrapPos(0.0f);
-  ImGui::TextDisabled("%s", landmark.description.c_str());
-  ImGui::PopTextWrapPos();
-  if (!ImGui::BeginTable("Info", 2, ImGuiTableFlags_SizingStretchProp))
-    return;
-  const double fromSun = glm::length(landmark.position); // pc
-  const glm::dvec3 camera = universeView.camera;
-  const double fromCamera = glm::distance(landmark.position, camera);
-  InfoRow("From the Sun", FormatLength(fromSun * PARSEC_IN_UNITS));
-  InfoRow("From the camera", FormatLength(fromCamera * PARSEC_IN_UNITS));
-  if (landmark.radius > 0.0f)
-    InfoRow("Radius", FormatLength(landmark.radius * PARSEC_IN_UNITS));
-  if (landmark.temperature > 0.0f)
-    InfoRow("Surface temperature", Format("%.0f K", landmark.temperature));
-  if (landmark.luminosity > 0.0f) {
-    const bool galaxy = landmark.kind == CatalogueKind::Galaxy;
-    InfoRow(galaxy ? "Luminosity (blue)" : "Luminosity (visual)",
-            Format("%.3g Suns", landmark.luminosity));
-    // Its apparent magnitude from the camera (V band; galaxies' from B)
-    const double absolute =
-        4.83 - 2.5 * std::log10((double)landmark.luminosity);
-    const double apparent =
-        absolute + 5.0 * std::log10(std::max(fromCamera, 1e-9) / 10.0);
-    InfoRow("Apparent magnitude", Format("%.1f (from the camera)", apparent));
-  }
-  ImGui::EndTable();
-
-  // A planetary system's planets: what is measured, and what was assumed
-  const ExoplanetRenderer *exoplanets =
-      universeRenderer != nullptr ? universeRenderer->GetExoplanets() : nullptr;
-  const PlanetarySystemEntry *system =
-      landmark.kind == CatalogueKind::PlanetarySystem && exoplanets != nullptr
-          ? exoplanets->Find(landmark.name)
-          : nullptr;
-  if (system == nullptr)
-    return;
-  ImGui::TextDisabled("Its star: %.0f K, %.3g solar radii, %.3g solar masses",
-                      system->starTemperature, system->starRadius,
-                      system->starMass);
-  if (!ImGui::BeginTable("Planets", 6,
-                         ImGuiTableFlags_SizingFixedFit |
-                             ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollX))
-    return;
-  for (const char *heading :
-       {"Planet", "Orbit (AU)", "Period", "Radius (Earths)", "Mass (Earths)",
-        "Temperature"})
-    ImGui::TableSetupColumn(heading);
-  ImGui::TableHeadersRow();
-  bool anyAssumed = false;
-  for (const Exoplanet &planet : system->planets) {
-    ImGui::TableNextRow();
-    auto Cell = [](const int column, const std::string &text,
-                   const bool assumed) {
-      ImGui::TableSetColumnIndex(column);
-      if (assumed)
-        ImGui::TextDisabled("%s*", text.c_str());
-      else
-        ImGui::TextUnformatted(text.c_str());
-    };
-    std::string name = planet.name;
-    if (name.rfind(system->host + " ", 0) == 0)
-      name = name.substr(system->host.size() + 1);
-    Cell(0, name, false);
-    if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("%s\nFound %d by %s\nEccentricity %.3f%s\nInclination %.1f degrees%s",
-                        planet.name.c_str(), planet.discoveryYear,
-                        planet.discoveryMethod.c_str(), planet.eccentricity,
-                        planet.assumedEccentricity ? " (assumed)" : "",
-                        planet.inclination,
-                        planet.assumedInclination ? " (assumed: random)" : "");
-    Cell(1, Format("%.4g", planet.semiMajorAxis), planet.assumedOrbit);
-    Cell(2, FormatDuration(planet.period * 86400.0), planet.assumedOrbit);
-    Cell(3, Format("%.3g", planet.radius), planet.assumedRadius);
-    Cell(4, planet.mass > 0.0f ? Format("%.3g", planet.mass) : "?", false);
-    Cell(5, Format("%.0f K", planet.temperature), planet.assumedTemperature);
-    anyAssumed |= planet.assumedOrbit || planet.assumedRadius ||
-                  planet.assumedTemperature;
-  }
-  ImGui::EndTable();
-  ImGui::PushTextWrapPos(0.0f);
-  if (anyAssumed)
-    ImGui::TextDisabled("* Not measured: estimated (radii from masses, "
-                        "temperatures from the star's light)");
-  ImGui::TextDisabled("How the planets look is an artist's impression from "
-                      "their sizes and temperatures.");
-  ImGui::PopTextWrapPos();
-}
 
 void Application::SetDate(const double daysSinceJ2000) {
   const double days = std::clamp(daysSinceJ2000, Universe::FIRST_VALID_DAY,
@@ -1962,137 +1421,6 @@ void Application::SetDate(const double daysSinceJ2000) {
   Universe::SetSolarSystemDate(*solarSystem, bodies, days);
 }
 
-void Application::RenderTimeControls() {
-  ImGui::SeparatorText("Time");
-
-  // Reverse, pause and play, the current state's button highlighted
-  auto StateButton = [](const bool active, auto &&draw) {
-    if (active)
-      ImGui::PushStyleColor(ImGuiCol_Button,
-                            ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-    const bool pressed = draw();
-    if (active)
-      ImGui::PopStyleColor();
-    return pressed;
-  };
-  if (StateButton(!paused && timeDirection < 0, [] {
-        return ImGui::ArrowButton("##Reverse", ImGuiDir_Left);
-      })) {
-    timeDirection = -1;
-    paused = false;
-  }
-  ImGui::SetItemTooltip("Run time backwards");
-  ImGui::SameLine();
-  if (StateButton(paused, [] {
-        return ImGui::Button("||##Pause", ImVec2(ImGui::GetFrameHeight(), 0.0f));
-      }))
-    paused = !paused;
-  ImGui::SetItemTooltip("Pause (Space)");
-  ImGui::SameLine();
-  if (StateButton(!paused && timeDirection > 0, [] {
-        return ImGui::ArrowButton("##Forward", ImGuiDir_Right);
-      })) {
-    timeDirection = 1;
-    paused = false;
-  }
-  ImGui::SetItemTooltip("Run time forwards");
-  ImGui::SameLine();
-  ImGui::TextDisabled("%s", FormatDate(solarSystem->GetTime()).c_str());
-
-  ImGui::SliderFloat("Time scale", &daysPerSecond, MIN_DAYS_PER_SECOND,
-                     MAX_DAYS_PER_SECOND, "%.3g days/s",
-                     ImGuiSliderFlags_Logarithmic);
-  ImGui::SetItemTooltip(", halves it and . doubles it. The planets move "
-                        "under their gravity in steps of an hour at most.");
-
-  // Jump to a date
-  if (dateInput[0] == '\0')
-    std::snprintf(dateInput.data(), dateInput.size(), "%.16s",
-                  FormatDate(solarSystem->GetTime()).c_str());
-  ImGui::SetNextItemWidth(ImGui::CalcTextSize("0000-00-00 00:00").x +
-                          ImGui::GetStyle().FramePadding.x * 2.0f);
-  bool go = ImGui::InputText("##Date", dateInput.data(), dateInput.size(),
-                             ImGuiInputTextFlags_EnterReturnsTrue);
-  ImGui::SetItemTooltip("A date to go to (UTC): YYYY-MM-DD or YYYY-MM-DD "
-                        "HH:MM, from 1800 to 2050 (the range the planets' "
-                        "orbital elements are valid for)");
-  ImGui::SameLine();
-  go |= ImGui::Button("Go##Date");
-  ImGui::SameLine();
-  if (ImGui::Button("Now")) {
-    SetDate(Universe::DaysSinceJ2000Now());
-    std::snprintf(dateInput.data(), dateInput.size(), "%.16s",
-                  FormatDate(solarSystem->GetTime()).c_str());
-    dateInputInvalid = false;
-  }
-  if (go) {
-    const std::optional<double> days = ParseDate(dateInput.data());
-    dateInputInvalid = !days.has_value();
-    if (days)
-      SetDate(*days);
-  }
-  if (dateInputInvalid) {
-    ImGui::SameLine();
-    ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "Not a date");
-  }
-}
-
-void Application::OnImGuiRender() {
-  if (applyDefaultLayout) {
-    ApplyDefaultLayout();
-    applyDefaultLayout = false;
-  }
-
-  // The scene's interface, once the scene has been rendered
-  if (loadStage >= LoadStage::LoadTextures) {
-    // GraphicsApp drew the viewport window this frame; reopen it to ask whether
-    // the cursor is over it, so scrolling and pinching work without clicking
-    // the viewport first, and to label the bodies over it
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    if (ImGui::Begin(mViewportName.c_str())) {
-      // (Not over the popups opened from it, such as a body's menu)
-      isViewportHovered = ImGui::IsWindowHovered(
-          ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_NoPopupHierarchy);
-      labelRects.clear();
-      if (sceneMode != SceneMode::SolarSystem) {
-        selectedBody.reset();
-        if (sceneMode == SceneMode::Galaxy && showLabels)
-          DrawGalaxyLabels();
-        if (sceneMode == SceneMode::Nebula && showLabels)
-          DrawNebulaLabels();
-        if (sceneMode == SceneMode::Stars && showLabels)
-          DrawStarLabels();
-        if ((sceneMode == SceneMode::BlackHole ||
-             sceneMode == SceneMode::Pulsar) &&
-            showLabels)
-          DrawCompactObjectLabels();
-      } else {
-        if (showLabels && IsSolarSystemShown())
-          DrawLabels();
-        landmarkLabelRects.clear();
-        if (showLabels)
-          DrawConstellationLabels();
-        if (showLabels && showUniverse && universeRenderer != nullptr) {
-          DrawUniverseLabels();
-          DrawExoplanetLabels();
-        }
-        DrawCrosshair();
-        // (A click on a landmark's label doesn't select a body behind it)
-        if (!UpdateLandmarkSelection() && IsSolarSystemShown())
-          UpdateBodySelection();
-      }
-    } else {
-      isViewportHovered = false;
-    }
-    ImGui::End();
-    ImGui::PopStyleVar();
-
-    RenderControlsPanel();
-  }
-
-  if (splashScreen != nullptr)
-    DrawSplashScreen();
-}
 
 void Application::DrawSplashScreen() {
   // Progress through the loading steps, the textures taking the most time
@@ -2129,31 +1457,6 @@ void Application::DrawSplashScreen() {
     break;
   }
   splashScreen->Draw(progress, status);
-}
-
-void Application::ApplyDefaultLayout() {
-  // Dahlia's dock space over the main window (the only root dock space)
-  ImGuiDockNode *dockSpace = nullptr;
-  for (const ImGuiStoragePair &pair : GImGui->DockContext.Nodes.Data) {
-    auto *node = (ImGuiDockNode *)pair.val_p;
-    if (node != nullptr && node->IsDockSpace() && node->IsRootNode())
-      dockSpace = node;
-  }
-  if (dockSpace == nullptr)
-    return;
-
-  // The controls panel on the left, the viewport filling the rest
-  const ImGuiID id = dockSpace->ID;
-  const ImVec2 size = dockSpace->Size;
-  ImGui::DockBuilderRemoveNode(id);
-  ImGui::DockBuilderAddNode(id, ImGuiDockNodeFlags_DockSpace);
-  ImGui::DockBuilderSetNodeSize(id, size);
-  ImGuiID left = 0, right = 0;
-  ImGui::DockBuilderSplitNode(id, ImGuiDir_Left, CONTROLS_PANEL_FRACTION, &left,
-                              &right);
-  ImGui::DockBuilderDockWindow("Space Visualiser", left);
-  ImGui::DockBuilderDockWindow(mViewportName.c_str(), right);
-  ImGui::DockBuilderFinish(id);
 }
 
 void Application::DrawLabels() {
@@ -2258,7 +1561,7 @@ void Application::DrawLabels() {
           ImVec2(point.x, point.y),
           namedBody.parent.empty() ? LABEL_DOT_RADIUS : LABEL_DOT_RADIUS * 0.7f,
           labelColour);
-    drawList->AddText(ImVec2(point.x + offset, point.y - fontSize * 0.5f),
+    UI::ShadowedText(drawList, ImVec2(point.x + offset, point.y - fontSize * 0.5f),
                       labelColour, namedBody.name.c_str());
   }
 
@@ -2308,7 +1611,7 @@ void Application::DrawLabels() {
     if (overlaps)
       continue;
     placed.push_back(rect);
-    drawList->AddText(ImVec2(point.x + offset, point.y - fontSize * 0.5f),
+    UI::ShadowedText(drawList, ImVec2(point.x + offset, point.y - fontSize * 0.5f),
                       smallBodyColour, body.name.c_str());
   }
 }
@@ -2418,12 +1721,20 @@ void Application::UpdateBodySelection() {
   }
 
   if (ImGui::BeginPopup(BODY_MENU)) {
+    UI::PushSemiBold();
     ImGui::TextUnformatted(namedBody.name.c_str());
-    if (!namedBody.parent.empty())
-      ImGui::TextDisabled("Moon of %s", namedBody.parent.c_str());
+    UI::PopFont();
+    ImGui::TextDisabled("%s", GetBodyKind(namedBody).c_str());
     ImGui::Separator();
-    if (ImGui::MenuItem("Go to object"))
-      MoveTo(namedBody.body, GO_TO_ZOOM * GetOuterRadius(*namedBody.body));
+    const bool following =
+        followBody == namedBody.body ||
+        (isTravelling && travelBody == namedBody.body);
+    if (ImGui::MenuItem(ICON_GO_TO "  Go to", nullptr, false, !following))
+      GoToBody(*selectedBody);
+    if (ImGui::MenuItem(ICON_INFO "  Show details"))
+      SelectBody(*selectedBody);
+    if (ImGui::MenuItem(ICON_BOOKMARK_PLUS "  Bookmark this view"))
+      AddBookmark(namedBody.name);
     ImGui::EndPopup();
   }
 }
@@ -2558,109 +1869,6 @@ void Application::RenderGalaxyTest(DH::CommandList &cmd, FrameUniforms &frame) {
                          GalaxyView{glm::vec3(-cameraOrigin), pixelAngle});
 }
 
-void Application::RenderGalaxyControls() {
-  if (!ImGui::CollapsingHeader("Galaxy", ImGuiTreeNodeFlags_DefaultOpen))
-    return;
-
-  GalaxyParameters &p = galaxyRenderer->parameters;
-  ImGui::Checkbox("Show labels (L)", &showLabels);
-  ImGui::SliderFloat("Brightness", &p.brightness, 0.05f, 50.0f, "%.2f",
-                     ImGuiSliderFlags_Logarithmic);
-  ImGui::SliderFloat("Star brightness", &p.starBrightness, 0.01f, 100.0f,
-                     "%.2f", ImGuiSliderFlags_Logarithmic);
-  ImGui::SliderFloat("Bulge glow", &p.bulgeGlow, 0.0f, 10.0f);
-  ImGui::SliderFloat("Disc glow", &p.discGlow, 0.0f, 10.0f);
-  ImGui::SliderFloat("Arm glow", &p.armGlow, 0.0f, 5.0f);
-  ImGui::SliderFloat("Nebulae", &p.nebulaGlow, 0.0f, 5.0f);
-  ImGui::SetItemTooltip(
-      "Brightness of the H II regions (glowing hydrogen) along the arms");
-  if (!p.companions.empty())
-    ImGui::SliderFloat("Companions", &p.companionGlow, 0.0f, 5.0f);
-  ImGui::SliderFloat("Dust", &p.dustDepth, 0.0f, 10.0f);
-  ImGui::SetItemTooltip(
-      "Optical depth of the dust seen face-on through an arm (0 for none)");
-  ImGui::SliderFloat("Dust thickness", &p.dustScaleHeight, 20.0f, 500.0f,
-                     "%.0f pc");
-
-  // The glow follows these straight away; the stars are placed again when a
-  // slider is let go
-  ImGui::SeparatorText("Shape");
-  bool regenerate = false;
-  auto Reshape = [&regenerate]() {
-    regenerate |= ImGui::IsItemDeactivatedAfterEdit();
-  };
-  ImGui::SliderFloat("Bar angle", &p.barAngle, 0.0f, 90.0f, "%.0f deg");
-  Reshape();
-  ImGui::SetItemTooltip("From the +x axis (in the Milky Way, the line between "
-                        "the Sun and the galactic centre)");
-  ImGui::SliderFloat("Bar share", &p.barShare, 0.0f, 1.0f);
-  Reshape();
-  ImGui::SetItemTooltip(
-      "The bar's share of the central light (the rest is in a round bulge)");
-  ImGui::SliderFloat("Bar length", &p.barHalfLength, 1000.0f, 8000.0f,
-                     "%.0f pc");
-  Reshape();
-  ImGui::SliderFloat("Peanut", &p.peanut, 0.0f, 3.0f);
-  Reshape();
-  ImGui::SetItemTooltip("How much the bar thickens towards its ends (seen "
-                        "edge-on, a boxy/peanut bulge)");
-  ImGui::SliderFloat("Long bar", &p.longBarShare, 0.0f, 1.0f);
-  Reshape();
-  ImGui::SetItemTooltip("A long, thin bar's share of the bar's light (0 for "
-                        "none)");
-  ImGui::SliderInt("Arms", &p.armCount, 2, 8);
-  Reshape();
-  ImGui::SliderFloat("Arm pitch", &p.armPitch, 5.0f, 30.0f, "%.1f deg");
-  Reshape();
-  ImGui::SliderFloat("Arm start", &p.armRadius, 500.0f, 10000.0f, "%.0f pc");
-  Reshape();
-  ImGui::SetItemTooltip("Where the major arms leave the ends of the bar");
-  ImGui::SliderFloat("Minor arms", &p.minorArmStrength, 0.0f, 1.0f);
-  Reshape();
-  ImGui::SetItemTooltip(
-      "The minor arms' young stars, relative to the major arms'");
-  ImGui::SliderFloat("Arm width", &p.armWidth, 100.0f, 1500.0f, "%.0f pc");
-  Reshape();
-  ImGui::SliderFloat("Spur", &p.spurStrength, 0.0f, 2.0f);
-  Reshape();
-  ImGui::SetItemTooltip("A short arm segment (in the Milky Way, the Local "
-                        "Arm), relative to the arms (0 for none)");
-  ImGui::SliderFloat("Warp", &p.warpAmplitude, -3000.0f, 3000.0f, "%.0f pc");
-  Reshape();
-  ImGui::SetItemTooltip("How far the disc's edge bends out of the plane");
-  ImGui::SliderFloat("Flare length", &p.flareLength, 0.0f, 30000.0f,
-                     "%.0f pc");
-  Reshape();
-  ImGui::SetItemTooltip("The outer disc's thickness grows by e over this (0 "
-                        "for no flare)");
-  ImGui::SliderFloat("Disc scale length", &p.discScaleLength, 1000.0f, 8000.0f,
-                     "%.0f pc");
-  Reshape();
-  ImGui::SliderFloat("Ring radius", &p.ringRadius, 1000.0f, 20000.0f,
-                     "%.0f pc");
-  Reshape();
-  ImGui::SliderFloat("Ring strength", &p.ringStrength, 0.0f, 3.0f);
-  Reshape();
-  ImGui::SetItemTooltip("A ring of young stars, nebulae and dust, relative to "
-                        "the arms (0 for none)");
-  ImGui::SliderFloat("Disc thickness", &p.discScaleHeight, 50.0f, 1000.0f,
-                     "%.0f pc");
-  Reshape();
-  ImGui::SliderInt("Stars", &p.starCount, 1000, 2000000, "%d",
-                   ImGuiSliderFlags_Logarithmic);
-  Reshape();
-
-  if (ImGui::Button("Defaults")) {
-    p = GetGalaxyPreset(galaxyType).parameters;
-    regenerate = true;
-  }
-  ImGui::SameLine();
-  ImGui::TextDisabled("%zu stars", galaxyRenderer->GetStarCount());
-
-  if (regenerate)
-    galaxyRenderer->Regenerate();
-}
-
 void Application::DrawGalaxyLabels() {
   const glm::vec2 origin = GetViewportImageOrigin();
   const glm::vec2 size((float)mViewportFramebuffer->GetWidth(),
@@ -2685,7 +1893,7 @@ void Application::DrawGalaxyLabels() {
     const ImU32 colour = IM_COL32(220, 220, 220, 210);
     drawList->AddCircle(ImVec2(point.x, point.y), LABEL_DOT_RADIUS * 1.6f,
                         colour, 0, 1.5f);
-    drawList->AddText(ImVec2(point.x + LABEL_DOT_RADIUS * 1.6f + 4.0f,
+    UI::ShadowedText(drawList, ImVec2(point.x + LABEL_DOT_RADIUS * 1.6f + 4.0f,
                              point.y - fontSize * 0.5f),
                       colour, name.c_str());
   }
@@ -2761,7 +1969,7 @@ void Application::DrawCompactObjectLabels() {
     const float discPixels =
         radius / clip.w * projectionMatrix[1][1] * 0.5f * size.y;
     const float offset = std::max(discPixels, LABEL_DOT_RADIUS * 2.5f) + 4.0f;
-    drawList->AddText(ImVec2(point.x + offset, point.y - fontSize * 0.5f),
+    UI::ShadowedText(drawList, ImVec2(point.x + offset, point.y - fontSize * 0.5f),
                       IM_COL32(220, 220, 220, 210), star.name.c_str());
   }
 }
@@ -2801,324 +2009,6 @@ void Application::RenderCompactObjectTest(DH::CommandList &cmd,
                                     GetPixelAngle(COMPACT_OBJECT_FOV)});
 }
 
-void Application::RenderCompactObjectControls() {
-  CompactObjectParameters &p = GetCompactObjectRenderer().parameters;
-  const bool isPulsar = p.type == CompactObjectType::NeutronStar;
-  if (!ImGui::CollapsingHeader(isPulsar ? "Pulsar" : "Black hole",
-                               ImGuiTreeNodeFlags_DefaultOpen))
-    return;
-  // A switch for one of the feeding's details, with its tooltip; its sliders
-  // follow between BeginDisabled(!show) and EndDisabled
-  const auto feature = [](const char *label, bool &show, const char *tooltip) {
-    ImGui::Checkbox(label, &show);
-    ImGui::SetItemTooltip("%s", tooltip);
-    ImGui::BeginDisabled(!show);
-  };
-
-  // The systems of this kind of object: alone, binaries and triples
-  const CompactSystemType system = GetCompactSystemType();
-  if (ImGui::BeginCombo("System##Compact",
-                        GetCompactSystemPreset(system).name.c_str())) {
-    for (size_t i = 0; i < (size_t)CompactSystemType::Count; i++) {
-      const CompactSystemType type = (CompactSystemType)i;
-      if (IsBlackHoleSystem(type) == isPulsar)
-        continue;
-      const bool selected = type == system;
-      if (ImGui::Selectable(GetCompactSystemPreset(type).name.c_str(),
-                            selected) &&
-          !selected) {
-        SetCompactSystemType(type);
-        ImGui::EndCombo();
-        return;
-      }
-      if (selected)
-        ImGui::SetItemDefaultFocus();
-    }
-    ImGui::EndCombo();
-  }
-  ImGui::Checkbox("Show labels (L)", &showLabels);
-
-  ImGui::SliderFloat("Brightness", &p.brightness, 0.05f, 20.0f, "%.2f",
-                     ImGuiSliderFlags_Logarithmic);
-  ImGui::SliderFloat("Bloom", &p.bloom, 0.0f, 2.0f);
-  ImGui::SetItemTooltip(
-      "The glow around the brightest light, as scattered in a camera's lens");
-  ImGui::SliderFloat("Bloom spread", &p.bloomSpread, 0.0f, 1.0f);
-  ImGui::SetItemTooltip(
-      "0 keeps the glow tight around the light, 1 spreads it into a wide halo");
-  ImGui::ColorEdit3("Bloom tint", &p.bloomTint.x, ImGuiColorEditFlags_NoInputs);
-  ImGui::SliderFloat("Time scale", &p.timeScale, 0.0f, 50.0f, "%.1f",
-                     ImGuiSliderFlags_Logarithmic);
-  ImGui::SetItemTooltip(
-      "How fast the disc turns and the jets flow (the time light takes to "
-      "cross a Schwarzschild radius, per second)");
-  ImGui::SliderFloat("Gravitational redshift", &p.gravitationalRedshift, 0.0f,
-                     1.0f);
-  ImGui::SetItemTooltip("Light from close to the %s loses energy climbing out "
-                        "of its gravity (0 for none)",
-                        isPulsar ? "neutron star" : "black hole");
-
-  if (isPulsar) {
-    ImGui::SeparatorText("Neutron star");
-    ImGui::SliderFloat("Spin period", &p.spinPeriod, 0.1f, 10.0f, "%.2f s",
-                       ImGuiSliderFlags_Logarithmic);
-    ImGui::SetItemTooltip(
-        "Real seconds per turn (real pulsars turn in milliseconds to seconds)");
-    ImGui::SliderFloat("Magnetic tilt", &p.magneticTilt, 0.0f, 90.0f,
-                       "%.0f deg");
-    ImGui::SetItemTooltip(
-        "Between the spin and magnetic axes: the beams sweep round a cone this "
-        "wide, and the pulsar flashes as one passes the camera");
-    ImGui::SliderFloat("Star brightness", &p.starBrightness, 0.05f, 20.0f,
-                       "%.2f", ImGuiSliderFlags_Logarithmic);
-    ImGui::SliderFloat("Surface detail", &p.surfaceDetail, 0.0f, 2.0f, "%.2f");
-    ImGui::SetItemTooltip("The bright veins and cells of the boiling plasma on "
-                          "its surface (0 for a smooth surface)");
-    ImGui::SliderFloat("Glare", &p.glareBrightness, 0.0f, 10.0f, "%.2f");
-    ImGui::SetItemTooltip("Its light scattered in the camera's lens: a white "
-                          "glow at its limb in a wide blue halo");
-    ImGui::SliderFloat("Glare size", &p.glareSize, 0.2f, 4.0f, "%.2f",
-                       ImGuiSliderFlags_Logarithmic);
-    ImGui::SliderFloat("Hot spots", &p.hotSpotBrightness, 0.0f, 30.0f, "%.1f");
-    ImGui::SetItemTooltip(
-        "The magnetic poles, where gas falling along the field lines lands");
-    ImGui::SliderFloat("Hot spot size", &p.hotSpotSize, 2.0f, 40.0f,
-                       "%.0f deg");
-    ImGui::SliderFloat("Beam brightness", &p.beamBrightness, 0.0f, 10.0f,
-                       "%.2f");
-    ImGui::SetItemTooltip("The beams of radiation from the magnetic poles "
-                          "(radio to X-rays, in false colour)");
-    ImGui::SliderFloat("Beam width", &p.beamWidth, 1.0f, 30.0f, "%.1f deg");
-    ImGui::SliderFloat("Beam length", &p.beamLength, 5.0f, 200.0f, "%.0f r_s");
-    ImGui::SliderFloat("Magnetosphere", &p.magnetosphere, 0.0f, 3.0f, "%.2f");
-    ImGui::SetItemTooltip(
-        "Plasma glowing along the magnetic field lines (0 for none)");
-    ImGui::SliderFloat("Star radius", &p.starRadius, 1.6f, 6.0f, "%.2f r_s");
-    ImGui::SetItemTooltip(
-        "12 km for 1.4 solar masses is 2.9 Schwarzschild radii. Light bends "
-        "round it, so more than half of it is seen.");
-    feature("Accretion curtains", p.showCurtains,
-            "Gas lifted from the disc's inner edge along the magnetic field "
-            "lines, streaming down onto the poles and landing in arcs round "
-            "them (only with a disc)");
-    ImGui::SliderFloat("Curtain brightness", &p.curtainBrightness, 0.0f, 5.0f,
-                       "%.2f");
-    ImGui::EndDisabled();
-  }
-
-  ImGui::SeparatorText("Accretion disc");
-  ImGui::Checkbox("Show disc", &p.showDisc);
-  ImGui::BeginDisabled(!p.showDisc);
-  int discModel = (int)p.discModel;
-  if (ImGui::Combo("Disc model", &discModel, "Thin sheet\0Volumetric\0"))
-    p.discModel = (DiscModel)discModel;
-  ImGui::SetItemTooltip(
-      "Thin sheet: infinitely thin, with hard edges (fastest).\n"
-      "Volumetric: a flared slab of gas, soft-edged and glowing edge-on "
-      "(slower).");
-  ImGui::BeginDisabled(p.discModel != DiscModel::Volumetric);
-  ImGui::SliderFloat("Thickness", &p.discThickness, 0.005f, 0.15f, "%.3f",
-                     ImGuiSliderFlags_Logarithmic);
-  ImGui::SetItemTooltip("The gas's scale height, as a fraction of the radius");
-  ImGui::EndDisabled();
-  ImGui::SliderFloat("Doppler beaming", &p.dopplerBeaming, 0.0f, 1.0f);
-  ImGui::SetItemTooltip(
-      "The side of the disc turning towards the camera is brighter and bluer, "
-      "the other side dimmer and redder.\n"
-      "0 shows the disc as if it weren't moving (as Interstellar did), 1 as it "
-      "would be seen.");
-  ImGui::SliderFloat("Temperature", &p.discTemperature, 2000.0f, 30000.0f,
-                     "%.0f K", ImGuiSliderFlags_Logarithmic);
-  ImGui::SetItemTooltip(
-      "The disc's hottest gas, just outside its inner edge, as it is emitted");
-  ImGui::SliderFloat("Disc brightness", &p.discBrightness, 0.05f, 20.0f, "%.2f",
-                     ImGuiSliderFlags_Logarithmic);
-  ImGui::SliderFloat("Brightness falloff", &p.discFalloff, 0.5f, 4.0f, "%.2f");
-  ImGui::SetItemTooltip("How fast the disc dims outwards: 4 as it would be "
-                        "seen (T^4), less for a broader, more even disc");
-  ImGui::SliderFloat("Colour saturation", &p.discSaturation, 0.0f, 4.0f);
-  ImGui::SetItemTooltip("1 is a blackbody's colour at the gas's temperature, 0 "
-                        "white (as in Interstellar), more than 1 more vivid (as "
-                        "in artists' impressions)");
-  ImGui::SliderFloat("Opacity", &p.discOpacity, 0.0f, 1.0f);
-  ImGui::SliderFloat("Turbulence", &p.discTurbulence, 0.0f, 1.0f);
-  ImGui::SliderFloat("Inner radius", &p.discInnerRadius, 1.5f, 20.0f,
-                     "%.2f r_s");
-  ImGui::SetItemTooltip(
-      isPulsar ? "Where the star's magnetic field takes over from the disc"
-               : "3 Schwarzschild radii is the innermost stable orbit, inside "
-                 "which gas falls in");
-  ImGui::SliderFloat("Outer radius", &p.discOuterRadius, 4.0f, 60.0f,
-                     "%.1f r_s");
-  const bool hasDonor =
-      !p.companions.empty() && p.companions.front().fillsRocheLobe;
-  ImGui::BeginDisabled(!hasDonor);
-  feature("Spiral arms", p.showDiscSpirals,
-          "Two spiral arms of denser, hotter gas raised in the outer disc by "
-          "the donor star's tide, turning with its orbit (with a donor only)");
-  ImGui::SliderFloat("Spiral strength", &p.discSpirals, 0.0f, 3.0f, "%.2f");
-  ImGui::SliderFloat("Spiral winding", &p.discSpiralWinding, 0.5f, 6.0f,
-                     "%.2f");
-  ImGui::SetItemTooltip("How tightly the arms wind round the disc");
-  ImGui::EndDisabled();
-  ImGui::EndDisabled();
-  ImGui::BeginDisabled(p.discModel != DiscModel::ThinSheet);
-  feature("Raised rim", p.showDiscRim,
-          "The disc's outer edge, puffed up into a glowing rim lit by the "
-          "X-rays from its middle (a thin sheet disc only: a volumetric "
-          "disc has its own thickness)");
-  ImGui::SliderFloat("Rim height", &p.discRimHeight, 0.01f, 0.25f, "%.3f");
-  ImGui::SetItemTooltip("Its half height, as a fraction of its radius");
-  ImGui::EndDisabled();
-  ImGui::EndDisabled();
-  feature("Corona", p.showCorona,
-          "Hot gas above the disc's middle, glowing blue-white");
-  ImGui::SliderFloat("Corona brightness", &p.coronaBrightness, 0.0f, 5.0f,
-                     "%.2f");
-  ImGui::SliderFloat("Corona size", &p.coronaSize, 0.5f, 20.0f, "%.1f r_s",
-                     ImGuiSliderFlags_Logarithmic);
-  ImGui::EndDisabled();
-  ImGui::EndDisabled();
-
-  ImGui::SeparatorText("Jets");
-  ImGui::Checkbox("Show jets", &p.showJets);
-  ImGui::SetItemTooltip("Relativistic jets from the poles of the spin axis, "
-                        "glowing in X-rays (shown in false colour)");
-  ImGui::BeginDisabled(!p.showJets);
-  ImGui::SliderFloat("Jet brightness", &p.jetBrightness, 0.01f, 10.0f, "%.2f",
-                     ImGuiSliderFlags_Logarithmic);
-  ImGui::SliderFloat("Jet speed", &p.jetSpeed, 0.0f, 0.99f, "%.2f c");
-  ImGui::SetItemTooltip(
-      "The jets' gas's speed: the faster, the brighter the jet coming towards "
-      "the camera and the fainter the other");
-  ImGui::SliderFloat("Opening angle", &p.jetOpeningAngle, 0.5f, 15.0f,
-                     "%.1f deg");
-  ImGui::SliderFloat("Jet length", &p.jetLength, 10.0f, 200.0f, "%.0f r_s");
-  ImGui::EndDisabled();
-
-  if (!p.companions.empty()) {
-    ImGui::SeparatorText("Companion stars");
-    ImGui::Checkbox("Show companions", &p.showCompanions);
-    ImGui::SetItemTooltip(
-        "The stars orbiting it. Not to scale: a real X-ray binary's stars are "
-        "hundreds of thousands of Schwarzschild radii apart.");
-    ImGui::BeginDisabled(!p.showCompanions);
-    ImGui::SliderFloat("Orbit speed", &p.orbitTimeScale, 0.0f, 5000.0f,
-                       "%.0f", ImGuiSliderFlags_Logarithmic);
-    ImGui::SetItemTooltip(
-        "How fast the companions orbit (the time light takes to cross a "
-        "Schwarzschild radius, per second)");
-    ImGui::SliderFloat("Star colour saturation", &p.companionSaturation, 0.0f,
-                       6.0f, "%.2f");
-    ImGui::SetItemTooltip(
-        "The companions' colours and their stream's: a blackbody's (1), or "
-        "more vivid (as artists' impressions draw them)");
-    const bool donor = p.companions.front().fillsRocheLobe;
-    if (donor) {
-      ImGui::SliderFloat("Stream brightness", &p.streamBrightness, 0.0f, 5.0f,
-                         "%.2f");
-      ImGui::SetItemTooltip(
-          "The gas the companion spills through the inner Lagrange point "
-          "(L1), bent along the orbit as it falls onto the disc, and the hot "
-          "spot where it strikes the disc's edge (0 for none)");
-      ImGui::SliderFloat("Stream width", &p.streamWidth, 0.2f, 6.0f,
-                         "%.2f r_s");
-      ImGui::SliderFloat("Stream temperature", &p.streamTemperature, 3000.0f,
-                         40000.0f, "%.0f K", ImGuiSliderFlags_Logarithmic);
-      ImGui::SliderFloat("Stream opacity", &p.streamOpacity, 0.0f, 0.95f);
-      ImGui::BeginDisabled(!p.showDisc || p.streamBrightness <= 0.0f);
-      ImGui::BeginDisabled(p.discModel != DiscModel::ThinSheet);
-      feature("Stream shock and spray", p.showStreamShock,
-              "Where the stream strikes the disc's rim: a hot, flickering "
-              "shock that swells the rim and throws plumes of gas out of the "
-              "disc's plane (a thin sheet disc only)");
-      ImGui::SliderFloat("Shock strength", &p.streamShock, 0.0f, 3.0f, "%.2f");
-      ImGui::EndDisabled();
-      ImGui::EndDisabled();
-      feature("Stream overflow", p.showStreamOverflow,
-              "Some of the stream's gas skims over the rim and across the "
-              "disc's face, curving inwards");
-      ImGui::SliderFloat("Overflow strength", &p.streamOverflow, 0.0f, 3.0f,
-                         "%.2f");
-      ImGui::EndDisabled();
-      ImGui::EndDisabled();
-      feature("Accelerating stream", p.showStreamAcceleration,
-              "The stream's gas speeds up as it falls, its clumps drawn out "
-              "further down");
-      ImGui::SliderFloat("Acceleration", &p.streamAcceleration, 0.5f, 20.0f,
-                         "%.1f", ImGuiSliderFlags_Logarithmic);
-      ImGui::EndDisabled();
-      ImGui::BeginDisabled(!p.showDisc);
-      feature("Disc shadow", p.showDiscShadow,
-              "The disc's rim shades a band round the donor's middle from "
-              "the X-rays, leaving it cooler and dimmer");
-      ImGui::SliderFloat("Shadow depth", &p.discShadow, 0.0f, 1.0f, "%.2f");
-      ImGui::EndDisabled();
-      ImGui::EndDisabled();
-      feature("Nose glow", p.showNoseGlow,
-              "The donor's nose glows hotter where its gas is squeezed "
-              "through L1, with flames rising from it");
-      ImGui::SliderFloat("Nose brightness", &p.noseGlow, 0.0f, 3.0f, "%.2f");
-      ImGui::EndDisabled();
-    }
-    feature("Stellar wind", p.showWind,
-            "A faint haze of gas blown off the (first) companion in streamers, "
-            "focused towards the compact object, as a hot star's is");
-    ImGui::SliderFloat("Wind brightness", &p.windBrightness, 0.0f, 3.0f,
-                       "%.2f");
-    ImGui::SliderFloat("Wind focus", &p.windFocus, 0.0f, 6.0f, "%.2f");
-    ImGui::SetItemTooltip("How much more of it is blown towards the compact "
-                          "object (0 for an even wind all round)");
-    ImGui::EndDisabled();
-    for (size_t i = 0; i < std::min(p.companions.size(), MAX_COMPANION_STARS);
-         i++) {
-      CompanionStar &star = p.companions[i];
-      ImGui::PushID((int)i);
-      ImGui::TextDisabled("%s", star.name.c_str());
-      ImGui::SliderFloat("Temperature", &star.temperature, 2500.0f, 50000.0f,
-                         "%.0f K", ImGuiSliderFlags_Logarithmic);
-      ImGui::SliderFloat("Brightness", &star.brightness, 0.0f, 5.0f, "%.2f");
-      ImGui::SliderFloat("Mass", &star.mass, 0.05f, 60.0f, "%.2f suns",
-                         ImGuiSliderFlags_Logarithmic);
-      ImGui::SetItemTooltip("Its mass sets its orbit's speed and, for a "
-                            "donor, the shape of its Roche lobe");
-      ImGui::SliderFloat("Separation", &star.separation, 20.0f, 800.0f,
-                         "%.0f r_s", ImGuiSliderFlags_Logarithmic);
-      if (star.fillsRocheLobe) {
-        ImGui::SliderFloat("Roche lobe fill", &star.rocheFill, 0.5f, 1.0f,
-                           "%.2f");
-        ImGui::SetItemTooltip(
-            "How far its nose reaches towards L1: at 1 it fills its Roche "
-            "lobe, pulled into a teardrop, and spills gas onto the disc");
-      } else {
-        ImGui::SliderFloat("Radius", &star.radius, 0.5f, 60.0f, "%.1f r_s",
-                           ImGuiSliderFlags_Logarithmic);
-      }
-      ImGui::SliderFloat("X-ray heating", &star.irradiation, 0.0f, 2.0f,
-                         "%.2f");
-      ImGui::SetItemTooltip(
-          "How much the X-rays from close to the compact object heat the "
-          "side of the star facing it");
-      ImGui::PopID();
-    }
-    ImGui::EndDisabled();
-  }
-
-  ImGui::SeparatorText("Sky");
-  ImGui::SliderFloat("Stars", &p.starFieldBrightness, 0.0f, 10.0f, "%.2f");
-  ImGui::SetItemTooltip("The sharp stars drawn over the sky (crowding into the "
-                        "Milky Way's band)");
-  ImGui::SliderFloat("Milky Way", &p.skyBrightness, 0.0f, 5.0f, "%.2f");
-  ImGui::SetItemTooltip("The sky's glow: the Milky Way's band, its dust and "
-                        "nebulae, and distant galaxies");
-  ImGui::SliderFloat("Resolution", &p.renderScale, 0.25f, 1.0f, "%.2f");
-  ImGui::SetItemTooltip(
-      "The fraction of the viewport's resolution the light rays are traced at");
-
-  if (ImGui::Button("Defaults"))
-    p = GetCompactSystemPreset(system).parameters;
-}
-
 Application::CameraState Application::GetNebulaOverview(const NebulaType type) {
   const NebulaPreset &preset = GetNebulaPreset(type);
   CameraState state;
@@ -3152,84 +2042,6 @@ void Application::RenderNebulaTest(DH::CommandList &cmd, FrameUniforms &frame,
                          NebulaView{glm::vec3(-cameraOrigin), pixelAngle});
 }
 
-void Application::RenderNebulaControls() {
-  if (!ImGui::CollapsingHeader("Nebula", ImGuiTreeNodeFlags_DefaultOpen))
-    return;
-
-  NebulaParameters &p = nebulaRenderer->parameters;
-  const NebulaParameters &defaults = GetNebulaPreset(nebulaType).parameters;
-  const bool isRemnant = p.kind == NebulaKind::SupernovaRemnant;
-  const bool isShell = p.kind == NebulaKind::SupernovaShell;
-  const bool isEmission =
-      p.kind == NebulaKind::HIIRegion || p.kind == NebulaKind::EmissionNebula;
-  ImGui::Checkbox("Show labels (L)", &showLabels);
-  ImGui::SliderFloat("Brightness", &p.brightness, 0.05f, 20.0f, "%.2f",
-                     ImGuiSliderFlags_Logarithmic);
-  ImGui::SliderFloat("Bloom", &p.bloom, 0.0f, 2.0f);
-
-  ImGui::SeparatorText("Emission");
-  ImGui::Checkbox("Hubble palette", &p.hubblePalette);
-  ImGui::SetItemTooltip(
-      "Show the emission lines as in many of Hubble's images: [S II] as red, "
-      "hydrogen as green and [O III] as blue.\n"
-      "Otherwise they are shown in their own colours.");
-  ImGui::SliderFloat("Hydrogen", &p.hydrogen, 0.0f, 3.0f);
-  ImGui::SetItemTooltip(
-      "H-alpha (red) and H-beta (blue-green), from hydrogen atoms recombining");
-  ImGui::SliderFloat("Oxygen", &p.oxygen, 0.0f, 3.0f);
-  ImGui::SetItemTooltip("[O III] (green-blue), from doubly ionised oxygen: "
-                        "where the light ionising the gas is hardest");
-  ImGui::SliderFloat("Nitrogen and sulphur", &p.sulphur, 0.0f, 3.0f);
-  ImGui::SetItemTooltip("[N II] and [S II] (deep red)");
-  if (isRemnant || isEmission) {
-    ImGui::SliderFloat(isRemnant ? "Synchrotron" : "Scattered starlight",
-                       &p.continuum, 0.0f, 3.0f);
-    ImGui::SetItemTooltip(
-        isRemnant ? "The blue-white glow of electrons spiralling in the "
-                    "magnetic field, spun up by the pulsar"
-                  : "The stars' light scattered off the dust (blue)");
-  }
-  ImGui::SliderFloat("Dust", &p.dust, 0.0f, 4.0f);
-  ImGui::SetItemTooltip(
-      "How much the dust dims (and reddens) what is behind it");
-
-  ImGui::SeparatorText("Structure");
-  // The nebulae range from a fraction of a parsec across to tens of parsecs:
-  // the scales of their structure are set about their presets'
-  ImGui::SliderFloat("Detail", &p.detail, 0.25f * defaults.detail,
-                     4.0f * defaults.detail, "%.3g",
-                     ImGuiSliderFlags_Logarithmic);
-  ImGui::SetItemTooltip("Larger for finer structure in the gas");
-  ImGui::SliderFloat("Turbulence", &p.turbulence, 0.0f,
-                     4.0f * defaults.turbulence, "%.3g pc");
-  if (isRemnant) {
-    ImGui::SliderFloat("Filaments", &p.filaments, 0.0f, 3.0f);
-    ImGui::SliderFloat("Filament sharpness", &p.filamentSharpness, 2.0f, 30.0f,
-                       "%.0f");
-  } else if (isShell) {
-    ImGui::SliderFloat("Filaments", &p.filaments, 0.0f, 3.0f);
-    ImGui::SetItemTooltip("The glow of the gas the shock has swept up");
-    ImGui::SliderFloat("Sheet sharpness", &p.filamentSharpness, 20.0f, 200.0f,
-                       "%.0f", ImGuiSliderFlags_Logarithmic);
-    ImGui::SetItemTooltip(
-        "How thin the shock's sheet is (its radius over its thickness): its "
-        "folds seen edge on are the filaments");
-  } else if (p.kind == NebulaKind::EmissionNebula) {
-    ImGui::SliderFloat("Wisps", &p.filaments, 0.0f, 1.0f);
-    ImGui::SetItemTooltip(
-        "How much of the gas is drawn out into wisps rather than clumps");
-    ImGui::SliderFloat("Wisp sharpness", &p.filamentSharpness, 1.0f, 12.0f,
-                       "%.1f");
-  }
-  ImGui::SliderFloat("Stars", &p.starFieldBrightness, 0.0f, 10.0f, "%.2f");
-  ImGui::SliderFloat("Resolution", &p.renderScale, 0.25f, 1.0f, "%.2f");
-  ImGui::SetItemTooltip(
-      "The fraction of the viewport's resolution the gas is raymarched at");
-
-  if (ImGui::Button("Defaults"))
-    p = GetNebulaPreset(nebulaType).parameters;
-}
-
 void Application::DrawNebulaLabels() {
   const glm::vec2 origin = GetViewportImageOrigin();
   const glm::vec2 size((float)mViewportFramebuffer->GetWidth(),
@@ -3250,7 +2062,7 @@ void Application::DrawNebulaLabels() {
     const ImU32 colour = IM_COL32(220, 220, 220, 210);
     const float ringRadius = LABEL_DOT_RADIUS * 2.5f;
     drawList->AddCircle(ImVec2(point.x, point.y), ringRadius, colour, 0, 1.5f);
-    drawList->AddText(
+    UI::ShadowedText(drawList, 
         ImVec2(point.x + ringRadius + 4.0f, point.y - fontSize * 0.5f), colour,
         star.name.c_str());
   }
@@ -3291,72 +2103,6 @@ void Application::RenderStarTest(DH::CommandList &cmd, FrameUniforms &frame) {
       StarSystemView{cameraOrigin, GetPixelAngle(STAR_FOV)});
 }
 
-void Application::RenderStarControls() {
-  if (!ImGui::CollapsingHeader("Stars", ImGuiTreeNodeFlags_DefaultOpen))
-    return;
-
-  StarSystemRenderer &renderer = *starSystemRenderer;
-  const StarSystemPreset &system = renderer.GetSystem();
-  ImGui::Checkbox("Show labels (L)", &showLabels);
-  ImGui::SliderFloat("Brightness", &renderer.brightness, 1e-4f, 1e8f, "%.3g",
-                     ImGuiSliderFlags_Logarithmic);
-  ImGui::SetItemTooltip("The exposure: in visible light, stars' surfaces range "
-                        "from millions of times fainter than the Sun's "
-                        "(brown dwarfs, which give out almost all their light "
-                        "in the infrared) to tens of times brighter "
-                        "(blue stars and white dwarfs)");
-  ImGui::SliderFloat("Bloom", &renderer.bloom, 0.0f, 2.0f);
-  ImGui::SliderFloat("Time scale", &renderer.daysPerSecond, 0.001f, 10000.0f,
-                     "%.3g days/s", ImGuiSliderFlags_Logarithmic);
-  ImGui::Checkbox("Stylised stars", &renderer.stylised);
-  ImGui::SetItemTooltip("Draws the stars (not brown dwarfs) as the solar "
-                        "system draws the Sun: coloured by their temperatures "
-                        "(the Sun is white), with coronas as a total eclipse "
-                        "shows them. Off, they are drawn physically.");
-  if (!renderer.stylised)
-    ImGui::SliderFloat("Surface detail", &renderer.surfaceDetail, 0.0f, 1.5f);
-  ImGui::SetItemTooltip(
-      "The contrast of the granulation, spots and cloud bands. The Sun's "
-      "granules are tiny: zoom in close to its surface to see them.");
-  ImGui::SliderFloat("Point stars", &renderer.pointGain, 0.0f, 200.0f, "%.0f",
-                     ImGuiSliderFlags_Logarithmic);
-  ImGui::SetItemTooltip("Raises the light of stars too far away to see as "
-                        "discs, so they show as points.\n"
-                        "0 gives their true share of a pixel's light, which is "
-                        "lost at an exposure for stars' surfaces.");
-  ImGui::SliderFloat("Background stars", &renderer.starFieldBrightness, 0.0f,
-                     10.0f, "%.2f");
-  ImGui::TextDisabled("Day %.1f", renderer.GetTime());
-
-  // The bodies and pairs, each to follow
-  ImGui::SeparatorText("Follow");
-  for (size_t node = 0; node < system.nodes.size(); node++) {
-    const StarSystemNode &n = system.nodes[node];
-    ImGui::PushID((int)node);
-    const bool following = starFocus == node;
-    if (ImGui::RadioButton("##Follow", following) && !following)
-      starFocus = node;
-    ImGui::SameLine();
-    if (n.body >= 0) {
-      const StellarBody &body = system.bodies[(size_t)n.body];
-      ImGui::Text("%s", body.name.c_str());
-      ImGui::SetItemTooltip(
-          "%s\n%.0f K, %.3g solar radii (%.3g km), %.3g solar masses",
-          body.description.c_str(), body.temperature, body.radius,
-          body.radius * 695700.0, body.mass);
-    } else {
-      ImGui::Text("%s (centre of mass)", n.name.c_str());
-      ImGui::SetItemTooltip("%.3g AU apart (%.3g solar radii), every %.4g days",
-                            n.separation / SOLAR_RADII_PER_AU, n.separation,
-                            n.period);
-    }
-    ImGui::PopID();
-  }
-
-  if (ImGui::Button("Defaults"))
-    SetStarSystemType(starSystemType);
-}
-
 void Application::DrawStarLabels() {
   const glm::vec2 origin = GetViewportImageOrigin();
   const glm::vec2 size((float)mViewportFramebuffer->GetWidth(),
@@ -3382,7 +2128,7 @@ void Application::DrawStarLabels() {
     const glm::vec2 point =
         origin + glm::vec2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f) * size;
     const float offset = std::max(discPixels, LABEL_DOT_RADIUS * 2.5f) + 4.0f;
-    drawList->AddText(ImVec2(point.x + offset, point.y - fontSize * 0.5f),
+    UI::ShadowedText(drawList, ImVec2(point.x + offset, point.y - fontSize * 0.5f),
                       IM_COL32(220, 220, 220, 210),
                       system.bodies[(size_t)body].name.c_str());
   }
@@ -3436,6 +2182,9 @@ void Application::GoToLandmark(const CatalogueLandmark &landmark) {
                           : LANDMARK_POINT_ZOOM;
   MoveTo(lightSource->GetPosition() + landmark.position * PARSEC_IN_UNITS,
          (float)(zoom * PARSEC_IN_UNITS));
+  if (catalogue != nullptr && &landmark >= catalogue->landmarks.data() &&
+      &landmark < catalogue->landmarks.data() + catalogue->landmarks.size())
+    lastLandmark = (size_t)(&landmark - catalogue->landmarks.data());
   // (Measured from it from now on, so the camera arrives exactly on it)
   universeAnchor = landmark.position;
   universeAnchorOrigin = travelPoint;
@@ -3512,7 +2261,7 @@ void Application::DrawUniverseLabels() {
     placed.push_back(rect);
     drawList->AddCircle(ImVec2(point.x, point.y), LABEL_DOT_RADIUS + 1.5f,
                         colour, 0, 1.0f);
-    drawList->AddText(ImVec2(point.x + offset, point.y - fontSize * 0.5f),
+    UI::ShadowedText(drawList, ImVec2(point.x + offset, point.y - fontSize * 0.5f),
                       colour, name);
     return rect;
   };
@@ -3693,13 +2442,18 @@ bool Application::UpdateLandmarkSelection() {
   Ring(landmark, IM_COL32(235, 235, 235, 230));
 
   if (ImGui::BeginPopup(LANDMARK_MENU)) {
+    UI::PushSemiBold();
     ImGui::TextUnformatted(landmark.name.c_str());
+    UI::PopFont();
+    ImGui::TextDisabled("%s", GetCatalogueKindName(landmark.kind));
     ImGui::PushTextWrapPos(ImGui::GetFontSize() * 24.0f);
     ImGui::TextDisabled("%s", landmark.description.c_str());
     ImGui::PopTextWrapPos();
     ImGui::Separator();
-    if (ImGui::MenuItem("Go to object"))
-      GoToLandmark(landmark);
+    if (ImGui::MenuItem(ICON_GO_TO "  Go to"))
+      GoToLandmark(*selectedLandmark);
+    if (ImGui::MenuItem(ICON_INFO "  Show details"))
+      SelectLandmark(*selectedLandmark);
     ImGui::EndPopup();
   }
   return clicked;
@@ -3799,597 +2553,6 @@ std::optional<size_t> Application::PickLandmark(const glm::vec2 point) const {
   return picked ? picked : pickedDisc;
 }
 
-void Application::RenderUniverseControls() {
-  if (!ImGui::CollapsingHeader("Universe", ImGuiTreeNodeFlags_DefaultOpen))
-    return;
-  ImGui::Checkbox("Show the universe", &showUniverse);
-  ImGui::SetItemTooltip(
-      "The stars, the Milky Way, other galaxies, nebulae, pulsars and black "
-      "holes of the catalogues, seen as you zoom out of the solar system");
-  if (universeRenderer == nullptr) {
-    ImGui::TextDisabled(pendingCatalogue.valid() ? "Loading the catalogues..."
-                                                 : "No catalogues loaded");
-    return;
-  }
-  if (!showUniverse)
-    return;
-
-  UniverseRenderer &universe = *universeRenderer;
-  ImGui::Checkbox("Stars", &universe.showStars);
-  ImGui::SameLine();
-  ImGui::Checkbox("Milky Way", &universe.showMilkyWay);
-  ImGui::SameLine();
-  ImGui::Checkbox("Galaxies", &universe.showGalaxies);
-  ImGui::Checkbox("Nebulae", &universe.showNebulae);
-  ImGui::SameLine();
-  ImGui::Checkbox("Neutron stars", &universe.showNeutronStars);
-  ImGui::SameLine();
-  ImGui::Checkbox("Black holes", &universe.showBlackHoles);
-  ImGui::Checkbox("Star clusters", &universe.showClusters);
-  ImGui::SameLine();
-  ImGui::Checkbox("Exoplanets", &universe.showExoplanets);
-  ImGui::SetItemTooltip(
-      "The known planets of other stars (NASA Exoplanet Archive), on their "
-      "orbits as you near their stars: find a star by name (such as "
-      "TRAPPIST-1) and go to it. How they look is an artist's impression from "
-      "their sizes and temperatures.");
-  ImGui::SameLine();
-  ImGui::Checkbox("Constellations (C)", &showConstellations);
-  int grid = (int)skyGrid;
-  if (ImGui::Combo("Sky grid", &grid,
-                   "None\0Equatorial\0Ecliptic\0Galactic\0"))
-    skyGrid = (SkyGrid)grid;
-  ImGui::SetItemTooltip(
-      "Lines of right ascension (every hour) and declination, of ecliptic "
-      "longitude and latitude, or of galactic longitude and latitude (every 15 "
-      "and 10 degrees). They and the constellations fade out as you leave the "
-      "Sun's neighbourhood.");
-  ImGui::SetItemTooltip(
-      "Open clusters (Gaia DR3, Hunt & Reffert 2023) and globular clusters "
-      "(Harris 2010). Open clusters within 300 pc are left to the catalogue's "
-      "own stars. Fly close to a globular cluster to see its stars around "
-      "you.");
-  ImGui::SliderFloat("Sky exposure", &universe.exposure, 0.5f, 200.0f, "%.1f",
-                     ImGuiSliderFlags_Logarithmic);
-  ImGui::SliderFloat("Star brightness", &universe.starBrightness, 0.05f, 20.0f,
-                     "%.2f", ImGuiSliderFlags_Logarithmic);
-  ImGui::Checkbox("Brighten as you zoom out", &universe.zoomGain);
-  ImGui::SetItemTooltip(
-      "Raises the light of distant stars and galaxies as the camera zooms out "
-      "past them, so they still show (as a camera's exposure would)");
-  ImGui::SliderFloat("Milky Way brightness", &universe.milkyWayBrightness,
-                     0.05f, 10.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
-  ImGui::SliderFloat("Milky Way in solar system", &universe.solarSystemMilkyWay,
-                     0.005f, 1.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
-  ImGui::SetItemTooltip("Dims the Milky Way's glow near the Sun, fading back to "
-                        "its full brightness as you leave the solar system");
-  ImGui::SliderFloat("Galaxy brightness", &universe.galaxyBrightness, 0.05f,
-                     20.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
-  ImGui::SliderFloat("Nebula brightness", &universe.nebulaBrightness, 0.05f,
-                     20.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
-  ImGui::SliderFloat("Cluster brightness", &universe.clusterBrightness, 0.05f,
-                     20.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
-  ImGui::SliderFloat("Markers", &universe.markerBrightness, 0.0f, 5.0f, "%.2f");
-  ImGui::SetItemTooltip("The brightness of the markers for pulsars, neutron "
-                        "stars and black holes (which give out next to no "
-                        "light that could be seen), and for distant nebulae");
-  ImGui::SliderFloat("Bloom##Universe", &universe.bloom, 0.0f, 2.0f);
-
-  // Finding a landmark by name, and some to start with
-  ImGui::SetNextItemWidth(-FLT_MIN);
-  ImGui::InputTextWithHint("##Find",
-                           "Find a planet, moon, star, nebula, galaxy or pulsar",
-                           landmarkFilter.data(), landmarkFilter.size());
-  const std::string filter = landmarkFilter.data();
-  if (!filter.empty()) {
-    auto Lower = [](std::string text) {
-      std::transform(
-          text.begin(), text.end(), text.begin(),
-          [](const unsigned char c) { return (char)std::tolower(c); });
-      return text;
-    };
-    const std::string needle = Lower(filter);
-    if (ImGui::BeginListBox(
-            "##Results",
-            ImVec2(-FLT_MIN, 8.0f * ImGui::GetTextLineHeightWithSpacing()))) {
-      size_t shown = 0;
-      // The solar system's bodies first (by name, or by the planet a moon
-      // orbits), then the catalogues' landmarks
-      for (size_t i = 0; i < namedBodies.size() && shown < MAX_SEARCH_RESULTS;
-           i++) {
-        const NamedBody &namedBody = namedBodies[i];
-        const std::string kind = GetBodyKind(namedBody);
-        if (Lower(namedBody.name).find(needle) == std::string::npos &&
-            Lower(kind).find(needle) == std::string::npos)
-          continue;
-        ImGui::PushID(("Body" + std::to_string(i)).c_str());
-        if (ImGui::Selectable(namedBody.name.c_str())) {
-          MoveTo(namedBody.body, GO_TO_ZOOM * GetOuterRadius(*namedBody.body));
-          infoBody = i;
-          infoLandmark.reset();
-        }
-        ImGui::SetItemTooltip("%s\nClick to go to it", kind.c_str());
-        ImGui::SameLine();
-        ImGui::TextDisabled("(%s)", kind.c_str());
-        ImGui::PopID();
-        shown++;
-      }
-      for (size_t i = 0;
-           i < catalogue->landmarks.size() && shown < MAX_SEARCH_RESULTS; i++) {
-        const CatalogueLandmark &landmark = catalogue->landmarks[i];
-        if (Lower(landmark.name).find(needle) == std::string::npos &&
-            Lower(landmark.description).find(needle) == std::string::npos)
-          continue;
-        ImGui::PushID((int)i);
-        if (ImGui::Selectable(landmark.name.c_str()))
-          GoToLandmark(landmark);
-        ImGui::SetItemTooltip("%s\nClick to go to it",
-                              landmark.description.c_str());
-        ImGui::PopID();
-        shown++;
-      }
-      if (shown == 0)
-        ImGui::TextDisabled("Nothing found");
-      ImGui::EndListBox();
-    }
-  } else {
-    ImGui::TextDisabled("Go to:");
-    for (const char *name :
-         {"Sagittarius A*", "Andromeda Galaxy", "Large Magellanic Cloud",
-          "Orion Nebula", "Crab Nebula", "PSR B0531+21 (Crab)", "Betelgeuse"}) {
-      for (const CatalogueLandmark &landmark : catalogue->landmarks) {
-        if (landmark.name != name)
-          continue;
-        if (ImGui::GetContentRegionAvail().x <
-            ImGui::CalcTextSize(name).x +
-                2.0f * ImGui::GetStyle().FramePadding.x)
-          ImGui::NewLine();
-        if (ImGui::SmallButton(name))
-          GoToLandmark(landmark);
-        ImGui::SetItemTooltip("%s", landmark.description.c_str());
-        ImGui::SameLine();
-        break;
-      }
-    }
-    ImGui::NewLine();
-    if (ImGui::SmallButton("The Milky Way"))
-      MoveTo(lightSource->GetPosition() + GetGalacticCentre() * PARSEC_IN_UNITS,
-             (float)(60000.0 * PARSEC_IN_UNITS));
-    ImGui::SetItemTooltip("Our galaxy, from outside");
-    ImGui::SameLine();
-    if (ImGui::SmallButton("The Local Group"))
-      MoveTo(lightSource->GetPosition(), (float)(3.0e6 * PARSEC_IN_UNITS));
-    ImGui::SameLine();
-    if (ImGui::SmallButton("The nearby universe"))
-      MoveTo(lightSource->GetPosition(), (float)(2.5e8 * PARSEC_IN_UNITS));
-  }
-
-  if (ImGui::TreeNode("Catalogues")) {
-    for (const std::string &line : catalogue->report)
-      ImGui::BulletText("%s", line.c_str());
-    ImGui::TreePop();
-  }
-}
-
-void Application::RenderControlsPanel() {
-  if (!ImGui::Begin("Space Visualiser")) {
-    ImGui::End();
-    return;
-  }
-
-  if (ImGui::CollapsingHeader("Scene", ImGuiTreeNodeFlags_DefaultOpen)) {
-    constexpr const char *SCENE_NAMES[] = {"Universe",        "Galaxy Test",
-                                           "Black Hole Test", "Pulsar Test",
-                                           "Nebula Test",     "Star Test"};
-    static_assert(std::size(SCENE_NAMES) == (size_t)SceneMode::Count);
-    int mode = (int)sceneMode;
-    if (ImGui::Combo("Scene##Mode", &mode, SCENE_NAMES, (int)SceneMode::Count))
-      SetSceneMode((SceneMode)mode);
-    ImGui::SetItemTooltip(
-        "The tests show only a galaxy, a black hole, a pulsar, a nebula or "
-        "stars, in place of the solar system");
-    DisplaySettings &display = GetDisplaySettings();
-    int toneMap = (int)display.toneMap;
-    if (ImGui::Combo("Tone mapping", &toneMap,
-                     "Exponential\0Reinhard\0ACES\0AgX\0"))
-      display.toneMap = (ToneMapOperator)toneMap;
-    ImGui::SetItemTooltip(
-        "How the scene's light is mapped to the screen. Exponential: soft "
-        "highlights (the original look). Reinhard: gentler. ACES: filmic, "
-        "with more contrast and saturated highlights. AgX: highlights "
-        "desaturate to white, as on film.");
-    ImGui::Checkbox("Auto exposure", &display.autoExposure);
-    ImGui::SetItemTooltip(
-        "Adapts the exposure to what you are looking at, as eyes do (the "
-        "exposure sliders then brighten or darken it). In the solar system, "
-        "to the planet you are at; elsewhere, to the brightness of the view.");
-    if (sceneMode == SceneMode::Galaxy) {
-      const GalaxyPreset &current = GetGalaxyPreset(galaxyType);
-      if (ImGui::BeginCombo("Galaxy##Preset", current.name.c_str())) {
-        for (size_t i = 0; i < (size_t)GalaxyType::Count; i++) {
-          const GalaxyType type = (GalaxyType)i;
-          const bool selected = type == galaxyType;
-          if (ImGui::Selectable(GetGalaxyPreset(type).name.c_str(), selected) &&
-              !selected)
-            SetGalaxyType(type);
-          if (selected)
-            ImGui::SetItemDefaultFocus();
-        }
-        ImGui::EndCombo();
-      }
-    }
-    if (sceneMode == SceneMode::Stars) {
-      const StarSystemPreset &current = GetStarSystemPreset(starSystemType);
-      if (ImGui::BeginCombo("Stars##Preset", current.name.c_str())) {
-        for (size_t i = 0; i < (size_t)StarSystemType::Count; i++) {
-          const StarSystemType type = (StarSystemType)i;
-          const bool selected = type == starSystemType;
-          if (ImGui::Selectable(GetStarSystemPreset(type).name.c_str(),
-                                selected) &&
-              !selected)
-            SetStarSystemType(type);
-          if (selected)
-            ImGui::SetItemDefaultFocus();
-        }
-        ImGui::EndCombo();
-      }
-    }
-    if (sceneMode == SceneMode::Nebula) {
-      const NebulaPreset &current = GetNebulaPreset(nebulaType);
-      if (ImGui::BeginCombo("Nebula##Preset", current.name.c_str())) {
-        for (size_t i = 0; i < (size_t)NebulaType::Count; i++) {
-          const NebulaType type = (NebulaType)i;
-          const bool selected = type == nebulaType;
-          if (ImGui::Selectable(GetNebulaPreset(type).name.c_str(), selected) &&
-              !selected)
-            SetNebulaType(type);
-          if (selected)
-            ImGui::SetItemDefaultFocus();
-        }
-        ImGui::EndCombo();
-      }
-    }
-
-    if (sceneMode == SceneMode::SolarSystem) {
-      ImGui::DragFloat("Exposure (-/=)", &exposure, 0.1f, 0.0f, 100.0f);
-      int surfaceView = (int)starRenderer->surfaceView;
-      const char *surfaceViews[] = {"Visible light", "Extreme ultraviolet",
-                                    "Stylised", "Helium (30.4 nm)"};
-      if (ImGui::Combo("Star surfaces", &surfaceView, surfaceViews, 4))
-        starRenderer->surfaceView = (StarSurfaceView)surfaceView;
-      ImGui::SetItemTooltip(
-          "Visible light: the photosphere as through a solar filter, darker "
-          "and redder towards the limb, "
-          "with sunspots, faculae and granulation (zoom in close to see the "
-          "granules).\n"
-          "Extreme ultraviolet: the hot, glowing chromosphere and corona above "
-          "it, as SDO sees them.\n"
-          "Stylised: a cinematic take on a star, coloured by its temperature "
-          "(the Sun is white), with its corona as "
-          "a total eclipse shows it.\n"
-          "Helium (30.4 nm): the chromosphere as SOHO images it in ionised "
-          "helium's light, in orange false colour: a mottled disc with dark "
-          "filament channels, white-hot active regions and flares, and "
-          "eruptive prominences over the limb, under the stylised corona.\n"
-          "Every star close up (the catalogue's as you approach them) is drawn "
-          "this way.");
-      if (starRenderer->surfaceView == StarSurfaceView::VisibleLight)
-        ImGui::SliderFloat("Sunspots", &starRenderer->sunspots, 0.0f, 1.5f);
-      ImGui::SliderFloat(starRenderer->surfaceView == StarSurfaceView::Helium
-                             ? "Prominences"
-                             : "H-alpha emission",
-                         &starRenderer->hydrogenEmission, 0.0f, 4.0f);
-      if (starRenderer->surfaceView != StarSurfaceView::Stylised) {
-        ImGui::SliderFloat("Solar flares", &starRenderer->solarFlares, 0.0f,
-                           2.0f);
-        ImGui::SetItemTooltip("Brightness of the flares on the Sun's surface "
-                              "and in the loops over its limb (0 for none)");
-      }
-      ImGui::SliderFloat("Star flares", &starRenderer->flareIntensity, 0.0f,
-                         2.0f);
-      ImGui::SetItemTooltip(
-          "The glare and lens flare of the Sun, and of other stars as the "
-          "camera nears them, while they are small on screen (0 for none)");
-      ImGui::SliderFloat("Aurorae", &auroraBrightness, 0.0f, 5.0f, "%.2f");
-      ImGui::SetItemTooltip(
-          "The brightness of the aurorae of Earth and the giant planets (0 for "
-          "none): ovals around their magnetic poles, on their night sides. "
-          "Exaggerated: real aurorae are far too faint to see from space next "
-          "to a sunlit planet.");
-      ImGui::SliderFloat("Faint ring gain", &planetRenderer->diffuseRingGain,
-                         0.0f, 3000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
-
-      int mode = (int)polygonMode;
-      const char *modes[] = {"Solid (1)", "Wireframe (2)", "Points (3)"};
-      if (ImGui::Combo("Render style", &mode, modes, 3))
-        polygonMode = (DH::PolygonMode)mode;
-
-      ImGui::Checkbox("Show grid (G)", &showGrid);
-      ImGui::SameLine();
-      ImGui::Checkbox("Show labels (L)", &showLabels);
-      ImGui::Checkbox("Show orbits (O)", &showOrbits);
-      ImGui::SetItemTooltip(
-          "The planets' and dwarf planets' orbits, and the regular moons' of "
-          "the planet you are at. Each is brightest at its body, fading "
-          "around the orbit behind it.");
-      if (smallBodyRenderer != nullptr) {
-        ImGui::Checkbox("Asteroids and Kuiper belt (B)", &showSmallBodies);
-        ImGui::SetItemTooltip(
-            "%zu asteroids and trans-Neptunian objects brighter than absolute "
-            "magnitude 15 (JPL Small-Body Database), on their orbits. "
-            "Tinted by population: the main belt sand, near-Earth objects "
-            "orange, Jupiter's Trojans violet, centaurs green and the Kuiper "
-            "belt blue.",
-            smallBodyRenderer->GetCount());
-        if (showSmallBodies)
-          ImGui::SliderFloat("Asteroid brightness",
-                             &smallBodyRenderer->brightness, 0.05f, 20.0f,
-                             "%.2f", ImGuiSliderFlags_Logarithmic);
-      }
-      ImGui::Checkbox("Comet tails", &showCometTails);
-      ImGui::SetItemTooltip(
-          "Comets' comae, their blue ion tails (straight away from the Sun) "
-          "and their yellowish dust tails (curving back along their orbits). "
-          "They grow as a comet nears the Sun, from about 5 AU in (further "
-          "out a comet is a bare nucleus): select a comet and go to its "
-          "previous or next perihelion, or try Halley in February 1986, "
-          "Hale-Bopp in April 1997 or NEOWISE in July 2020.");
-      if (showCometTails)
-        ImGui::SliderFloat("Comet brightness", &cometRenderer->brightness,
-                           0.05f, 20.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
-      RenderTimeControls();
-    }
-  }
-
-  if (sceneMode == SceneMode::Galaxy)
-    RenderGalaxyControls();
-  if (sceneMode == SceneMode::BlackHole || sceneMode == SceneMode::Pulsar)
-    RenderCompactObjectControls();
-  if (sceneMode == SceneMode::Nebula)
-    RenderNebulaControls();
-  if (sceneMode == SceneMode::Stars)
-    RenderStarControls();
-
-  if (sceneMode == SceneMode::SolarSystem) {
-    RenderInfoPanel();
-    RenderUniverseControls();
-  }
-
-  if (sceneMode == SceneMode::SolarSystem &&
-      ImGui::CollapsingHeader("Bodies", ImGuiTreeNodeFlags_DefaultOpen)) {
-    auto GoToButton = [this](const NamedBody &namedBody) {
-      if (namedBody.parent.empty() ? ImGui::Button("Go to")
-                                   : ImGui::SmallButton("Go to")) {
-        MoveTo(namedBody.body, GO_TO_ZOOM * GetOuterRadius(*namedBody.body));
-        infoBody = (size_t)(&namedBody - namedBodies.data());
-        infoLandmark.reset();
-      }
-      ImGui::SameLine();
-    };
-
-    // Each planet, then its moons (in order from the planet) under it
-    for (size_t i = 0; i < namedBodies.size(); i++) {
-      const NamedBody &namedBody = namedBodies[i];
-      if (!namedBody.parent.empty())
-        continue;
-      ImGui::PushID(namedBody.name.c_str());
-      GoToButton(namedBody);
-      if (namedBody.body == lightSource) {
-        ImGui::TextUnformatted(namedBody.name.c_str());
-      } else {
-        const double distance = glm::distance(namedBody.body->GetPosition(),
-                                              lightSource->GetPosition());
-        ImGui::Text("%s (%.2f AU from the Sun)", namedBody.name.c_str(),
-                    distance / Universe::AU_IN_UNITS);
-      }
-
-      size_t moonCount = 0;
-      for (size_t j = i + 1;
-           j < namedBodies.size() && namedBodies[j].parent == namedBody.name;
-           j++)
-        moonCount++;
-      if (moonCount > 0) {
-        ImGui::Indent();
-        const std::string header =
-            moonCount == 1 ? "1 moon" : std::to_string(moonCount) + " moons";
-        if (ImGui::TreeNode("Moons", "%s", header.c_str())) {
-          for (size_t j = i + 1; j <= i + moonCount; j++) {
-            const NamedBody &moonBody = namedBodies[j];
-            const auto &moon = static_cast<const Moon &>(*moonBody.body);
-            const Universe::MoonData &data = moon.GetData();
-            ImGui::PushID((int)j);
-            GoToButton(moonBody);
-            const double distance =
-                glm::distance(moonBody.body->GetPosition(),
-                              namedBody.body->GetPosition()) *
-                Universe::KM_PER_UNIT;
-            ImGui::Text("%s (%s%.0f km across, %.0f km from %s)",
-                        moonBody.name.c_str(), data.radiusEstimated ? "~" : "",
-                        2.0 * data.radiusKm, distance, namedBody.name.c_str());
-            if (ImGui::IsItemHovered()) {
-              ImGui::SetTooltip(
-                  "%s%s%s",
-                  data.regular ? "Regular moon"
-                               : "Irregular moon (a captured body on a "
-                                 "distant, inclined orbit)",
-                  data.radiusEstimated ? "\nSize estimated from its brightness"
-                                       : "",
-                  data.fitError > 1.0 ? "\nPosition approximate (its orbit is "
-                                        "strongly perturbed)"
-                                      : "");
-            }
-            ImGui::PopID();
-          }
-          ImGui::TreePop();
-        }
-        ImGui::Unindent();
-      }
-      ImGui::PopID();
-    }
-  }
-
-  if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
-    const glm::dvec3 centre =
-        cameraOrigin + glm::dvec3(camera.GetCentrePosition());
-    if (sceneMode == SceneMode::Galaxy) {
-      const glm::dvec3 kpc = centre / 1000.0;
-      ImGui::Text("Centre (kpc): X=%.3f, Y=%.3f, Z=%.3f", kpc.x, kpc.y, kpc.z);
-      ImGui::Text("Zoom: %.3g kpc", camera.GetZoom() / 1000.0f);
-    } else if (sceneMode == SceneMode::Stars) {
-      ImGui::Text("Centre (solar radii): X=%.4g, Y=%.4g, Z=%.4g", centre.x,
-                  centre.y, centre.z);
-      ImGui::Text("Zoom: %.3g solar radii (%.3g AU)", camera.GetZoom(),
-                  camera.GetZoom() / SOLAR_RADII_PER_AU);
-      if (starFocus.has_value())
-        ImGui::Text(
-            "Following %s",
-            starSystemRenderer->GetSystem().nodes[*starFocus].name.c_str());
-    } else if (sceneMode == SceneMode::Nebula) {
-      ImGui::Text("Centre (pc): X=%.2f, Y=%.2f, Z=%.2f", centre.x, centre.y,
-                  centre.z);
-      ImGui::Text("Zoom: %.3g pc", camera.GetZoom());
-    } else if (sceneMode == SceneMode::BlackHole ||
-               sceneMode == SceneMode::Pulsar) {
-      ImGui::Text("Centre (Schwarzschild radii): X=%.2f, Y=%.2f, Z=%.2f",
-                  centre.x, centre.y, centre.z);
-      ImGui::Text("Zoom: %.3g Schwarzschild radii", camera.GetZoom());
-    } else {
-      // Lengths in the units that suit them: Earth radii and AU in the solar
-      // system, light years and parsecs past it
-      auto FormatLength = [](const double units) {
-        const double au = units / Universe::AU_IN_UNITS,
-                     pc = units / PARSEC_IN_UNITS;
-        char text[96];
-        if (au < 1000.0)
-          std::snprintf(text, sizeof(text), "%.3g Earth radii (%.3g AU)", units,
-                        au);
-        else if (pc < 1000.0)
-          std::snprintf(text, sizeof(text), "%.3g pc (%.3g light years)", pc,
-                        pc * 3.26156);
-        else if (pc < 1.0e6)
-          std::snprintf(text, sizeof(text),
-                        "%.3g kpc (%.3g thousand light years)", pc / 1e3,
-                        pc * 3.26156e-3);
-        else
-          std::snprintf(text, sizeof(text),
-                        "%.3g Mpc (%.3g million light years)", pc / 1e6,
-                        pc * 3.26156e-6);
-        return std::string(text);
-      };
-      const glm::dvec3 au = centre / Universe::AU_IN_UNITS;
-      if (glm::length(au) < 1.0e5)
-        ImGui::Text("Centre (AU): X=%.4f, Y=%.4f, Z=%.4f", au.x, au.y, au.z);
-      else
-        ImGui::Text(
-            "Centre: %s from the Sun",
-            FormatLength(glm::distance(centre, lightSource->GetPosition()))
-                .c_str());
-      ImGui::Text("Zoom: %s", FormatLength(camera.GetZoom()).c_str());
-    }
-    ImGui::Text("Pitch: %.1f, Yaw: %.1f", camera.GetPitch(), camera.GetYaw());
-    for (const NamedBody &namedBody : namedBodies) {
-      if (namedBody.body == followBody)
-        ImGui::Text("Following %s", namedBody.name.c_str());
-    }
-    if (ImGui::Button("Reset camera")) {
-      if (sceneMode != SceneMode::SolarSystem) {
-        const CameraState overview = GetTestOverview();
-        camera = overview.camera;
-        cameraOrigin = overview.origin;
-        if (sceneMode == SceneMode::Stars)
-          starFocus = (size_t)GetStarSystemPreset(starSystemType).focus;
-      } else {
-        MoveTo(lightSource, (float)OVERVIEW_ZOOM);
-      }
-    }
-    ImGui::TextWrapped("Trackpad: two finger scroll to orbit, pinch or Cmd + "
-                       "scroll to zoom, Shift + scroll to pan.");
-    ImGui::TextWrapped("Mouse: drag to orbit, right drag or Option + drag to "
-                       "pan, wheel or Shift + drag to zoom.");
-    ImGui::TextWrapped("W/A/S/D: move (slowing near a surface, to see it close "
-                       "up). Panning or moving stops following a body.");
-  }
-
-  if (sceneMode == SceneMode::SolarSystem)
-    RenderBookmarkControls();
-
-  if (ImGui::Button("Screenshot (F12)"))
-    screenshotRequested = true;
-  ImGui::SetItemTooltip(
-      "Saves the viewport as a PNG in Pictures/Space Visualiser");
-  if (!screenshotMessage.empty() &&
-      ImGui::GetTime() - screenshotMessageTime < 6.0) {
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextDisabled("%s", screenshotMessage.c_str());
-    ImGui::PopTextWrapPos();
-  }
-
-  if (ImGui::CollapsingHeader("Renderer")) {
-    ImGui::Text("API: %s", mVersionStr.c_str());
-    ImGui::Text("Vendor: %s", mVendorStr.c_str());
-    ImGui::Text("Frame rate: %.0f fps (%.1f ms)", ImGui::GetIO().Framerate,
-                ImGui::GetIO().DeltaTime * 1000.0f);
-  }
-
-  ImGui::End();
-}
-
-bool Application::OnKeyPressed(DH::KeyPressedEvent &e) {
-  GraphicsApp::OnKeyPressed(e);
-  // Not while typing (WantCaptureKeyboard would also block them whenever any
-  // window, the viewport included, is focused, as ImGui's keyboard navigation
-  // is enabled)
-  if (ImGui::GetIO().WantTextInput)
-    return false;
-
-  switch (e.GetKeyCode()) {
-  case DH::KeyCode::K_MINUS:
-    exposure = std::max(exposure - 0.5f, 0.0f);
-    break;
-  case DH::KeyCode::K_EQUAL:
-    exposure += 0.5f;
-    break;
-  case DH::KeyCode::K_1:
-    polygonMode = DH::PolygonMode::Solid;
-    break;
-  case DH::KeyCode::K_2:
-    polygonMode = DH::PolygonMode::Lines;
-    break;
-  case DH::KeyCode::K_3:
-    polygonMode = DH::PolygonMode::Points;
-    break;
-  case DH::KeyCode::K_G:
-    showGrid = !showGrid;
-    break;
-  case DH::KeyCode::K_L:
-    showLabels = !showLabels;
-    break;
-  case DH::KeyCode::K_O:
-    showOrbits = !showOrbits;
-    break;
-  case DH::KeyCode::K_B:
-    showSmallBodies = !showSmallBodies;
-    break;
-  case DH::KeyCode::K_C:
-    showConstellations = !showConstellations;
-    break;
-  case DH::KeyCode::K_F12:
-    screenshotRequested = true;
-    break;
-  case DH::KeyCode::K_SPACE:
-    paused = !paused;
-    break;
-  case DH::KeyCode::K_COMMA:
-    daysPerSecond = std::max(daysPerSecond * 0.5f, MIN_DAYS_PER_SECOND);
-    break;
-  case DH::KeyCode::K_PERIOD:
-    daysPerSecond = std::min(daysPerSecond * 2.0f, MAX_DAYS_PER_SECOND);
-    break;
-  default:
-    break;
-  }
-  return false;
-}
 
 bool Application::OnMouseMove(DH::MouseMoveEvent &e) {
   GraphicsApp::OnMouseMove(e);

@@ -14,6 +14,12 @@ function(sv_add_executable TARGET)
     main.cpp
     Application/Application.cpp
     Application/Application.hpp
+    Application/ApplicationInternal.hpp
+    Application/UI/Browse.cpp
+    Application/UI/Developer.cpp
+    Application/UI/Hud.cpp
+    Application/UI/InfoCard.cpp
+    Application/UI/SettingsDrawer.cpp
     Application/Settings.cpp
     Application/Settings.hpp
     Application/SplashScreen.cpp
@@ -75,6 +81,8 @@ function(sv_add_executable TARGET)
     Universe/UniverseRenderer.cpp
     Universe/UniverseRenderer.hpp
     UI/Icons.hpp
+    UI/Search.cpp
+    UI/Search.hpp
     UI/Theme.cpp
     UI/Theme.hpp
     UI/Widgets.cpp
