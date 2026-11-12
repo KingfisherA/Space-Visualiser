@@ -183,6 +183,8 @@ namespace SV
 		// The selected object's physical data
 		void RenderInfoPanel();
 		void RenderBodyInfo(const NamedBody& namedBody);
+		// What a named body is ("Planet", "Moon of Jupiter", ...)
+		static std::string GetBodyKind(const NamedBody& namedBody);
 		void RenderLandmarkInfo(const CatalogueLandmark& landmark);
 
 		// Saves the viewport (as last rendered) as a PNG in the screenshot folder

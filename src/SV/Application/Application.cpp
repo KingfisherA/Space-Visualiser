@@ -1089,14 +1089,20 @@ void Application::OnRender(DH::CommandList &cmd) {
     view.opacity = GetSolarSystemPresence();
     smallBodyRenderer->Render(cmd, view);
   }
-  if (showCometTails) {
+  {
+    // The comets' nuclei, and (if shown) their comae and tails
     std::vector<const Comet *> comets;
     for (const NamedBody &namedBody : namedBodies) {
       if (namedBody.body->GetType() == CelestrialBodyType::Comet)
         comets.push_back(static_cast<const Comet *>(namedBody.body.get()));
     }
-    cometRenderer->Render(cmd, comets, lightSource->GetTranslation(),
-                          GetSolarSystemPresence());
+    CometRenderer::View view;
+    view.sun = lightSource->GetTranslation();
+    view.camera = cameraPosition;
+    view.pixelAngle = pixelAngle;
+    view.opacity = GetSolarSystemPresence();
+    view.showTails = showCometTails;
+    cometRenderer->Render(cmd, comets, view);
   }
 
   // The Sun's glare when it is far away, over everything (fading out as the
@@ -1384,7 +1390,7 @@ std::vector<Application::Setting> Application::GetSettings() {
         MAX_DAYS_PER_SECOND);
   Bool("showUniverse", &showUniverse);
   if (cometRenderer != nullptr)
-    Float("cometBrightness", &cometRenderer->brightness, 0.05f, 20.0f);
+    Float("cometGlow", &cometRenderer->brightness, 0.05f, 20.0f);
   if (smallBodyRenderer != nullptr)
     Float("asteroidBrightness", &smallBodyRenderer->brightness, 0.05f, 20.0f);
   if (universeRenderer != nullptr) {
@@ -1702,17 +1708,20 @@ void Application::RenderInfoPanel() {
     RenderLandmarkInfo(catalogue->landmarks[*infoLandmark]);
 }
 
+std::string Application::GetBodyKind(const NamedBody &namedBody) {
+  const CelestrialBodyType type = namedBody.body->GetType();
+  return type == CelestrialBodyType::Star    ? "Star"
+         : type == CelestrialBodyType::Comet ? "Comet"
+         : type == CelestrialBodyType::Moon  ? "Moon of " + namedBody.parent
+         : IsDwarfPlanet(namedBody.name)     ? "Dwarf planet"
+                                             : "Planet";
+}
+
 void Application::RenderBodyInfo(const NamedBody &namedBody) {
   using SV::Maths::Gravity::G;
   const CelestrialBody &body = *namedBody.body;
   const CelestrialBodyType type = body.GetType();
-  const bool dwarf = IsDwarfPlanet(namedBody.name);
-  const std::string kind =
-      type == CelestrialBodyType::Star     ? "Star"
-      : type == CelestrialBodyType::Comet  ? "Comet"
-      : type == CelestrialBodyType::Moon   ? "Moon of " + namedBody.parent
-      : dwarf                              ? "Dwarf planet"
-                                           : "Planet";
+  const std::string kind = GetBodyKind(namedBody);
   ImGui::Text("%s", namedBody.name.c_str());
   ImGui::SameLine();
   ImGui::TextDisabled("(%s)", kind.c_str());
@@ -1820,8 +1829,35 @@ void Application::RenderBodyInfo(const NamedBody &namedBody) {
     InfoRow("Activity", comet.GetActivity() < 0.01f
                             ? std::string("None (too far from the Sun)")
                             : Format("%.2f", comet.GetActivity()));
+    InfoRow("Period", Format("%.3g years", comet.GetPeriod() / 365.25));
+    InfoRow("Next perihelion",
+            FormatDate(comet.GetPerihelion(solarSystem->GetTime(), true)));
   }
   ImGui::EndTable();
+
+  if (type == CelestrialBodyType::Comet) {
+    // A comet only has its tails near the Sun: go to when it is nearest
+    const auto &comet = static_cast<const Comet &>(body);
+    const double days = solarSystem->GetTime();
+    // (Only within the dates the solar system is computed for)
+    const double previous = comet.GetPerihelion(days, false);
+    const double next = comet.GetPerihelion(days, true);
+    ImGui::BeginDisabled(previous < Universe::FIRST_VALID_DAY);
+    if (ImGui::Button("Previous perihelion"))
+      SetDate(previous);
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip(
+        "Go to the comet's last closest pass of the Sun before this date, "
+        "when its coma and tails are at their largest");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(next > Universe::LAST_VALID_DAY);
+    if (ImGui::Button("Next perihelion"))
+      SetDate(next);
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip(
+        "Go to the comet's next closest pass of the Sun after this date, "
+        "when its coma and tails are at their largest");
+  }
 }
 
 void Application::RenderLandmarkInfo(const CatalogueLandmark &landmark) {
@@ -3841,7 +3877,8 @@ void Application::RenderUniverseControls() {
 
   // Finding a landmark by name, and some to start with
   ImGui::SetNextItemWidth(-FLT_MIN);
-  ImGui::InputTextWithHint("##Find", "Find a star, nebula, galaxy or pulsar",
+  ImGui::InputTextWithHint("##Find",
+                           "Find a planet, moon, star, nebula, galaxy or pulsar",
                            landmarkFilter.data(), landmarkFilter.size());
   const std::string filter = landmarkFilter.data();
   if (!filter.empty()) {
@@ -3856,6 +3893,27 @@ void Application::RenderUniverseControls() {
             "##Results",
             ImVec2(-FLT_MIN, 8.0f * ImGui::GetTextLineHeightWithSpacing()))) {
       size_t shown = 0;
+      // The solar system's bodies first (by name, or by the planet a moon
+      // orbits), then the catalogues' landmarks
+      for (size_t i = 0; i < namedBodies.size() && shown < MAX_SEARCH_RESULTS;
+           i++) {
+        const NamedBody &namedBody = namedBodies[i];
+        const std::string kind = GetBodyKind(namedBody);
+        if (Lower(namedBody.name).find(needle) == std::string::npos &&
+            Lower(kind).find(needle) == std::string::npos)
+          continue;
+        ImGui::PushID(("Body" + std::to_string(i)).c_str());
+        if (ImGui::Selectable(namedBody.name.c_str())) {
+          MoveTo(namedBody.body, GO_TO_ZOOM * GetOuterRadius(*namedBody.body));
+          infoBody = i;
+          infoLandmark.reset();
+        }
+        ImGui::SetItemTooltip("%s\nClick to go to it", kind.c_str());
+        ImGui::SameLine();
+        ImGui::TextDisabled("(%s)", kind.c_str());
+        ImGui::PopID();
+        shown++;
+      }
       for (size_t i = 0;
            i < catalogue->landmarks.size() && shown < MAX_SEARCH_RESULTS; i++) {
         const CatalogueLandmark &landmark = catalogue->landmarks[i];
@@ -4072,9 +4130,10 @@ void Application::RenderControlsPanel() {
       ImGui::SetItemTooltip(
           "Comets' comae, their blue ion tails (straight away from the Sun) "
           "and their yellowish dust tails (curving back along their orbits). "
-          "They grow as a comet nears the Sun, from about 5 AU in: try Halley "
-          "in February 1986, Hale-Bopp in April 1997 or NEOWISE in July "
-          "2020.");
+          "They grow as a comet nears the Sun, from about 5 AU in (further "
+          "out a comet is a bare nucleus): select a comet and go to its "
+          "previous or next perihelion, or try Halley in February 1986, "
+          "Hale-Bopp in April 1997 or NEOWISE in July 2020.");
       if (showCometTails)
         ImGui::SliderFloat("Comet brightness", &cometRenderer->brightness,
                            0.05f, 20.0f, "%.2f", ImGuiSliderFlags_Logarithmic);

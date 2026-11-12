@@ -120,6 +120,7 @@ function(sv_add_executable TARGET)
       ${SV_SHADER_DIR}/SmallBodies.frag
       ${SV_SHADER_DIR}/Comet.vert
       ${SV_SHADER_DIR}/Comet.frag
+      ${SV_SHADER_DIR}/CometNucleus.frag
       ${SV_SHADER_DIR}/UniverseClusters.vert
       ${SV_SHADER_DIR}/UniverseClusters.frag
       ${SV_SHADER_DIR}/ClusterStars.vert

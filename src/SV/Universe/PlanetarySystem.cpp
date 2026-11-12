@@ -73,7 +73,7 @@ namespace SV::Universe
 	{
 		if (std::find(gravitatingBodies.begin(), gravitatingBodies.end(), sun) == gravitatingBodies.end())
 			throw std::invalid_argument("A comet's sun must be added to the system first");
-		pRenderer->Add(comet);
+		// (Not drawn as a planet: CometRenderer draws its nucleus)
 		celestrialBodies.push_back(comet);
 		comets.push_back(comet);
 		cometSun = sun;

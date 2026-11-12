@@ -111,6 +111,9 @@ namespace
 	const uint32_t kCometFrag[] =
 #include "Comet.frag.inc"
 		;
+	const uint32_t kCometNucleusFrag[] =
+#include "CometNucleus.frag.inc"
+		;
 	const uint32_t kUniverseClustersVert[] =
 #include "UniverseClusters.vert.inc"
 		;
@@ -192,6 +195,7 @@ namespace
 		{ "SmallBodies.frag", kSmallBodiesFrag },
 		{ "Comet.vert", kCometVert },
 		{ "Comet.frag", kCometFrag },
+		{ "CometNucleus.frag", kCometNucleusFrag },
 		{ "UniverseClusters.vert", kUniverseClustersVert },
 		{ "UniverseClusters.frag", kUniverseClustersFrag },
 		{ "ClusterStars.vert", kClusterStarsVert },

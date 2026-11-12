@@ -3,34 +3,42 @@
 
 #include "Frame.glsl"
 #include "CometPushConstants.glsl"
+#include "CometNucleus.glsl"
 
-layout(location = 0) in vec2 aPosition; // x = the share of the way along, y = the side (-1 or 1)
+// A cube's corner (each coordinate -1 or 1): shaped here into the hull around a part of the comet,
+// whose back faces are drawn (so the camera may be inside it) and whose inside the fragment shader
+// marches through
+layout(location = 0) in vec3 aPosition;
 
-layout(location = 0) out vec2 vPosition;
+layout(location = 0) out vec3 vWorldPosition;
 
 void main()
 {
-    vPosition = aPosition;
-    float t = aPosition.x;
+    int part = int(uComet.nucleus.w + 0.5);
     vec3 position;
-    if (int(uComet.nucleus.w + 0.5) == PART_COMA)
+    if (part == PART_COMA)
     {
-        // A square facing the camera around the nucleus
-        vec3 right = vec3(uFrame.view[0][0], uFrame.view[1][0], uFrame.view[2][0]);
-        vec3 up = vec3(uFrame.view[0][1], uFrame.view[1][1], uFrame.view[2][1]);
-        position = uComet.nucleus.xyz + (right * (2.0 * t - 1.0) + up * aPosition.y) * uComet.along.w;
+        position = uComet.nucleus.xyz + aPosition * uComet.axis.w;
+    }
+    else if (part == PART_NUCLEUS)
+    {
+        position = uComet.nucleus.xyz + aPosition * (uComet.lag.w * NUCLEUS_BOUND);
     }
     else
     {
-        // Along the tail's curve, as wide as it is there across the line of sight
-        vec3 centre = uComet.nucleus.xyz + uComet.along.xyz * t + uComet.curve.xyz * (t * t);
-        vec3 tangent = uComet.along.xyz + 2.0 * t * uComet.curve.xyz;
-        vec3 toCamera = uFrame.cameraPosition.xyz - centre;
-        vec3 across = cross(tangent, toCamera);
-        float acrossLength = length(across);
-        across = acrossLength > 0.0 ? across / acrossLength : vec3(0.0);
-        float width = mix(uComet.along.w, uComet.curve.w, t);
-        position = centre + across * (aPosition.y * width);
+        // A tail: a frustum about the line from the nucleus to its end, wide enough to take in its
+        // curve (which strays from that line by at most a quarter of the bend)
+        vec3 end = uComet.axis.xyz * uComet.axis.w + uComet.lag.xyz;
+        float len = length(end);
+        vec3 z = end / len;
+        vec3 x = normalize(abs(z.y) < 0.9 ? cross(z, vec3(0.0, 1.0, 0.0)) : cross(z, vec3(1.0, 0.0, 0.0)));
+        vec3 y = cross(z, x);
+        float pad = 0.25 * length(uComet.lag.xyz);
+        float t = 0.5 * (aPosition.z + 1.0);
+        float halfWidth = mix(uComet.shape.x, uComet.shape.y, t) * HULL_PAD + pad;
+        float along = mix(-halfWidth, len + halfWidth, t);
+        position = uComet.nucleus.xyz + z * along + (x * aPosition.x + y * aPosition.y) * halfWidth;
     }
+    vWorldPosition = position;
     gl_Position = uFrame.viewProjection * vec4(position, 1.0);
 }
