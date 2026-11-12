@@ -498,6 +498,10 @@ void Application::CreateScene() {
   }
   if (std::getenv("SV_PAUSE")) // DEBUGHOOK
     paused = true;
+  // Show the stars' surfaces this way (by index)
+  if (const char *view = std::getenv("SV_STAR_VIEW")) // DEBUGHOOK
+    starRenderer->surfaceView =
+        (StarSurfaceView)std::clamp(std::atoi(view), 0, 3);
   // Show the constellations and a sky grid (by index)
   if (const char *grid = std::getenv("SV_SKY_GRID")) // DEBUGHOOK
   {
@@ -3992,8 +3996,8 @@ void Application::RenderControlsPanel() {
       ImGui::DragFloat("Exposure (-/=)", &exposure, 0.1f, 0.0f, 100.0f);
       int surfaceView = (int)starRenderer->surfaceView;
       const char *surfaceViews[] = {"Visible light", "Extreme ultraviolet",
-                                    "Stylised"};
-      if (ImGui::Combo("Star surfaces", &surfaceView, surfaceViews, 3))
+                                    "Stylised", "Helium (30.4 nm)"};
+      if (ImGui::Combo("Star surfaces", &surfaceView, surfaceViews, 4))
         starRenderer->surfaceView = (StarSurfaceView)surfaceView;
       ImGui::SetItemTooltip(
           "Visible light: the photosphere as through a solar filter, darker "
@@ -4005,12 +4009,18 @@ void Application::RenderControlsPanel() {
           "Stylised: a cinematic take on a star, coloured by its temperature "
           "(the Sun is white), with its corona as "
           "a total eclipse shows it.\n"
+          "Helium (30.4 nm): the chromosphere as SOHO images it in ionised "
+          "helium's light, in orange false colour: a mottled disc with dark "
+          "filament channels, white-hot active regions and flares, and "
+          "eruptive prominences over the limb, under the stylised corona.\n"
           "Every star close up (the catalogue's as you approach them) is drawn "
           "this way.");
       if (starRenderer->surfaceView == StarSurfaceView::VisibleLight)
         ImGui::SliderFloat("Sunspots", &starRenderer->sunspots, 0.0f, 1.5f);
-      ImGui::SliderFloat("H-alpha emission", &starRenderer->hydrogenEmission,
-                         0.0f, 4.0f);
+      ImGui::SliderFloat(starRenderer->surfaceView == StarSurfaceView::Helium
+                             ? "Prominences"
+                             : "H-alpha emission",
+                         &starRenderer->hydrogenEmission, 0.0f, 4.0f);
       if (starRenderer->surfaceView != StarSurfaceView::Stylised) {
         ImGui::SliderFloat("Solar flares", &starRenderer->solarFlares, 0.0f,
                            2.0f);

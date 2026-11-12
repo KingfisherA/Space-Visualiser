@@ -6,6 +6,7 @@
 #include "SolarActivity.glsl"
 #include "Photosphere.glsl"
 #include "StylisedStar.glsl"
+#include "HeliumStar.glsl"
 #include "Dither.glsl"
 
 layout(location = 0) in vec3 vVertex;
@@ -14,7 +15,7 @@ layout(location = 2) in vec3 vNormal;
 
 layout(location = 0) out vec4 fragColour;
 
-// The star's surface, seen one of three ways:
+// The star's surface, seen one of four ways:
 //
 //  - In visible light (the default), as through a solar filter: the photosphere of Photosphere.glsl,
 //    limb darkened and reddened, granulated, with sunspots and faculae in the active regions (those
@@ -25,6 +26,8 @@ layout(location = 0) out vec4 fragColour;
 //    brightened (not darkened) because the glow is optically thin.
 //  - Stylised, as a cinematic take on a star (StylisedStar.glsl): a churning surface in the star's
 //    colour, threaded by bright filaments and drifting clouds, with a bright rim.
+//  - In the light of ionised helium, as SOHO's EIT images the Sun at 30.4 nm in orange false colour
+//    (HeliumStar.glsl): a mottled disc crossed by dark channels, with white-hot active regions.
 //
 // All are display colours (the disc is far brighter than anything else in the scene, so it has
 // its own exposure, as if seen through a filter).
@@ -213,7 +216,9 @@ void main()
     {
         vec3 p = normalize(vVertex);
         float mu = sqrt(max(1.0 - impact * impact, 0.0));
-        if (uStar.surface.w > 1.5)
+        if (uStar.surface.w > 2.5)
+            colour = HeliumSurface(p, mu, uStar.colour.rgb, time, flareActivity, pixelSize);
+        else if (uStar.surface.w > 1.5)
             colour = StylisedSurface(p, mu, uStar.colour.rgb, time, pixelSize);
         else if (uStar.surface.w > 0.5)
             colour = UltravioletSurface(p, mu, flareActivity, octaves);

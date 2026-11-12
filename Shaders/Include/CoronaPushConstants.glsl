@@ -8,7 +8,9 @@ layout(push_constant) uniform CoronaPushConstants
     // rgb = photosphere colour (linear, luminance 1), or the stylised colour (StylisedColour in
     // StylisedStar.glsl), w = hydrogen emission intensity
     vec4 colour;
-    vec4 activity;  // x = flare activity, y = 1 for the stylised star, z = brightness (fading in)
+    // x = flare activity, y = 1 for the stylised star (2 with the helium emission of HeliumStar.glsl
+    // over its limb in place of hydrogen's), z = brightness (fading in)
+    vec4 activity;
 } uCorona;
 
 // Half size of the billboard, in stellar radii

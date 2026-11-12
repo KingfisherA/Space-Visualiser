@@ -84,6 +84,7 @@ namespace SV
 		VisibleLight, // The photosphere, as through a solar filter (Shaders/Include/Photosphere.glsl)
 		Ultraviolet,  // The chromosphere and corona above it, as SDO images them in extreme ultraviolet
 		Stylised,     // A cinematic take on a star, coloured by its temperature, and its corona as an eclipse shows it (Shaders/Include/StylisedStar.glsl)
+		Helium,       // The chromosphere in ionised helium's light (30.4 nm), in SOHO's orange false colour, with eruptive prominences, under the stylised corona (Shaders/Include/HeliumStar.glsl)
 	};
 
 	// Draws stars (spheres, their photospheres shaded in Star.frag, with flares) and their coronas,
@@ -126,6 +127,8 @@ namespace SV
 		float flareIntensity = 1.0f;
 
 	private:
+		// Whether stars are coloured as the stylised star (and wear its corona)
+		[[nodiscard]] bool IsStylised() const { return surfaceView == StarSurfaceView::Stylised || surfaceView == StarSurfaceView::Helium; }
 		// The colour a star's surface and corona are drawn in: its photosphere's, or its stylised colour
 		[[nodiscard]] glm::vec3 GetSurfaceColour(float temperature) const;
 		void DrawCorona(DH::CommandList& cmd, const glm::mat4& transform, const glm::vec3& colour, float brightness) const;

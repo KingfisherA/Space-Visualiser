@@ -29,7 +29,7 @@ namespace SV
 		{
 			glm::mat4 transform; // The star's model to world transform
 			glm::vec4 colour;    // rgb = photosphere (or stylised) colour, w = hydrogen emission intensity
-			glm::vec4 activity;  // x = flare activity, y = 1 for the stylised star
+			glm::vec4 activity;  // x = flare activity, y = 1 for the stylised star (2 in helium light)
 		};
 
 		// Mirrors Shaders/Include/FlarePushConstants.glsl
@@ -203,7 +203,7 @@ namespace SV
 
 	glm::vec3 StarRenderer::GetSurfaceColour(const float temperature) const
 	{
-		return surfaceView == StarSurfaceView::Stylised ? StylisedStarColour(temperature) : BlackbodyColour(temperature);
+		return IsStylised() ? StylisedStarColour(temperature) : BlackbodyColour(temperature);
 	}
 
 	void StarRenderer::DrawCorona(DH::CommandList& cmd, const glm::mat4& transform, const glm::vec3& colour, const float brightness) const
@@ -211,7 +211,7 @@ namespace SV
 		const CoronaPushConstants pushConstants{
 			transform,
 			glm::vec4(colour, hydrogenEmission),
-			glm::vec4(solarFlares, surfaceView == StarSurfaceView::Stylised ? 1.0f : 0.0f, brightness, 0.0f)
+			glm::vec4(solarFlares, surfaceView == StarSurfaceView::Helium ? 2.0f : IsStylised() ? 1.0f : 0.0f, brightness, 0.0f)
 		};
 		cmd.PushConstants(pushConstants);
 		quadMesh->Draw(cmd);
@@ -242,7 +242,7 @@ namespace SV
 		for (const auto& [distance, index] : distanceCache)
 		{
 			const Star& star = *stars[index];
-			const glm::vec3 colour = surfaceView == StarSurfaceView::Stylised ? StylisedStarColour(star.starTemperature) : star.GetPhotosphereColour();
+			const glm::vec3 colour = IsStylised() ? StylisedStarColour(star.starTemperature) : star.GetPhotosphereColour();
 			DrawCorona(cmd, star.transformationMatrix, colour, 1.0f);
 		}
 
@@ -250,7 +250,7 @@ namespace SV
 		for (const auto& [distance, index] : distanceCache)
 		{
 			const Star& star = *stars[index];
-			const glm::vec3 colour = surfaceView == StarSurfaceView::Stylised ? StylisedStarColour(star.starTemperature) : star.GetPhotosphereColour();
+			const glm::vec3 colour = IsStylised() ? StylisedStarColour(star.starTemperature) : star.GetPhotosphereColour();
 			DrawSurface(cmd, star.transformationMatrix, colour, star.starTemperature, star.granulation, 1.0f);
 		}
 	}
@@ -273,7 +273,7 @@ namespace SV
 
 	glm::vec3 StarRenderer::GetFlareColour(const float temperature, const glm::vec3& photosphere) const
 	{
-		if (surfaceView != StarSurfaceView::Stylised)
+		if (!IsStylised())
 			return photosphere;
 		// (The stylised colour, with a luminance of 1)
 		const glm::vec3 colour = StylisedStarColour(temperature);

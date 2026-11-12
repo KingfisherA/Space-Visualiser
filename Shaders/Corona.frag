@@ -5,6 +5,7 @@
 #include "CoronaPushConstants.glsl"
 #include "SolarActivity.glsl"
 #include "StylisedStar.glsl"
+#include "HeliumStar.glsl"
 
 layout(location = 0) in vec3 vWorldPosition;
 
@@ -25,7 +26,8 @@ layout(location = 0) out vec4 fragColour;
 //    The prominences are the filaments that Star.frag draws dark against the disc (SolarActivity.glsl).
 //
 // Or, for the stylised star, the corona as a total eclipse shows it, in the star's colour, with the
-// red hydrogen emission at the limb (StylisedCorona in StylisedStar.glsl).
+// red hydrogen emission at the limb (StylisedCorona in StylisedStar.glsl). The star in helium light
+// keeps that corona, with its own fringe and prominences over it (HeliumEmission in HeliumStar.glsl).
 //
 // Positions are measured on the sky: b is a ray's closest approach to the star's centre (its
 // impact parameter) in stellar radii, so the limb is at b = 1 wherever the camera is. Structure
@@ -127,7 +129,13 @@ void main()
 
     if (uCorona.activity.y > 0.5)
     {
-        vec3 stylised = StylisedCorona(direction, ray, toModel, b, uCorona.colour.rgb, hydrogen, time, pixelHeight);
+        bool helium = uCorona.activity.y > 1.5;
+        vec3 stylised = StylisedCorona(direction, ray, toModel, b, uCorona.colour.rgb, helium ? 0.0 : hydrogen, time, pixelHeight);
+        if (helium)
+        {
+            vec4 emission = HeliumEmission(direction, ray, toModel, b, uCorona.colour.rgb, hydrogen, time, pixelHeight);
+            stylised = mix(stylised, emission.rgb, emission.a);
+        }
         fragColour = vec4(stylised * fade * uCorona.activity.z, 0.0);
         return;
     }
