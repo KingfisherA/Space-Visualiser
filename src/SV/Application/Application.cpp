@@ -2767,6 +2767,13 @@ void Application::RenderCompactObjectControls() {
   if (!ImGui::CollapsingHeader(isPulsar ? "Pulsar" : "Black hole",
                                ImGuiTreeNodeFlags_DefaultOpen))
     return;
+  // A switch for one of the feeding's details, with its tooltip; its sliders
+  // follow between BeginDisabled(!show) and EndDisabled
+  const auto feature = [](const char *label, bool &show, const char *tooltip) {
+    ImGui::Checkbox(label, &show);
+    ImGui::SetItemTooltip("%s", tooltip);
+    ImGui::BeginDisabled(!show);
+  };
 
   // The systems of this kind of object: alone, binaries and triples
   const CompactSystemType system = GetCompactSystemType();
@@ -2850,6 +2857,13 @@ void Application::RenderCompactObjectControls() {
     ImGui::SetItemTooltip(
         "12 km for 1.4 solar masses is 2.9 Schwarzschild radii. Light bends "
         "round it, so more than half of it is seen.");
+    feature("Accretion curtains", p.showCurtains,
+            "Gas lifted from the disc's inner edge along the magnetic field "
+            "lines, streaming down onto the poles and landing in arcs round "
+            "them (only with a disc)");
+    ImGui::SliderFloat("Curtain brightness", &p.curtainBrightness, 0.0f, 5.0f,
+                       "%.2f");
+    ImGui::EndDisabled();
   }
 
   ImGui::SeparatorText("Accretion disc");
@@ -2896,6 +2910,34 @@ void Application::RenderCompactObjectControls() {
                  "which gas falls in");
   ImGui::SliderFloat("Outer radius", &p.discOuterRadius, 4.0f, 60.0f,
                      "%.1f r_s");
+  const bool hasDonor =
+      !p.companions.empty() && p.companions.front().fillsRocheLobe;
+  ImGui::BeginDisabled(!hasDonor);
+  feature("Spiral arms", p.showDiscSpirals,
+          "Two spiral arms of denser, hotter gas raised in the outer disc by "
+          "the donor star's tide, turning with its orbit (with a donor only)");
+  ImGui::SliderFloat("Spiral strength", &p.discSpirals, 0.0f, 3.0f, "%.2f");
+  ImGui::SliderFloat("Spiral winding", &p.discSpiralWinding, 0.5f, 6.0f,
+                     "%.2f");
+  ImGui::SetItemTooltip("How tightly the arms wind round the disc");
+  ImGui::EndDisabled();
+  ImGui::EndDisabled();
+  ImGui::BeginDisabled(p.discModel != DiscModel::ThinSheet);
+  feature("Raised rim", p.showDiscRim,
+          "The disc's outer edge, puffed up into a glowing rim lit by the "
+          "X-rays from its middle (a thin sheet disc only: a volumetric "
+          "disc has its own thickness)");
+  ImGui::SliderFloat("Rim height", &p.discRimHeight, 0.01f, 0.25f, "%.3f");
+  ImGui::SetItemTooltip("Its half height, as a fraction of its radius");
+  ImGui::EndDisabled();
+  ImGui::EndDisabled();
+  feature("Corona", p.showCorona,
+          "Hot gas above the disc's middle, glowing blue-white");
+  ImGui::SliderFloat("Corona brightness", &p.coronaBrightness, 0.0f, 5.0f,
+                     "%.2f");
+  ImGui::SliderFloat("Corona size", &p.coronaSize, 0.5f, 20.0f, "%.1f r_s",
+                     ImGuiSliderFlags_Logarithmic);
+  ImGui::EndDisabled();
   ImGui::EndDisabled();
 
   ImGui::SeparatorText("Jets");
@@ -2944,7 +2986,50 @@ void Application::RenderCompactObjectControls() {
       ImGui::SliderFloat("Stream temperature", &p.streamTemperature, 3000.0f,
                          40000.0f, "%.0f K", ImGuiSliderFlags_Logarithmic);
       ImGui::SliderFloat("Stream opacity", &p.streamOpacity, 0.0f, 0.95f);
+      ImGui::BeginDisabled(!p.showDisc || p.streamBrightness <= 0.0f);
+      ImGui::BeginDisabled(p.discModel != DiscModel::ThinSheet);
+      feature("Stream shock and spray", p.showStreamShock,
+              "Where the stream strikes the disc's rim: a hot, flickering "
+              "shock that swells the rim and throws plumes of gas out of the "
+              "disc's plane (a thin sheet disc only)");
+      ImGui::SliderFloat("Shock strength", &p.streamShock, 0.0f, 3.0f, "%.2f");
+      ImGui::EndDisabled();
+      ImGui::EndDisabled();
+      feature("Stream overflow", p.showStreamOverflow,
+              "Some of the stream's gas skims over the rim and across the "
+              "disc's face, curving inwards");
+      ImGui::SliderFloat("Overflow strength", &p.streamOverflow, 0.0f, 3.0f,
+                         "%.2f");
+      ImGui::EndDisabled();
+      ImGui::EndDisabled();
+      feature("Accelerating stream", p.showStreamAcceleration,
+              "The stream's gas speeds up as it falls, its clumps drawn out "
+              "further down");
+      ImGui::SliderFloat("Acceleration", &p.streamAcceleration, 0.5f, 20.0f,
+                         "%.1f", ImGuiSliderFlags_Logarithmic);
+      ImGui::EndDisabled();
+      ImGui::BeginDisabled(!p.showDisc);
+      feature("Disc shadow", p.showDiscShadow,
+              "The disc's rim shades a band round the donor's middle from "
+              "the X-rays, leaving it cooler and dimmer");
+      ImGui::SliderFloat("Shadow depth", &p.discShadow, 0.0f, 1.0f, "%.2f");
+      ImGui::EndDisabled();
+      ImGui::EndDisabled();
+      feature("Nose glow", p.showNoseGlow,
+              "The donor's nose glows hotter where its gas is squeezed "
+              "through L1, with flames rising from it");
+      ImGui::SliderFloat("Nose brightness", &p.noseGlow, 0.0f, 3.0f, "%.2f");
+      ImGui::EndDisabled();
     }
+    feature("Stellar wind", p.showWind,
+            "A faint haze of gas blown off the (first) companion in streamers, "
+            "focused towards the compact object, as a hot star's is");
+    ImGui::SliderFloat("Wind brightness", &p.windBrightness, 0.0f, 3.0f,
+                       "%.2f");
+    ImGui::SliderFloat("Wind focus", &p.windFocus, 0.0f, 6.0f, "%.2f");
+    ImGui::SetItemTooltip("How much more of it is blown towards the compact "
+                          "object (0 for an even wind all round)");
+    ImGui::EndDisabled();
     for (size_t i = 0; i < std::min(p.companions.size(), MAX_COMPANION_STARS);
          i++) {
       CompanionStar &star = p.companions[i];

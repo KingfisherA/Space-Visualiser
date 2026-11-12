@@ -160,6 +160,42 @@ namespace SV
 		float streamTemperature = 9000.0f;
 		float streamOpacity = 0.3f;
 
+		// The feeding's details (each with its own switch; the strengths are 0 to a few, 1 typical)
+		// The tide of the donor raises two spiral arms in the disc, fixed to the orbit
+		bool showDiscSpirals = false;
+		float discSpirals = 1.0f;
+		float discSpiralWinding = 2.5f; // How tightly they wind (radians of phase per e-fold of radius)
+		// The disc's outer rim, puffed up and glowing (thin sheet discs only): its height (of the radius)
+		bool showDiscRim = false;
+		float discRimHeight = 0.05f;
+		// Where the stream strikes the rim: a bright shock arc swelling it, with spray thrown out of the plane
+		bool showStreamShock = false;
+		float streamShock = 1.0f;
+		// Some of the stream's gas skims over the disc's face, curving inwards
+		bool showStreamOverflow = false;
+		float streamOverflow = 1.0f;
+		// The stream's gas speeds up (and its clumps stretch) as it falls
+		bool showStreamAcceleration = false;
+		float streamAcceleration = 4.0f;
+		// The disc's rim shades a band of the donor from the X-rays
+		bool showDiscShadow = false;
+		float discShadow = 0.85f;
+		// The donor's nose glows where its gas funnels into L1
+		bool showNoseGlow = false;
+		float noseGlow = 1.0f;
+		// A hot star's wind: a faint haze around it, focused towards the compact object
+		bool showWind = false;
+		float windBrightness = 0.6f;
+		float windFocus = 2.0f;
+		// A neutron star with a disc: gas lifted from the disc's inner edge along the field lines
+		// down onto the magnetic poles
+		bool showCurtains = false;
+		float curtainBrightness = 1.0f;
+		// Hot gas above the disc's middle (a corona), glowing blue-white: its brightness and size (r_s)
+		bool showCorona = false;
+		float coronaBrightness = 1.0f;
+		float coronaSize = 4.0f;
+
 		// The sky behind: sharp stars over the Milky Way, its dust and nebulae, and distant galaxies
 		float starFieldBrightness = 1.0f;
 		float skyBrightness = 1.0f;

@@ -68,6 +68,12 @@ layout(std140, set = 1, binding = 0) uniform CompactObjectUniforms
     vec4 streamLook;   // x = brightness (0 for none), y = temperature (K), z = opacity, w = bounding radius
     vec4 streamBounds; // xyz = the bounding sphere's centre, w = the stream's length
     vec4 impact;       // Where the stream strikes the disc: x = its angle (radians), y = its radius, z = 1 if it does
+    // The feeding's details (each 0 for none)
+    vec4 discDepth;    // x = the spiral arms' strength, y = their winding, z = the rim's height (of its radius), w = the rim's radius
+    vec4 streamImpact; // x = the shock and spray, y = the overflow, z = the stream's acceleration
+    vec4 donorLight;   // x = the disc's shadow on the donor, y = its half height (tan), z = the nose's glow
+    vec4 wind;         // x = brightness, y = focus towards the object, z = reach (the donor's radii)
+    vec4 engine;       // x = the curtains' brightness, y = their field lines' L (star radii), z = the corona's brightness, w = its size
     vec4 blackbody[BLACKBODY_SAMPLES]; // rgb = colour (luminance 1)
 } uObject;
 
@@ -219,6 +225,47 @@ const float SPLASH_LENGTH = 1.1;
 const float SPLASH_WIDTH = 0.06;
 const float SPLASH = 1.2;
 
+// ---- The feeding's details (each switched by its uniform: 0 for none) -------------------------
+// The tide's two spiral arms: where they begin (of the outer radius) and how much brighter,
+// hotter and denser the gas along them is
+const float SPIRAL_INNER = 0.3;
+const float SPIRAL_GAIN = 2.0;
+const float SPIRAL_HEAT = 0.15;
+// The rim: its width across (of its radius), how opaque a crossing of its middle is, and how
+// bright its gas glows (of the disc's), lit from inside by the middle's X-rays
+const float RIM_WIDTH = 0.05;
+const float RIM_DEPTH = 1.5;
+const float RIM_GLOW = 0.4;
+// Where the stream strikes it: how much the rim swells (of its radius), over how far downstream
+// and upstream (radians), how bright the shock is (of the stream's) and how high its spray is
+// thrown (in the swollen rim's heights)
+const float SHOCK_SWELL = 0.06;
+const float SHOCK_DOWNSTREAM = 0.6;
+const float SHOCK_UPSTREAM = 0.12;
+const float SHOCK_GAIN = 2.0;
+const float SPRAY_HEIGHT = 1.6;
+// The overflow: how far round it skims (radians) before it reaches its innermost (this fraction of
+// the impact's radius), and its width (of the impact's radius)
+const float OVERFLOW_LENGTH = 3.2;
+const float OVERFLOW_INNER = 0.45;
+const float OVERFLOW_WIDTH = 0.035;
+// The donor's nose: how much hotter its gas is where it funnels into L1
+const float NOSE_HEAT = 0.3;
+// The wind: its streamers (cells around the star) and how fast they flow out (the star's radii
+// per unit time)
+const float WIND_STREAMERS = 7.0;
+const float WIND_SPEED = 0.004;
+// The curtains: their thickness (star radii, at the star; thicker further out), how much of their
+// field lines' azimuths are lit (the lines whose loops lie close to the disc's plane), and their
+// streaks' flow speed (of the line, per unit time)
+const float CURTAIN_WIDTH = 0.2;
+const float CURTAIN_SPREAD = 0.45;
+const float CURTAIN_FLOW = 0.02;
+const vec3 CURTAIN_HOT_COLOUR = vec3(0.75, 0.85, 1.0);
+// The corona's colour, and how much flatter than round it is
+const vec3 CORONA_COLOUR = vec3(0.6, 0.75, 1.0);
+const float CORONA_FLATTENING = 1.8;
+
 // The stars drawn over the sky map: layers of them, each star in a cell of a grid around the sky's
 // sphere (cells per radian), the cells this likely to have one where the sky is emptiest and this
 // much more where its stars crowd most (in the band, as the map says), and their faintest and
@@ -274,6 +321,14 @@ float DopplerFactor(float speed, vec3 motion, vec3 towardsCamera)
 
 float Resolved(float frequency, float footprint);
 
+// The disc's gas's colour at an (observed) temperature, by its colour saturation: whitened under 1,
+// a blackbody's at 1, more vivid over it
+vec3 DiscColour(float temperature)
+{
+    float saturation = uObject.discShape.z;
+    return saturation <= 1.0 ? mix(vec3(1.0), Blackbody(temperature), saturation) : Saturate(Blackbody(temperature), saturation);
+}
+
 // How dense the disc's gas is at radius r and angle phi (about 0 to 1): streaks carried round with
 // the gas, grained with finer filaments while they are larger than `footprint` (a pixel's size at
 // the object)
@@ -314,13 +369,26 @@ vec4 DiscGas(float r, float phi, vec3 direction, float footprint)
 
     float structure = DiscStructure(r, phi, footprint);
     float turbulence = uObject.discLook.w;
+    // The donor's tide raises two trailing spiral arms of denser, hotter gas in the outer disc,
+    // fixed to its orbit (so they turn with it, not with the gas), broken up by the streaks
+    // (`between`: how much the gas between them is thinned)
+    float arms = 0.0, between = 0.0;
+    if (uObject.discDepth.x > 0.0)
+    {
+        float donorAngle = atan(uObject.rocheFrame.z, uObject.rocheFrame.x);
+        float phase = 2.0 * (phi - donorAngle + uObject.discDepth.y * log(r / outer));
+        float reach = uObject.discDepth.x * smoothstep(SPIRAL_INNER * outer, 0.75 * outer, r);
+        arms = reach * pow(max(0.5 + 0.5 * cos(phase), 0.0), 6.0) * (0.5 + 0.7 * structure);
+        between = min(reach, 1.0) * (1.0 - smoothstep(0.0, 0.5, arms));
+    }
     // Fading out towards the outer edge, where (as it does) the gas breaks up into the densest
-    // streaks, trailing wisps
+    // streaks, trailing wisps (the arms reaching further out)
     float fade = 1.0 - smoothstep(mix(inner, outer, 0.4), outer, r);
+    fade = max(fade, min(0.7 * arms, 1.0) * (1.0 - smoothstep(0.9 * outer, outer, r)));
     float wisps = smoothstep(0.85 - fade, 1.25 - fade, structure) * (1.0 - smoothstep(0.92 * outer, outer, r));
     float edges = smoothstep(inner, inner * 1.12, r) * mix(fade, wisps, turbulence);
     // The streaks vary the gas's brightness more than its opacity, so the disc stays mostly solid
-    float alpha = clamp(uObject.disc.z * edges * mix(1.0, 0.4 + 0.6 * structure, turbulence), 0.0, 0.999);
+    float alpha = clamp(uObject.disc.z * edges * mix(1.0, 0.4 + 0.6 * structure, turbulence) * (1.0 - 0.3 * between + 0.6 * arms), 0.0, 0.999);
     // The stream's splash, trailing round the rim from where it strikes (the gas turns
     // anticlockwise, the way phi increases), in the streaks
     float splash = 0.0;
@@ -329,6 +397,15 @@ vec4 DiscGas(float r, float phi, vec3 direction, float footprint)
         float downstream = mod(phi - uObject.impact.x, TAU);
         float across = (r - uObject.impact.y) / (SPLASH_WIDTH * uObject.impact.y * (1.0 + 0.5 * downstream));
         splash = exp(-downstream / SPLASH_LENGTH - across * across) * smoothstep(0.2, 0.9, structure);
+        // Some of the stream's gas skims over the rim and across the disc's face, curving inwards
+        // as it goes round, widening and thinning out
+        if (uObject.streamImpact.y > 0.0)
+        {
+            float k = downstream / OVERFLOW_LENGTH;
+            float path = uObject.impact.y * mix(1.0, OVERFLOW_INNER, smoothstep(0.0, 1.0, k));
+            float off = (r - path) / (OVERFLOW_WIDTH * uObject.impact.y * (1.0 + 2.0 * k));
+            splash += uObject.streamImpact.y * exp(-off * off) * (1.0 - smoothstep(0.55, 1.0, k)) * (0.3 + 0.9 * structure);
+        }
     }
     float splashAlpha = clamp(uObject.streamLook.z * 2.0 * splash, 0.0, 0.95);
     if (alpha <= 0.0 && splashAlpha <= 0.0)
@@ -338,7 +415,7 @@ vec4 DiscGas(float r, float phi, vec3 direction, float footprint)
     // stops orbiting and falls in)
     float x = r / inner;
     float profile = pow(x, -0.75) * pow(max(1.0 - inversesqrt(x), 0.0), 0.25) / PROFILE_PEAK;
-    float temperature = uObject.discLook.z * profile;
+    float temperature = uObject.discLook.z * profile * (1.0 + SPIRAL_HEAT * arms);
 
     // Seen from the camera: shifted by the gas's orbital motion (anticlockwise seen from +y, at its
     // speed measured by an observer at rest there) and by climbing out of the gravity
@@ -352,9 +429,9 @@ vec4 DiscGas(float r, float phi, vec3 direction, float footprint)
     // as it would be seen; less for a broader disc), times the shift's fourth power (the beaming).
     // Its colour: a blackbody's at the shifted temperature, whitened by the saturation.
     float observed = temperature * shift;
-    float brightness = pow(profile, uObject.discShape.y) * pow(shift, 4.0) * mix(1.0, 0.25 + 1.5 * structure, turbulence);
-    vec3 colour = uObject.discShape.z <= 1.0 ? mix(vec3(1.0), Blackbody(observed), uObject.discShape.z) : Saturate(Blackbody(observed), uObject.discShape.z);
-    vec3 gas = uObject.disc.w * brightness * colour;
+    float brightness = pow(profile, uObject.discShape.y) * pow(shift, 4.0) * mix(1.0, 0.25 + 1.5 * structure, turbulence) *
+                       (1.0 - 0.45 * between + SPIRAL_GAIN * arms);
+    vec3 gas = uObject.disc.w * brightness * DiscColour(observed);
     if (splashAlpha <= 0.0)
         return vec4(gas, alpha);
     // The splash: the stream's gas, heated where it struck and cooling as it trails away, shifted
@@ -618,6 +695,8 @@ float SurfacePattern(vec3 b, float t, vec3 seed, float footprint)
     return 0.3 + 0.45 * mottle + detail * (0.15 * centre + 0.9 * veins + 0.5 * fineVeins);
 }
 
+float CurtainFootprint(vec3 b);
+
 // The neutron star's surface where the ray (heading in `direction`) lands at normal n: blue-white
 // plasma, white-hot along its veins and at its middle, and the hot spots at its magnetic poles
 vec3 NeutronStarSurface(vec3 n, vec3 direction)
@@ -657,6 +736,9 @@ vec3 NeutronStarSurface(vec3 n, vec3 direction)
     float spotRadius = acos(uObject.star.w);
     float spot = smoothstep(spotRadius, 0.4 * spotRadius, angle) + 0.3 * exp(-pow(angle / (2.0 * spotRadius), 2.0));
     light += spot * uObject.magnetic.w * BeamPulse(-direction, PULSE_GAIN) * dim * HOT_SPOT_COLOUR;
+    // Where the curtains' gas lands: arcs of a ring round each pole
+    if (uObject.engine.x > 0.0)
+        light += 1.5 * uObject.engine.x * uObject.magnetic.w * CurtainFootprint(b) * dim * HOT_SPOT_COLOUR;
     return light;
 }
 
@@ -819,6 +901,16 @@ vec3 CompanionSurface(int i, vec3 hit, vec3 direction)
     float facing = max(dot(n, -hit / distance), 0.0);
     float scale = IsDonor(i) ? uObject.rocheFrame.w : length(centre);
     float heating = 4.0 * uObject.companionLook[i].w * facing * (scale * scale) / (distance * distance);
+    // The disc's rim shades a band round its middle (as seen from the object) from the X-rays:
+    // there it is unheated, and gives back none of their light, its edges ragged as the rim is
+    float lit = 1.0;
+    if (i == 0 && uObject.donorLight.x > 0.0)
+    {
+        float elevation = abs(hit.y) / max(length(hit.xz), 1e-6);
+        float edge = uObject.donorLight.y * (1.0 + 0.35 * (Noise(vec3(normalize(hit.xz) * 12.0, 3.1)) - 0.5));
+        lit = mix(1.0, smoothstep(0.8 * edge, 1.8 * edge, elevation), uObject.donorLight.x * facing);
+        heating *= lit;
+    }
     local *= pow(1.0 + heating, 0.25);
 
     float radius = IsDonor(i) ? 0.75 * uObject.companion[i].w : uObject.companion[i].w;
@@ -831,13 +923,17 @@ vec3 CompanionSurface(int i, vec3 hit, vec3 direction)
     {
         float nose = smoothstep(0.5, 0.98, -around.x);
         cells.x /= 1.0 + TIDAL_STRETCH * nose * nose;
+        // Its gas, heated as it is squeezed through the nose into L1, glows
+        local *= 1.0 + NOSE_HEAT * uObject.donorLight.z * pow(smoothstep(0.7, 0.99, -around.x), 2.0);
     }
     float convection = Convection(cells, footprint);
     local *= 1.0 + GRANULATION_CONTRAST * GranulationStrength(temperature) * granules +
              CONVECTION_CONTRAST * ConvectionStrength(temperature) * convection;
 
     float mu = max(dot(n, -direction), 0.0);
-    return uObject.companionLook[i].y * Vivid(Blackbody(temperature) * PhotosphereLight(temperature, local, mu));
+    // (Shaded, it gives back less light: the X-rays' reprocessed light is part of its glow)
+    float shaded = 1.0 - 0.5 * (1.0 - lit) * min(8.0 * uObject.companionLook[i].w, 1.0);
+    return shaded * uObject.companionLook[i].y * Vivid(Blackbody(temperature) * PhotosphereLight(temperature, local, mu));
 }
 
 // How much of companion i's light is drawn as a point rather than a disc: all of it once it is
@@ -878,6 +974,13 @@ vec3 CompanionGlow(int i, float closest, vec3 point)
             flames += phase.y * n;
         }
         flames = smoothstep(0.42, 0.85, flames) * exp(-height / FLAME_HEIGHT);
+        // Stronger, and reaching higher, at a donor's nose, where its gas spills into L1
+        if (IsDonor(i) && uObject.donorLight.z > 0.0)
+        {
+            float nose = smoothstep(0.75, 0.99, -around.x);
+            flames = max(flames, 0.0) * (1.0 + 2.0 * uObject.donorLight.z * nose) +
+                     uObject.donorLight.z * nose * nose * exp(-height / (3.0 * FLAME_HEIGHT));
+        }
         // Cooler, redder gas than the photosphere's (as the Sun's chromosphere glows in H-alpha)
         vec3 limbColour = uObject.companionLook[i].y * Vivid(Blackbody(0.8 * temperature));
         glow = COMPANION_GLOW * surface * exp(-height / COMPANION_GLOW_WIDTH) +
@@ -951,7 +1054,11 @@ void AddStream(vec3 p, float segment, inout vec3 light, inout float transmittanc
     vec2 uv = vec2(dot(offset, side), dot(offset, up)) / width;
     float twist = STREAM_TWIST * along;
     uv = mat2(cos(twist), sin(twist), -sin(twist), cos(twist)) * uv;
-    float s = along * uObject.streamBounds.w / width;
+    // (Speeding up as it falls: along the travel time from L1 rather than the distance, so its
+    // clumps and fibres move faster and are drawn out further down)
+    float acceleration = uObject.streamImpact.z;
+    float travelled = acceleration > 1e-3 ? log(1.0 + acceleration * along) / log(1.0 + acceleration) : along;
+    float s = travelled * uObject.streamBounds.w / width;
 
     // Fibres and clumps carried along it (as two sets, looping: see LoopPhase)
     float fibres = 0.0, clumps = 0.0;
@@ -967,8 +1074,12 @@ void AddStream(vec3 p, float segment, inout vec3 light, inout float transmittanc
     // Frayed: the fibres reach further out than its core
     float x = length(uv) * mix(1.0 + STREAM_FRAY, 1.0 - STREAM_FRAY, fibres);
     float strands = smoothstep(0.25, 0.75, fibres);
-    float density = exp(-x * x) * (0.2 + 1.6 * strands) * (0.45 + 1.1 * clumps) * smoothstep(0.0, 0.04, along);
-    float hot = HOT_SPOT_GAIN * exp(-spot * spot);
+    // (Fading out before its glow is cut off, STREAM_REACH widths out: past its end, inside the hot
+    // spot's sphere, its frayed gas would otherwise show the cut as a dome)
+    float density = exp(-x * x) * (0.2 + 1.6 * strands) * (0.45 + 1.1 * clumps) * smoothstep(0.0, 0.04, along) *
+                    (1.0 - smoothstep(0.6, 1.0, distance / (STREAM_REACH * width)));
+    // (With the rim's shock, which draws the impact, only a little of the round hot spot is left)
+    float hot = HOT_SPOT_GAIN * exp(-spot * spot) * (uObject.streamImpact.x > 0.0 ? 0.3 : 1.0);
     // Per unit length: a crossing of its middle adds about its brightness (and its opacity). Its gas
     // absorbs as it glows, so seen down its length (through many widths of it) it is no brighter
     // than its gas (its source function, emission over extinction), not the sum of its whole length.
@@ -981,6 +1092,240 @@ void AddStream(vec3 p, float segment, inout vec3 light, inout float transmittanc
     float spotColumn = 1.0 / (1.7725 * HOT_SPOT_SIZE * uObject.stream[STREAM_POINTS - 1].w);
     light += transmittance * (colour * (0.5 + along) / opacity * a + colour * hot * spotColumn * segment);
     transmittance *= 1.0 - a;
+}
+
+// ---- The rim, the stream's shock, the wind, the curtains and the corona ------------------------
+
+// The angle from where the stream strikes the disc, downstream (the way the gas turns) positive
+float FromImpact(float phi)
+{
+    return mod(phi - uObject.impact.x + 3.14159265, TAU) - 3.14159265;
+}
+
+// The rim's half height at angle phi (Schwarzschild radii), swollen where the stream strikes it,
+// and how strong the stream's shock is there (1 at the impact, fading downstream and, much
+// faster, upstream)
+float RimHeight(float phi, out float shock)
+{
+    shock = 0.0;
+    if (uObject.streamImpact.x > 0.0)
+    {
+        float angle = FromImpact(phi);
+        shock = angle > 0.0 ? exp(-angle / SHOCK_DOWNSTREAM) : exp(angle / SHOCK_UPSTREAM);
+    }
+    return uObject.discDepth.w * (uObject.discDepth.z + SHOCK_SWELL * uObject.streamImpact.x * shock);
+}
+
+// The rim's width across at a shock's strength
+float RimWidth(float shock)
+{
+    return RIM_WIDTH * uObject.discDepth.w * (1.0 + 0.5 * uObject.streamImpact.x * shock);
+}
+
+// Whether there is rim (or shock) gas at angle phi
+bool RimPresent(float shock)
+{
+    return uObject.discDepth.z > 0.0 || shock > 1e-3;
+}
+
+// How far p is (roughly) from the rim's gas, and the size of its finest profile there (for the
+// ray's steps)
+float RimClearance(vec3 p, out float scale)
+{
+    float shock;
+    float phi = atan(p.z, p.x);
+    float height = max(RimHeight(phi, shock), 0.01 * uObject.discDepth.w);
+    float width = RimWidth(shock);
+    scale = min(width, height);
+    if (!RimPresent(shock))
+        return 1e9;
+    return max(abs(length(p.xz) - uObject.discDepth.w) - 3.0 * width, abs(p.y) - 3.0 * SPRAY_HEIGHT * height);
+}
+
+// Adds the light of the disc's rim along a step of the ray (`segment` long, heading in `direction`)
+// sampled at p, and dims what is behind it: a puffed up torus of clumpy gas round the disc's edge,
+// lit from inside by the X-rays from the middle, swelling where the stream strikes it into a hot,
+// flickering shock that throws plumes of spray out of the plane
+void AddRim(vec3 p, vec3 direction, float segment, float footprint, inout vec3 light, inout float transmittance)
+{
+    float radius = uObject.discDepth.w;
+    float r = length(p.xz);
+    float phi = atan(p.z, p.x);
+    float shock;
+    float height = max(RimHeight(phi, shock), 0.01 * radius);
+    if (!RimPresent(shock))
+        return;
+    float width = RimWidth(shock);
+    float across = (r - radius) / width;
+    float up = p.y / height;
+    if (abs(across) > 3.0 || abs(up) > 3.0 * SPRAY_HEIGHT)
+        return;
+
+    // Its body: as clumpy as the disc's gas (with no rim, only the swelling of the shock)
+    float presence = uObject.discDepth.z > 0.0 ? 1.0 : min(shock, 1.0);
+    float structure = DiscStructure(r, phi, footprint);
+    float body = presence * exp(-across * across - up * up) * (0.1 + 0.9 * structure * structure);
+
+    // The spray: plumes thrown up and down out of the plane around the impact, flickering
+    float spray = 0.0, flicker = 1.0;
+    if (uObject.streamImpact.x > 0.0 && shock > 0.01)
+    {
+        float angle = FromImpact(phi);
+        float plumes = 0.0;
+        flicker = 0.0;
+        for (int copy = 0; copy < 2; copy++)
+        {
+            float cycle;
+            vec2 phase = LoopPhase(STREAM_PERIOD, copy, cycle);
+            vec3 seed = LoopSeed(cycle, copy);
+            plumes += phase.y * Fbm(vec3(angle * 14.0, abs(up) / SPRAY_HEIGHT * 1.5 - 0.04 * phase.x, across * 1.2) + seed);
+            flicker += phase.y * Noise(vec3(angle * 5.0, up * 0.7, 0.15 * phase.x) + seed.zxy);
+        }
+        flicker = 0.6 + 0.8 * flicker;
+        spray = uObject.streamImpact.x * shock * smoothstep(0.42, 0.78, plumes) * exp(-(up * up) / (SPRAY_HEIGHT * SPRAY_HEIGHT) - 0.5 * across * across);
+    }
+    float density = body + 0.4 * spray;
+    if (density < 1e-3)
+        return;
+
+    // Its glow: the disc's gas at its radius, warmed by the X-rays (brighter on its face turned
+    // inwards to them) and shifted as the disc's gas is
+    float x = max(radius / uObject.disc.x, 1.01);
+    float profile = max(pow(x, -0.75) * pow(1.0 - inversesqrt(x), 0.25) / PROFILE_PEAK, 0.25);
+    vec3 orbit = vec3(-sin(phi), 0.0, cos(phi));
+    float speed = min(sqrt(0.5 / max(r - 1.0, 1e-3)), 0.99);
+    float doppler = DopplerFactor(speed, orbit, -direction);
+    float gravity = sqrt(1.0 - 1.0 / max(r, 1.01));
+    float shift = mix(1.0, doppler, uObject.discLook.x) * mix(1.0, gravity, uObject.discLook.y);
+    float lit = mix(0.3, 1.6, smoothstep(1.0, -1.0, across)) * (0.5 + 0.8 * structure);
+    vec3 glow = RIM_GLOW * uObject.disc.w * lit * pow(profile, uObject.discShape.y) * pow(shift, 4.0) *
+                DiscColour(1.3 * uObject.discLook.z * profile * shift);
+    // The shock's gas, far hotter, as the stream's at its hottest and more
+    if (uObject.streamImpact.x > 0.0)
+    {
+        // (white hot: less vivid than the stream's cooler gas)
+        vec3 hot = Saturate(Blackbody(uObject.streamLook.y * mix(1.2, 1.9, shock) * shift), min(uObject.discShape.w, 1.5)) * pow(shift, 4.0);
+        glow += SHOCK_GAIN * uObject.streamImpact.x * uObject.streamLook.x * shock * flicker * hot;
+    }
+
+    // Its gas absorbs as it glows (so seen through, it is as bright as its gas: emission over
+    // extinction), a crossing of its middle about RIM_DEPTH deep
+    float extinction = RIM_DEPTH * density / (1.7725 * width);
+    float a = 1.0 - exp(-extinction * segment);
+    light += transmittance * a * glow;
+    transmittance *= 1.0 - a;
+}
+
+// The light a hot companion's (the first's) wind gives off per unit length at p, and how far p is
+// from it (for the ray's steps): a haze falling off as the square of the distance, focused
+// towards the compact object, in streamers flowing outwards
+vec3 WindEmission(vec3 p, out float clearance)
+{
+    vec3 centre = uObject.companion[0].xyz;
+    float star = IsDonor(0) ? 0.75 * uObject.companion[0].w : uObject.companion[0].w;
+    vec3 offset = p - centre;
+    float d = max(length(offset), 1e-6);
+    float furthest = 2.0 * uObject.wind.z * star;
+    clearance = d - furthest;
+    if (d > furthest || d < 0.9 * star)
+        return vec3(0.0);
+    vec3 outwards = offset / d;
+    float focus = exp(uObject.wind.y * (dot(outwards, -normalize(centre)) - 1.0));
+    float reach = uObject.wind.z * star * (1.0 + focus);
+    float density = (star * star) / (d * d) * mix(0.25, 1.0, focus) * (1.0 - smoothstep(0.4 * reach, reach, d)) *
+                    smoothstep(0.9 * star, 1.15 * star, d);
+    if (density < 1e-4)
+        return vec3(0.0);
+
+    // Radial streamers (the noise depends on the direction only), with clumps flowing out along them
+    float radial = log(d / star) * 4.0;
+    float streamers = 0.0;
+    for (int copy = 0; copy < 2; copy++)
+    {
+        float cycle;
+        vec2 phase = LoopPhase(STREAM_PERIOD, copy, cycle);
+        vec3 seed = LoopSeed(cycle, copy);
+        vec3 q = outwards * WIND_STREAMERS + seed;
+        streamers += phase.y * Fbm(q) * (0.5 + Noise(vec3(q.xy * 0.5, radial - WIND_SPEED * phase.x * 4.0)));
+    }
+    vec3 colour = uObject.companionLook[0].y * Vivid(Blackbody(uObject.companionLook[0].x));
+    return uObject.wind.x * 0.5 * colour * density * (0.15 + 1.7 * smoothstep(0.3, 0.8, streamers)) / star;
+}
+
+// The light of the neutron star's accretion curtains per unit length at p, and how far p is from
+// them (for the ray's steps): gas lifted from the disc's inner edge along the field lines there
+// (the dipole loops reaching it, of L = engine.y star radii), streaming down onto the magnetic
+// poles, hotter and brighter as it falls. Only the lines whose loops lie close to the disc's plane
+// carry it.
+vec3 CurtainEmission(vec3 p, out float clearance)
+{
+    float radius = uObject.star.x;
+    float shell = uObject.engine.y;
+    float r = length(p);
+    clearance = r - 1.1 * shell * radius;
+    if (clearance > 0.0 || r < radius)
+        return vec3(0.0);
+    vec3 b = StarFrame(p) / r;
+    float c = b.y;
+    float s2 = max(1.0 - c * c, 1e-6);
+    float s = sqrt(s2);
+    float width = CURTAIN_WIDTH * radius * sqrt(r / radius);
+    // How far p is from the loops of L = shell
+    float distance = abs(log(r / (s2 * radius * shell))) * r * s * inversesqrt(1.0 + 3.0 * c * c);
+    clearance = max(distance - 3.0 * width, 0.0);
+    if (distance > 3.0 * width)
+        return vec3(0.0);
+
+    // Which lines carry gas: those whose loops' tops (in the magnetic equator) are near the disc's plane
+    vec3 axis = uObject.magnetic.xyz;
+    vec3 across = uObject.surface.xyz;
+    float apexHeight = (across.y * b.x + cross(axis, across).y * b.z) / s;
+    float carried = exp(-(apexHeight * apexHeight) / (CURTAIN_SPREAD * CURTAIN_SPREAD));
+    if (carried < 1e-3)
+        return vec3(0.0);
+
+    // Streaks of gas flowing down the lines to the poles (|c| rising)
+    float streaks = 0.0;
+    for (int copy = 0; copy < 2; copy++)
+    {
+        float cycle;
+        vec2 phase = LoopPhase(BEAM_PERIOD, copy, cycle);
+        vec3 q = vec3(b.x / s * 6.0, b.z / s * 6.0, 5.0 * (abs(c) - CURTAIN_FLOW * phase.x)) + sign(c) * 7.0;
+        streaks += phase.y * Fbm(q + LoopSeed(cycle, copy));
+    }
+    streaks = 0.25 + 1.5 * smoothstep(0.3, 0.8, streaks);
+
+    // From the disc's edge's colour to blue-white at the star, brighter as it falls and is squeezed
+    float fall = clamp((r / radius - 1.0) / max(shell - 1.0, 1e-3), 0.0, 1.0);
+    vec3 colour = mix(CURTAIN_HOT_COLOUR, DiscColour(0.6 * uObject.discLook.z), fall);
+    float squeeze = pow(radius / r, 1.5) * smoothstep(1.0, 1.08, r / radius);
+    float profile = exp(-(distance * distance) / (width * width)) / (1.7725 * width);
+    return uObject.engine.x * 1.2 * carried * squeeze * streaks * profile * colour;
+}
+
+// How much of the curtains' gas lands at b (on the unit sphere, in the star's frame): a ring round
+// each magnetic pole where the curtains' lines meet the surface, lit where they carry gas
+float CurtainFootprint(vec3 b)
+{
+    float foot = asin(inversesqrt(max(uObject.engine.y, 1.0)));
+    float angle = acos(min(abs(b.y), 1.0));
+    float s = max(sqrt(max(1.0 - b.y * b.y, 0.0)), 1e-3);
+    vec3 axis = uObject.magnetic.xyz;
+    vec3 across = uObject.surface.xyz;
+    float apexHeight = (across.y * b.x + cross(axis, across).y * b.z) / s;
+    float carried = exp(-(apexHeight * apexHeight) / (CURTAIN_SPREAD * CURTAIN_SPREAD));
+    float ring = (angle - foot) / 0.05;
+    return carried * exp(-ring * ring);
+}
+
+// The corona's light per unit length at p: hot gas above the disc's middle, a soft, flattened glow
+vec3 CoronaEmission(vec3 p)
+{
+    float size = uObject.engine.w;
+    float q = length(vec3(p.x, p.y * CORONA_FLATTENING, p.z));
+    if (q > 8.0 * size)
+        return vec3(0.0);
+    return uObject.engine.z * 0.35 * CORONA_COLOUR * exp(-q / size) / size;
 }
 
 // The stars seen in a direction (galactic), where they crowd this much. Each is a Gaussian about a
@@ -1084,6 +1429,11 @@ void main()
         companionDisc[c] = uObject.companion[c].w > 0.0 ? 1.0 - CompanionPointShare(c) : 0.0;
     }
     bool stream = uObject.streamLook.x > 0.0;
+    // The feeding's details
+    bool rim = disc && (uObject.discDepth.z > 0.0 || uObject.streamImpact.x > 0.0);
+    bool wind = uObject.wind.x > 0.0 && uObject.companion[0].w > 0.0;
+    bool curtains = pulsar && uObject.engine.x > 0.0;
+    bool corona = uObject.engine.z > 0.0;
     for (int i = 0; i < MAX_STEPS; i++)
     {
         float r = length(position);
@@ -1137,6 +1487,27 @@ void main()
             float spot = length(position - uObject.stream[STREAM_POINTS - 1].xyz) - HOT_SPOT_SIZE * STREAM_REACH * uObject.stream[STREAM_POINTS - 1].w;
             stepLength = min(stepLength, max(0.25 * width, min(distance - STREAM_REACH * width, spot)));
         }
+        // Short enough near the rim, the curtains and the wind to follow their profiles
+        if (rim)
+        {
+            float scale;
+            float clearance = RimClearance(position, scale);
+            stepLength = min(stepLength, max(0.35 * scale, clearance));
+        }
+        vec3 curtainLight = vec3(0.0);
+        if (curtains)
+        {
+            float clearance;
+            curtainLight = CurtainEmission(position, clearance);
+            stepLength = min(stepLength, max(0.4 * CURTAIN_WIDTH * uObject.star.x * sqrt(r / uObject.star.x), clearance));
+        }
+        if (wind)
+        {
+            float clearance;
+            WindEmission(position, clearance);
+            float star = IsDonor(0) ? 0.75 * uObject.companion[0].w : uObject.companion[0].w;
+            stepLength = min(stepLength, max(0.15 * star, clearance));
+        }
         // Not into the star past its surface
         if (pulsar)
             stepLength = min(stepLength, max(r - surface, 0.02 * surface) + 0.02 * surface);
@@ -1188,7 +1559,16 @@ void main()
         if (jets && inFront)
             light += transmittance * JetEmission(midpoint, normalize(velocity)) * segment;
         if (pulsar && inFront)
-            light += transmittance * (lines + (uObject.beams.x > 0.0 ? BeamEmission(midpoint) : vec3(0.0))) * segment;
+            light += transmittance * (lines + curtainLight + (uObject.beams.x > 0.0 ? BeamEmission(midpoint) : vec3(0.0))) * segment;
+        if (wind && inFront)
+        {
+            float clearance;
+            light += transmittance * WindEmission(midpoint, clearance) * segment;
+        }
+        if (corona && inFront)
+            light += transmittance * CoronaEmission(midpoint) * segment;
+        if (rim && inFront)
+            AddRim(midpoint, normalize(velocity), segment, discFootprint, light, transmittance);
         if (thickDisc && inFront)
         {
             AddDiscVolume(midpoint, normalize(velocity), segment, discFootprint, light, transmittance);
@@ -1232,5 +1612,8 @@ void main()
         if (uObject.companion[c].w > 0.0 && companionClosest[c] < 1e8)
             light += transmittance * CompanionGlow(c, companionClosest[c], companionPoint[c]);
     }
+    // (A pixel gone wrong must not spread through the bloom over the whole image)
+    if (any(isnan(light)) || any(isinf(light)))
+        light = vec3(0.0);
     fragColour = vec4(light, 1.0);
 }

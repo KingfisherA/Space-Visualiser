@@ -51,6 +51,15 @@ namespace SV
 			glm::vec4 streamBounds; // xyz = its bounding sphere's centre, w = its length
 			// Where it strikes the disc: x = the angle (radians, atan2(z, x)), y = the radius, z = 1 if it does
 			glm::vec4 impact;
+			// The feeding's details (each 0 for none): x = the spiral arms' strength, y = their
+			// winding, z = the rim's height (of its radius), w = the rim's radius
+			glm::vec4 discDepth;
+			glm::vec4 streamImpact; // x = the shock and spray, y = the overflow, z = the stream's acceleration
+			glm::vec4 donorLight;   // x = the disc's shadow, y = its half height (tan), z = the nose's glow
+			glm::vec4 wind;         // x = brightness, y = focus towards the object, z = reach (the donor's radii)
+			// x = the curtains' brightness, y = their field lines' L (star radii), z = the corona's
+			// brightness, w = its size
+			glm::vec4 engine;
 			std::array<glm::vec4, BLACKBODY_TABLE_SIZE> blackbody;
 		};
 
@@ -322,6 +331,8 @@ namespace SV
 		p.showJets = false;
 		p.starBrightness = 4.0f;
 		p.beamBrightness = 1.5f;
+		// The disc's gas, lifted along the field lines onto the poles (only with a disc)
+		p.showCurtains = true;
 		return p;
 	}
 
@@ -346,6 +357,17 @@ namespace SV
 			p.bloomSpread = 0.1f;
 			p.discSaturation = 2.5f;
 			p.companionSaturation = 5.0f;
+			// The feeding's details: the tide's spiral arms, the rim the stream strikes and splashes
+			// over, the shadow the rim casts on the donor, and the glow where the gas reaches the object
+			p.showDiscSpirals = true;
+			p.showDiscRim = true;
+			p.showStreamShock = true;
+			p.showStreamOverflow = true;
+			p.showStreamAcceleration = true;
+			p.showDiscShadow = true;
+			p.showNoseGlow = true;
+			// (A neutron star's field holds the disc off it: its gas reaches it on the curtains instead)
+			p.showCorona = p.type == CompactObjectType::BlackHole;
 		}
 
 		CompanionStar Donor(const char* name, const float mass, const float temperature, const float separation, const float fill,
@@ -427,6 +449,7 @@ namespace SV
 				p.streamBrightness = 1.0f;
 				p.streamWidth = 2.5f;
 				p.streamTemperature = 20000.0f;
+				p.showWind = true;
 				Set(CompactSystemType::BlackHoleHighMassBinary, "Black hole feeding on a blue supergiant (Cygnus X-1)", p, 320.0f, 10.0f);
 			}
 
@@ -515,6 +538,7 @@ namespace SV
 				p.streamBrightness = 1.0f;
 				p.streamWidth = 2.0f;
 				p.streamTemperature = 20000.0f;
+				p.showWind = true;
 				Set(CompactSystemType::NeutronStarHighMassBinary, "Neutron star feeding on a blue giant (Centaurus X-3)", p, 380.0f, 10.0f);
 			}
 
@@ -709,6 +733,7 @@ namespace SV
 			glm::vec4(p.discModel == DiscModel::Volumetric ? std::max(p.discThickness, 0.005f) : 0.0f, p.discFalloff, p.discSaturation,
 					  std::max(p.companionSaturation, 0.0f)),
 			{}, {}, glm::vec4(0.0f), glm::vec4(0.0f), {}, glm::vec4(0.0f), glm::vec4(0.0f), glm::vec4(0.0f),
+			glm::vec4(0.0f), glm::vec4(0.0f), glm::vec4(0.0f), glm::vec4(0.0f), glm::vec4(0.0f),
 			BlackbodyTable()
 		};
 
@@ -766,6 +791,28 @@ namespace SV
 					uniforms.impact = glm::vec4(std::atan2(end.z, end.x), glm::length(glm::vec2(end.x, end.z)), 1.0f, 0.0f);
 			}
 		}
+		// The feeding's details, each 0 where it is switched off or can't be seen
+		{
+			const bool disc = p.showDisc;
+			const bool donor = !positions.empty() && p.companions[0].fillsRocheLobe;
+			const bool thin = p.discModel == DiscModel::ThinSheet;
+			const bool struck = uniforms.impact.z > 0.0f;
+			const float rimHeight = disc && thin && p.showDiscRim ? std::max(p.discRimHeight, 0.0f) : 0.0f;
+			const float rimRadius = struck ? uniforms.impact.y : 0.92f * std::max(p.discOuterRadius, p.discInnerRadius);
+			uniforms.discDepth = glm::vec4(disc && donor && p.showDiscSpirals ? p.discSpirals : 0.0f, p.discSpiralWinding, rimHeight, rimRadius);
+			uniforms.streamImpact = glm::vec4(disc && thin && struck && p.showStreamShock ? p.streamShock : 0.0f,
+											  disc && struck && p.showStreamOverflow ? p.streamOverflow : 0.0f,
+											  p.showStreamAcceleration ? std::max(p.streamAcceleration, 0.0f) : 0.0f, 0.0f);
+			// The shadow is as tall as the rim, or (without one) as the disc's edge, which flares
+			const float shadowHeight = rimHeight > 0.0f ? rimHeight : (thin ? 0.03f : 2.0f * p.discThickness);
+			uniforms.donorLight = glm::vec4(disc && donor && p.showDiscShadow ? std::clamp(p.discShadow, 0.0f, 1.0f) : 0.0f, shadowHeight,
+											donor && p.showNoseGlow ? p.noseGlow : 0.0f, 0.0f);
+			uniforms.wind = glm::vec4(!positions.empty() && p.showWind ? p.windBrightness : 0.0f, std::max(p.windFocus, 0.0f), 2.5f, 0.0f);
+			const bool curtains = isStar && disc && p.showCurtains && p.discInnerRadius > uniforms.star.x * 1.2f;
+			uniforms.engine = glm::vec4(curtains ? p.curtainBrightness : 0.0f, p.discInnerRadius / std::max(uniforms.star.x, 1.0f),
+										disc && p.showCorona ? p.coronaBrightness : 0.0f, std::max(p.coronaSize, 0.5f));
+		}
+
 		// The sky is seen past the companions
 		const float companionReach = GetCompanionExtent(p);
 		uniforms.sky.w = std::max(uniforms.sky.w, ESCAPE_MARGIN * companionReach);
