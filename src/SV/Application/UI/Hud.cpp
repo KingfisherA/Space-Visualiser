@@ -501,6 +501,8 @@ void Application::RenderHud() {
   const bool idle = idleFade && !busy && now - lastActivityTime > IDLE_SECONDS;
   hudAlpha = UI::Approach(hudAlpha, idle ? IDLE_ALPHA : 1.0f, idle ? 2.0f : 14.0f);
 
+  UpdateTour();
+
   if (hudHidden) {
     if (now - hudHiddenTime < HIDDEN_HINT_SECONDS) {
       const float alpha = (float)std::min(
@@ -523,7 +525,11 @@ void Application::RenderHud() {
     timeBarHeight = 0.0f;
     timeBarWidth = 0.0f;
   }
-  RenderStatus();
+  // The tour's caption takes the status' place
+  if (tour)
+    RenderTourCaption();
+  else
+    RenderStatus();
   RenderInfoCard();
   RenderBrowseWindow();
   RenderSettingsDrawer();

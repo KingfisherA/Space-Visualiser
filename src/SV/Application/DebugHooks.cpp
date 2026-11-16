@@ -48,6 +48,7 @@ namespace SV
 			hooks.stars = Integer("SV_STARS");
 			hooks.starView = Integer("SV_STAR_VIEW");
 			hooks.skyGrid = Integer("SV_SKY_GRID");
+			hooks.tour = Integer("SV_TOUR");
 			hooks.ui = Text("SV_UI");
 			hooks.screenshotAfter = Number("SV_SCREENSHOT");
 			return hooks;

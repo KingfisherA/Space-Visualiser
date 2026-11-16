@@ -83,6 +83,8 @@ void Application::ApplyStartupHooks() {
     Turn();
     UpdateProjectionMatrix();
   }
+  if (hooks.tour)
+    StartTour((size_t)std::max(*hooks.tour, 0));
   if (hooks.stars) {
     SetSceneMode(SceneMode::Stars);
     SetStarSystemType((StarSystemType)std::clamp(*hooks.stars, 0, (int)StarSystemType::Count - 1));

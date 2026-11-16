@@ -28,6 +28,7 @@ function(sv_add_executable TARGET)
     Application/UI/Labels.cpp
     Application/UI/Picking.cpp
     Application/UI/SettingsDrawer.cpp
+    Application/UI/Tours.cpp
     Application/Settings.cpp
     Application/Settings.hpp
     Application/SplashScreen.cpp

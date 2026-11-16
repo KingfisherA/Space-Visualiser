@@ -194,7 +194,7 @@ inline glm::vec2 GetPitchYaw(const glm::dvec3 &toCamera) {
 
 // The browse window's tabs (Application/UI/Browse.cpp)
 enum BrowseTab { BROWSE_TAB_BODIES, BROWSE_TAB_PLACES, BROWSE_TAB_BOOKMARKS,
-                 BROWSE_TAB_EVENTS, BROWSE_TAB_COUNT };
+                 BROWSE_TAB_EVENTS, BROWSE_TAB_TOURS, BROWSE_TAB_COUNT };
 
 // The crosshair at the camera's orbit centre, in pixels: the length of each
 // arm, the gap between the arms and the centre, and the lines' thickness

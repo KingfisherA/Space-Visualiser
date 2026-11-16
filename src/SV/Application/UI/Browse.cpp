@@ -42,7 +42,7 @@ void Application::RenderBrowseWindow() {
                            ImGuiCond_FirstUseEver);
   ImGui::SetNextWindowBgAlpha(0.94f);
   ImGui::PushStyleVar(ImGuiStyleVar_Alpha, hudAlpha);
-  // (Four tabs: wide enough for their names)
+  // (Five tabs: wide enough for their names)
   ImGui::SetNextWindowSizeConstraints(ImVec2(BROWSE_WIDTH * fontSize, 0.0f),
                                       ImVec2(FLT_MAX, FLT_MAX));
   const bool open = ImGui::Begin(ICON_BROWSE "  Browse###Browse", &showBrowse,
@@ -56,7 +56,7 @@ void Application::RenderBrowseWindow() {
   if (ImGui::BeginTabBar("##BrowseTabs")) {
     const char *names[BROWSE_TAB_COUNT] = {
         ICON_SUN " Bodies", ICON_PLACE " Places", ICON_BOOKMARK " Saved",
-        ICON_CALENDAR " Events"};
+        ICON_CALENDAR " Events", ICON_PLAY " Tours"};
     for (int i = 0; i < BROWSE_TAB_COUNT; i++) {
       const ImGuiTabItemFlags flags =
           browseTabRequest == i ? ImGuiTabItemFlags_SetSelected : 0;
@@ -74,8 +74,11 @@ void Application::RenderBrowseWindow() {
       case BROWSE_TAB_BOOKMARKS:
         RenderBookmarks();
         break;
-      default:
+      case BROWSE_TAB_EVENTS:
         RenderEvents();
+        break;
+      default:
+        RenderTours();
         break;
       }
       ImGui::EndChild();

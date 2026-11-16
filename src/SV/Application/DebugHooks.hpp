@@ -21,6 +21,7 @@ namespace SV
 	//   SV_SKY_GRID=<index>      Show the constellations and this sky grid (SkyGrid)
 	//   SV_UI=<list>             Open windows: a comma separated list of settings, help, browse,
 	//                            developer, events, hidden, or search=<text>
+	//   SV_TOUR=<index>          Start playing this tour
 	//   SV_SCREENSHOT=<seconds>  Save a screenshot this long after loading
 	struct DebugHooks
 	{
@@ -30,7 +31,7 @@ namespace SV
 		std::optional<double> zoom;
 		std::optional<float> turnPitch, turnYaw;
 		std::optional<std::string> landmark;
-		std::optional<int> galaxy, compact, stars, starView, skyGrid;
+		std::optional<int> galaxy, compact, stars, starView, skyGrid, tour;
 		std::optional<std::string> ui;
 		std::optional<double> screenshotAfter;
 

@@ -251,6 +251,13 @@ namespace SV
 		// Following a body (by name) from a direction (unit, world axes) at a zoom (of its radii), at a
 		// time (or now, if NaN)
 		void GoToView(const std::string& body, const glm::dvec3& toCamera, float zoomRadii, double days);
+		// The tours tab, and the tour playing (Application/UI/Tours.cpp)
+		void RenderTours();
+		void StartTour(size_t index);
+		void StopTour();
+		// Moves the tour on (each frame), and draws its caption
+		void UpdateTour();
+		void RenderTourCaption();
 		void RenderSettingsDrawer();
 		void RenderHelpWindow();
 		void RenderDeveloperWindow();
@@ -516,6 +523,13 @@ namespace SV
 		std::vector<Universe::SkyEvent> events;
 		double eventsCentre = std::numeric_limits<double>::quiet_NaN();
 		std::array<bool, (size_t)Universe::EventKind::Count> eventKindsShown{ true, true, true, true, true, true };
+
+		// The tour playing (an index into the tours, Application/UI/Tours.cpp), its stop, and when the
+		// stop began (s, ImGui time); and whether it was started by the debug hook
+		std::optional<size_t> tour;
+		size_t tourStop = 0;
+		double tourStopTime = 0.0;
+		bool tourPaused = false;
 
 		// The interface's state
 		std::vector<Action> actions;
