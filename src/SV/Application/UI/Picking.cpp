@@ -72,6 +72,9 @@ std::optional<size_t> Application::PickBody(const glm::vec2 point) const {
   double nearest = std::numeric_limits<double>::max();
   for (size_t i = 0; i < namedBodies.size(); i++) {
     const CelestrialBody &body = *namedBodies[i].body;
+    if (!IsBodyShown(body) ||
+        (body.GetType() == CelestrialBodyType::Spacecraft && !showSpacecraft))
+      continue;
     const glm::dvec3 toCentre = glm::dvec3(body.GetTranslation()) - eye;
     const double distance = glm::length(toCentre);
     const double radius = std::max((double)GetOuterRadius(body),

@@ -43,6 +43,8 @@ namespace SV
 	class StarRenderer;
 	class PlanetRenderer;
 	class SplashScreen;
+	class Spacecraft;
+	class SpacecraftRenderer;
 	class StarSystemRenderer;
 	enum class StarSystemType;
 	enum class CompactSystemType;
@@ -232,6 +234,7 @@ namespace SV
 		void RenderInfoCard();
 		void RenderBodyInfo(const NamedBody& namedBody);
 		void RenderLandmarkInfo(const CatalogueLandmark& landmark);
+		void RenderSpacecraftInfo(const Spacecraft& craft);
 		// A row of the info card's table (only the first few until it is expanded)
 		void InfoRow(const char* label, const std::string& value);
 		void RenderBrowseWindow();
@@ -418,6 +421,9 @@ namespace SV
 		// The comets' comae and tails
 		uRef<CometRenderer> cometRenderer;
 		bool showCometTails = true;
+		// The spacecraft's paths
+		uRef<SpacecraftRenderer> spacecraftRenderer;
+		bool showSpacecraft = true;
 		// Lines on the sky: the constellations and a coordinate grid, and the constellations' names
 		uRef<SkyLinesRenderer> skyLines;
 		bool showConstellations = false;

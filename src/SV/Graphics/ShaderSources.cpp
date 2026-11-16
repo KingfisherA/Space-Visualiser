@@ -99,6 +99,15 @@ namespace
 	const uint32_t kOrbitFrag[] =
 #include "Orbit.frag.inc"
 		;
+	const uint32_t kTrajectoryVert[] =
+#include "Trajectory.vert.inc"
+		;
+	const uint32_t kTrajectoryFrag[] =
+#include "Trajectory.frag.inc"
+		;
+	const uint32_t kTrajectoryNearVert[] =
+#include "TrajectoryNear.vert.inc"
+		;
 	const uint32_t kSmallBodiesVert[] =
 #include "SmallBodies.vert.inc"
 		;
@@ -191,6 +200,9 @@ namespace
 		{ "UniverseSprites.frag", kUniverseSpritesFrag },
 		{ "Orbit.vert", kOrbitVert },
 		{ "Orbit.frag", kOrbitFrag },
+		{ "Trajectory.vert", kTrajectoryVert },
+		{ "Trajectory.frag", kTrajectoryFrag },
+		{ "TrajectoryNear.vert", kTrajectoryNearVert },
 		{ "SmallBodies.vert", kSmallBodiesVert },
 		{ "SmallBodies.frag", kSmallBodiesFrag },
 		{ "Comet.vert", kCometVert },

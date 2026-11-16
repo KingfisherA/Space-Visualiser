@@ -115,6 +115,7 @@ const char *GetBodyIcon(const CelestrialBodyType type) {
   return type == CelestrialBodyType::Star    ? ICON_SUN
          : type == CelestrialBodyType::Moon  ? ICON_MOON
          : type == CelestrialBodyType::Comet ? ICON_COMET
+         : type == CelestrialBodyType::Spacecraft ? ICON_ROCKET
                                              : ICON_EARTH;
 }
 
@@ -136,7 +137,11 @@ void Application::GoToBody(const size_t index) {
   if (sceneMode != SceneMode::SolarSystem)
     SetSceneMode(SceneMode::SolarSystem);
   const NamedBody &namedBody = namedBodies[index];
-  MoveTo(namedBody.body, GO_TO_ZOOM * GetOuterRadius(*namedBody.body));
+  // A spacecraft is too small to see: far enough to see its path
+  MoveTo(namedBody.body,
+         namedBody.body->GetType() == CelestrialBodyType::Spacecraft
+             ? (float)SPACECRAFT_GO_TO_ZOOM
+             : GO_TO_ZOOM * GetOuterRadius(*namedBody.body));
   SelectBody(index);
 }
 
@@ -159,6 +164,7 @@ std::string Application::GetBodyKind(const NamedBody &namedBody) {
   const CelestrialBodyType type = namedBody.body->GetType();
   return type == CelestrialBodyType::Star    ? "Star"
          : type == CelestrialBodyType::Comet ? "Comet"
+         : type == CelestrialBodyType::Spacecraft ? "Spacecraft"
          : type == CelestrialBodyType::Moon  ? "Moon of " + namedBody.parent
          : IsDwarfPlanet(namedBody.name)     ? "Dwarf planet"
                                              : "Planet";
@@ -286,6 +292,10 @@ void Application::RenderBodyInfo(const NamedBody &namedBody) {
   using SV::Maths::Gravity::G;
   const CelestrialBody &body = *namedBody.body;
   const CelestrialBodyType type = body.GetType();
+  if (type == CelestrialBodyType::Spacecraft) {
+    RenderSpacecraftInfo(static_cast<const Spacecraft &>(body));
+    return;
+  }
   if (type == CelestrialBodyType::Comet)
     UI::Hint(static_cast<const Comet &>(body).GetData().description);
 
@@ -535,5 +545,45 @@ void Application::RenderLandmarkInfo(const CatalogueLandmark &landmark) {
              "the star's light)");
   UI::Hint("How the planets look is an artist's impression from their sizes "
            "and temperatures.");
+}
+void Application::RenderSpacecraftInfo(const Spacecraft &craft) {
+  UI::Hint(craft.GetData().description);
+  const double days = solarSystem->GetTime();
+  if (ImGui::BeginTable("Info", 2, ImGuiTableFlags_SizingStretchProp)) {
+    if (!craft.IsActive())
+      InfoRow("Now", days < craft.GetFirstDay() ? "Not yet launched"
+                                                : "Beyond its known path");
+    InfoRow("From the Sun", FormatLength(glm::distance(craft.GetPosition(),
+                                                       lightSource->GetPosition())));
+    for (const NamedBody &namedBody : namedBodies) {
+      if (namedBody.name == "Earth")
+        InfoRow("From Earth", FormatLength(glm::distance(craft.GetPosition(),
+                                                         namedBody.body->GetPosition())));
+    }
+    InfoRow("Speed (from the Sun)",
+            Format("%.4g km/s", glm::length(craft.GetHeliocentricVelocity()) / 1000.0));
+    // How long its signals take to reach Earth (at the speed of light)
+    for (const NamedBody &namedBody : namedBodies) {
+      if (namedBody.name == "Earth")
+        InfoRow("Light time from Earth",
+                FormatDuration(glm::distance(craft.GetPosition(),
+                                             namedBody.body->GetPosition()) *
+                               Universe::METRES_PER_UNIT / 299792458.0));
+    }
+    InfoRow("Launched", FormatDate(craft.GetFirstDay()).substr(0, 10));
+    InfoRow("Mass at launch", Format("%.0f kg", craft.GetData().massKg));
+    InfoRow("Size", Format("%.3g m across", craft.GetData().sizeMetres));
+    InfoRow("Path known until", FormatDate(craft.GetLastDay()).substr(0, 10));
+    ImGui::EndTable();
+  }
+  // Its launch, and today
+  UI::SectionLabel("ITS JOURNEY");
+  if (UI::PillButton(ICON_ROCKET, "Launch"))
+    SetDate(craft.GetFirstDay() + 1.0);
+  ImGui::SetItemTooltip("Go to just after its launch (%s)",
+                        FormatDate(craft.GetFirstDay()).c_str());
+  ImGui::SameLine();
+  if (UI::PillButton(ICON_CLOCK, "Now"))
+    SetDate(Universe::DaysSinceJ2000Now());
 }
 } // namespace SV

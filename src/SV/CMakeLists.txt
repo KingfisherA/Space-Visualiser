@@ -80,6 +80,10 @@ function(sv_add_executable TARGET)
     Universe/SmallBodies.cpp
     Universe/SmallBodies.hpp
     Universe/SolarSystem.cpp
+    Universe/Spacecraft.cpp
+    Universe/Spacecraft.hpp
+    Universe/SpacecraftData.cpp
+    Universe/SpacecraftData.hpp
     Universe/SolarSystem.hpp
     Universe/Star.cpp
     Universe/Star.hpp
@@ -137,6 +141,9 @@ function(sv_add_executable TARGET)
       ${SV_SHADER_DIR}/UniverseSprites.frag
       ${SV_SHADER_DIR}/Orbit.vert
       ${SV_SHADER_DIR}/Orbit.frag
+      ${SV_SHADER_DIR}/Trajectory.vert
+      ${SV_SHADER_DIR}/Trajectory.frag
+      ${SV_SHADER_DIR}/TrajectoryNear.vert
       ${SV_SHADER_DIR}/SmallBodies.vert
       ${SV_SHADER_DIR}/SmallBodies.frag
       ${SV_SHADER_DIR}/Comet.vert

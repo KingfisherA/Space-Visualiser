@@ -170,6 +170,13 @@ void Application::CreateActions() {
          "go to its next perihelion, or try Halley in February 1986, Hale-Bopp "
          "in April 1997 or NEOWISE in July 2020.",
          inSolarSystem);
+  Toggle("spacecraft", "Spacecraft", ICON_ROCKET, DH::KeyCode::K_P,
+         &showSpacecraft,
+         "Spacecraft on their real paths (from JPL Horizons), with where they "
+         "have been: the Voyagers, the Pioneers, New Horizons, Cassini, Juno, "
+         "Parker Solar Probe and the James Webb Space Telescope. Go back to "
+         "1977 to follow the Voyagers' grand tour.",
+         inSolarSystem);
   Toggle("universe", "The universe", ICON_TELESCOPE, DH::KeyCode::K_U,
          &showUniverse,
          "The stars, the Milky Way, other galaxies, nebulae, pulsars and black "
@@ -588,7 +595,8 @@ void Application::RenderMainMenu() {
     for (size_t i = 0; i < namedBodies.size(); i++) {
       const NamedBody &namedBody = namedBodies[i];
       if (!namedBody.parent.empty() || IsDwarfPlanet(namedBody.name) ||
-          namedBody.body->GetType() == CelestrialBodyType::Comet)
+          namedBody.body->GetType() == CelestrialBodyType::Comet ||
+          namedBody.body->GetType() == CelestrialBodyType::Spacecraft)
         continue;
       std::vector<size_t> moons;
       for (size_t j = i + 1;
@@ -632,6 +640,15 @@ void Application::RenderMainMenu() {
       }
       ImGui::EndMenu();
     }
+    if (ImGui::BeginMenu(ICON_ROCKET "  Spacecraft")) {
+      for (size_t i = 0; i < namedBodies.size(); i++) {
+        if (namedBodies[i].body->GetType() == CelestrialBodyType::Spacecraft &&
+            ImGui::MenuItem(namedBodies[i].name.c_str(), nullptr, false,
+                            IsBodyShown(*namedBodies[i].body)))
+          GoToBody(i);
+      }
+      ImGui::EndMenu();
+    }
     ImGui::Separator();
     if (ImGui::BeginMenu(ICON_PLACE "  Places in the universe")) {
       RenderPlaces();
@@ -666,7 +683,7 @@ void Application::RenderMainMenu() {
   }
   if (ImGui::BeginMenu(ICON_LAYERS "  View")) {
     for (const char *id : {"labels", "orbits", "grid", "constellations",
-                           "asteroids", "cometTails", "universe"})
+                           "asteroids", "cometTails", "spacecraft", "universe"})
       ActionMenuItem(id);
     if (ImGui::BeginMenu(ICON_GLOBE "  Sky grid")) {
       const char *names[] = {"None", "Equatorial", "Ecliptic", "Galactic"};
@@ -729,7 +746,8 @@ void Application::BuildSearchIndex() {
         : type == CelestrialBodyType::Moon
             ? (float)static_cast<const Moon &>(*namedBody.body).GetData().radiusKm /
                   10.0f
-        : IsDwarfPlanet(namedBody.name) || type == CelestrialBodyType::Comet
+        : IsDwarfPlanet(namedBody.name) || type == CelestrialBodyType::Comet ||
+                type == CelestrialBodyType::Spacecraft
             ? 400.0f
             : 900.0f;
     searchIndex.Add(std::move(entry));
@@ -1171,7 +1189,8 @@ void Application::RenderLayerBar() {
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
                       ImVec2(4.0f * UI::GetScale(), 4.0f * UI::GetScale()));
   for (const char *id :
-       {"labels", "orbits", "grid", "asteroids", "cometTails", "constellations"}) {
+       {"labels", "orbits", "grid", "asteroids", "cometTails", "spacecraft",
+        "constellations"}) {
     const Action *action = FindAction(id);
     if (action == nullptr || (action->available && !action->available()))
       continue;

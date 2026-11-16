@@ -17,6 +17,8 @@
 #include "Planet.hpp"
 #include "Star.hpp"
 #include "Comet.hpp"
+#include "Spacecraft.hpp"
+#include "SpacecraftData.hpp"
 
 namespace SV::Universe
 {
@@ -405,6 +407,14 @@ namespace SV::Universe
 			const sRef<Comet> comet = make<Comet>(data);
 			system.AddComet(comet, sun);
 			bodies.push_back({ data.name, comet, "" });
+		}
+
+		// The spacecraft
+		for (const SpacecraftData& data : GetSpacecraftData())
+		{
+			const sRef<Spacecraft> craft = make<Spacecraft>(data);
+			system.AddSpacecraft(craft, sun);
+			bodies.push_back({ data.name, craft, "" });
 		}
 
 		// Keep the system's centre of mass still

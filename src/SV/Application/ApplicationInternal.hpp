@@ -16,6 +16,7 @@
 #include "SV/Universe/Coordinates.hpp"
 #include "SV/Universe/Planet.hpp"
 #include "SV/Universe/SolarSystem.hpp"
+#include "SV/Universe/Spacecraft.hpp"
 #include "SV/Universe/UniverseRenderer.hpp"
 
 namespace SV {
@@ -104,6 +105,8 @@ constexpr float GO_TO_ZOOM = 6.0f;
 // travelling to a body
 constexpr float TRAVEL_RATE = 0.11f;
 // "Reset camera" zoom: the inner solar system, around the Sun
+// Going to a spacecraft shows its path around it (world units: 0.3 AU)
+constexpr double SPACECRAFT_GO_TO_ZOOM = 0.3 * Universe::AU_IN_UNITS;
 constexpr double OVERVIEW_ZOOM = 4.0 * Universe::AU_IN_UNITS;
 // Travelling further than this (AU) zooms out on the way, to this fraction of
 // the distance left, so the destination stays in view rather than rushing past
@@ -212,6 +215,12 @@ constexpr float LABEL_PADDING = 3.0f;
 constexpr float PICK_RADIUS_PIXELS = 6.0f;
 constexpr float SELECTION_RING_GAP = 4.0f;
 constexpr const char *BODY_MENU = "BodyMenu";
+
+// Whether a body is shown: a spacecraft only while its path covers the date
+inline bool IsBodyShown(const CelestrialBody &body) {
+  return body.GetType() != CelestrialBodyType::Spacecraft ||
+         static_cast<const Spacecraft &>(body).IsActive();
+}
 
 // The radius of everything drawn of a body's sphere: its atmosphere's top for
 // planets and moons

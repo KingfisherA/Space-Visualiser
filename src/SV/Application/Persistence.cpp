@@ -86,6 +86,7 @@ std::vector<Application::Setting> Application::GetSettings() {
   Bool("showOrbits", &showOrbits);
   Bool("showSmallBodies", &showSmallBodies);
   Bool("showCometTails", &showCometTails);
+  Bool("showSpacecraft", &showSpacecraft);
   Bool("showConstellations", &showConstellations);
   Enum("skyGrid", &skyGrid, (int)SkyGrid::Count);
   Float("daysPerSecond", &daysPerSecond, MIN_DAYS_PER_SECOND,

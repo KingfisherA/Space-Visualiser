@@ -112,6 +112,7 @@ void Application::DrawLabels() {
   ImDrawList *drawList = ImGui::GetWindowDrawList();
   const ImU32 colour = IM_COL32(220, 220, 220, 210);
   const ImU32 moonColour = IM_COL32(180, 190, 205, 190);
+  const ImU32 spacecraftColour = IM_COL32(150, 240, 190, 230);
   const float fontSize = ImGui::GetFontSize();
 
   // Each body's disc on screen
@@ -162,6 +163,11 @@ void Application::DrawLabels() {
     const float discRadius = disc.radius;
     if (disc.depth <= 0.0f || discRadius > LABEL_MAX_DISC_FRACTION * size.y)
       continue;
+    // Spacecraft only in flight, and only with their layer
+    const CelestrialBody &labelled = *namedBodies[i].body;
+    if (!IsBodyShown(labelled) ||
+        (labelled.GetType() == CelestrialBodyType::Spacecraft && !showSpacecraft))
+      continue;
     if (point.x < origin.x - size.x * 0.25f ||
         point.x > origin.x + size.x * 1.25f ||
         point.y < origin.y - size.y * 0.25f ||
@@ -201,7 +207,10 @@ void Application::DrawLabels() {
     placed.push_back(rect);
     labelRects.push_back({glm::vec4(rect.x, rect.y, rect.z, rect.w), i});
 
-    const ImU32 labelColour = namedBody.parent.empty() ? colour : moonColour;
+    const ImU32 labelColour =
+        labelled.GetType() == CelestrialBodyType::Spacecraft ? spacecraftColour
+        : namedBody.parent.empty()                           ? colour
+                                                             : moonColour;
     if (discRadius < LABEL_DOT_RADIUS)
       drawList->AddCircleFilled(
           ImVec2(point.x, point.y),

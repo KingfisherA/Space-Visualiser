@@ -231,6 +231,7 @@ void Application::CreateScene() {
   orbitRenderer = umake<OrbitRenderer>(sceneContext);
   skyLines = umake<SkyLinesRenderer>(sceneContext);
   cometRenderer = umake<CometRenderer>(sceneContext);
+  spacecraftRenderer = umake<SpacecraftRenderer>(sceneContext);
 
   // The solar system
   starRenderer = make<StarRenderer>(sceneContext);
@@ -772,6 +773,20 @@ void Application::OnRender(DH::CommandList &cmd) {
     view.showTails = showCometTails;
     cometRenderer->Render(cmd, comets, view);
   }
+  if (showSpacecraft) {
+    // The spacecraft's paths
+    std::vector<const Spacecraft *> spacecraft;
+    for (const NamedBody &namedBody : namedBodies) {
+      if (namedBody.body->GetType() == CelestrialBodyType::Spacecraft)
+        spacecraft.push_back(static_cast<const Spacecraft *>(namedBody.body.get()));
+    }
+    SpacecraftRenderer::View view;
+    view.sun = lightSource->GetPosition() - cameraOrigin;
+    view.camera = glm::dvec3(cameraPosition);
+    view.days = solarSystem->GetTime();
+    view.opacity = GetSolarSystemPresence();
+    spacecraftRenderer->Render(cmd, spacecraft, view);
+  }
 
   // The Sun's glare when it is far away, over everything (fading out as the
   // universe draws the Sun as one of its stars)
@@ -874,7 +889,8 @@ void Application::UpdateOrbitLines() {
   const CelestrialBody *focusBody = nullptr;
   for (const NamedBody &namedBody : namedBodies) {
     const CelestrialBody &body = *namedBody.body;
-    if (namedBody.body == lightSource || !namedBody.parent.empty())
+    if (namedBody.body == lightSource || !namedBody.parent.empty() ||
+        body.GetType() == CelestrialBodyType::Spacecraft)
       continue;
     if (namedBody.name == focusPlanet)
       focusBody = &body;

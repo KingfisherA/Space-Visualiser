@@ -60,6 +60,8 @@ namespace SV::Universe
 			throw std::invalid_argument("Moons are added with AddMoon");
 		case CelestrialBodyType::Comet:
 			throw std::invalid_argument("Comets are added with AddComet");
+		case CelestrialBodyType::Spacecraft:
+			throw std::invalid_argument("Spacecraft are added with AddSpacecraft");
 		default:
 			throw std::runtime_error("CelestrialBodyType is invalid");
 		}
@@ -88,6 +90,16 @@ namespace SV::Universe
 		// (Not drawn as a planet: CometRenderer draws its nucleus)
 		celestrialBodies.push_back(comet);
 		comets.push_back(comet);
+		cometSun = sun;
+		UpdateMoons();
+	}
+
+	void PlanetarySystem::AddSpacecraft(const sRef<SV::Spacecraft>& craft, const sRef<SV::CelestrialBody>& sun)
+	{
+		if (std::find(gravitatingBodies.begin(), gravitatingBodies.end(), sun) == gravitatingBodies.end())
+			throw std::invalid_argument("A spacecraft's sun must be added to the system first");
+		celestrialBodies.push_back(craft);
+		spacecraft.push_back(craft);
 		cometSun = sun;
 		UpdateMoons();
 	}
@@ -146,6 +158,16 @@ namespace SV::Universe
 			comet->velocity = cometSun->velocity + velocity;
 			comet->heliocentricVelocity = velocity;
 			comet->activity = CometActivity(comet->GetData(), glm::length(offset) / (149597870.7 / KM_PER_UNIT));
+		}
+
+		// The spacecraft on their paths
+		for (const sRef<SV::Spacecraft>& craft : spacecraft)
+		{
+			glm::dvec3 offset, velocity;
+			craft->active = craft->GetHeliocentricState(days, offset, velocity);
+			craft->position = cometSun->position + offset;
+			craft->velocity = cometSun->velocity + velocity;
+			craft->heliocentricVelocity = velocity;
 		}
 	}
 

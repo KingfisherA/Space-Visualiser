@@ -124,21 +124,28 @@ void Application::RenderBodyTree() {
   // the dwarf planets and the comets
   const glm::dvec3 sun = lightSource->GetPosition();
   char text[96];
-  for (const int group : {0, 1, 2}) {
+  for (const int group : {0, 1, 2, 3}) {
     if (group == 1)
       UI::SectionLabel("DWARF PLANETS");
     if (group == 2)
       UI::SectionLabel("COMETS");
+    if (group == 3)
+      UI::SectionLabel("SPACECRAFT");
     for (size_t i = 0; i < namedBodies.size(); i++) {
       const NamedBody &namedBody = namedBodies[i];
       if (!namedBody.parent.empty())
         continue;
-      const bool comet = namedBody.body->GetType() == CelestrialBodyType::Comet;
-      const int bodyGroup = comet ? 2 : IsDwarfPlanet(namedBody.name) ? 1 : 0;
+      const CelestrialBodyType type = namedBody.body->GetType();
+      const int bodyGroup = type == CelestrialBodyType::Spacecraft ? 3
+                            : type == CelestrialBodyType::Comet    ? 2
+                            : IsDwarfPlanet(namedBody.name)         ? 1
+                                                                    : 0;
       if (bodyGroup != group)
         continue;
       if (namedBody.body == lightSource)
         text[0] = '\0';
+      else if (!IsBodyShown(*namedBody.body))
+        std::snprintf(text, sizeof(text), "not in flight");
       else
         std::snprintf(text, sizeof(text), "%.2f AU",
                       glm::distance(namedBody.body->GetPosition(), sun) /
