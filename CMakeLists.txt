@@ -3,6 +3,7 @@
 #   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 #   cmake --build build                  # build/SV/SV
 #   cmake --build build --target SVApp   # build/SV/Space Visualiser.app (macOS)
+#   ctest --test-dir build               # build/SVTests/SVTests
 #
 # The Dahlia graphics engine is built from source alongside Space Visualiser, into build/Dahlia.
 
@@ -53,3 +54,11 @@ list(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake)
 include(SVEmbedFile)
 
 add_subdirectory(src/SV SV)
+
+# ---- Tests ----------------------------------------------------------------------------------------
+#   cmake --build build --target SVTests && ctest --test-dir build
+option(SV_BUILD_TESTS "Build Space Visualiser's tests" ${PROJECT_IS_TOP_LEVEL})
+if(SV_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(src/SVTests SVTests)
+endif()

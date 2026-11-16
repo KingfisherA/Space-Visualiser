@@ -235,7 +235,21 @@ Outputs:
 |-------------------------------------|-----------------------------------------|
 | `build/SV/SV`                       | Space Visualiser executable             |
 | `build/SV/Space Visualiser.app`     | macOS app bundle (see below)            |
+| `build/SV/libSVLib.a`               | Everything but `main`, linked by the above and the tests |
+| `build/SVTests/SVTests`             | The tests (see below)                   |
 | `build/Dahlia/`                     | `libDahlia` (shared), `libDahliaTools`  |
+
+### Tests
+
+```sh
+ctest --test-dir build            # or build/SVTests/SVTests [part of a test's name]
+```
+
+The tests cover what needs no window or graphics device: the planets' orbits and rotation against
+known dates (equinoxes, solstices, JPL Horizons positions), the gravity simulation, the stars'
+proper motions, the spacecraft's paths (Voyager 2 at Neptune), the event finder (eclipses and
+transits on their dates), the calendar, the settings file, the search and the choice of texture
+files. Configure with `-DSV_BUILD_TESTS=OFF` to leave them out.
 
 ### macOS app bundle
 
@@ -343,6 +357,7 @@ For example, `SV_START=Moon SV_DATE="2026-08-12 17:30" SV_PAUSE=1 ./build/SV/SV`
 CMakeLists.txt          Top level: build type, options, Dahlia subproject
 cmake/                  CMake helpers (file embedding, app bundle Info.plist)
 src/SV/                 Space Visualiser sources and CMakeLists.txt
+src/SVTests/            The tests
 Shaders/                Shaders (Vulkan GLSL, compiled to SPIR-V and embedded at build time)
 Icons/                  Space Visualiser icon (SVG source, generated .icns and .png)
 Fonts/                  The interface's fonts (subsets of Inter and Lucide, with their licences)

@@ -1,5 +1,6 @@
 # Space Visualiser, built into build/SV
 #
+#   SVLib   everything but main(): what the executables below and the tests (src/SVTests) link
 #   SV      plain executable (default build)
 #   SVApp   macOS only: "Space Visualiser.app" with the Space Visualiser icon and libDahlia embedded
 #           (cmake --build build --target SVApp)
@@ -8,196 +9,205 @@ set(SV_SHADER_DIR ${PROJECT_SOURCE_DIR}/Shaders)
 set(SV_ICON_DIR ${PROJECT_SOURCE_DIR}/Icons)
 set(SV_FONT_DIR ${PROJECT_SOURCE_DIR}/Fonts)
 
-#   sv_add_executable(<target> [add_executable options and extra sources...])
-function(sv_add_executable TARGET)
-  add_executable(${TARGET} ${ARGN}
-    main.cpp
-    Application/Application.cpp
-    Application/Application.hpp
-    Application/ApplicationInternal.hpp
-    Application/DebugHooks.cpp
-    Application/DebugHooks.hpp
-    Application/StartupHooks.cpp
-    Application/Persistence.cpp
-    Application/Scenes/TestScenes.cpp
-    Application/UI/Browse.cpp
-    Application/UI/Developer.cpp
-    Application/UI/Hud.cpp
-    Application/UI/Events.cpp
-    Application/UI/InfoCard.cpp
-    Application/UI/Labels.cpp
-    Application/UI/Picking.cpp
-    Application/UI/SettingsDrawer.cpp
-    Application/UI/Tours.cpp
-    Application/Settings.cpp
-    Application/Settings.hpp
-    Application/SplashScreen.cpp
-    Application/SplashScreen.hpp
-    Atmosphere/Atmosphere.cpp
-    Atmosphere/Atmosphere.hpp
-    Atmosphere/AtmospherePrecomputer.cpp
-    Atmosphere/AtmospherePrecomputer.hpp
-    Graphics/AsyncTexture.cpp
-    Graphics/AsyncTexture.hpp
-    Graphics/BloomCompositor.cpp
-    Graphics/BloomCompositor.hpp
-    Graphics/DisplaySettings.hpp
-    Graphics/ModalPipeline.cpp
-    Graphics/ModalPipeline.hpp
-    Graphics/NoiseVolume.cpp
-    Graphics/NoiseVolume.hpp
-    Graphics/SceneContext.hpp
-    Graphics/ShaderSources.cpp
-    Graphics/ShaderSources.hpp
-    Platform/Trackpad.hpp
-    Scene/Transformation.hpp
-    Universe/Catalogue.cpp
-    Universe/Catalogue.hpp
-    Universe/CelestrialBody.hpp
-    Universe/Comet.cpp
-    Universe/Comet.hpp
-    Universe/CompactObject.cpp
-    Universe/CompactObject.hpp
-    Universe/Coordinates.hpp
-    Universe/Events.cpp
-    Universe/Events.hpp
-    Universe/Exoplanets.cpp
-    Universe/Exoplanets.hpp
-    Universe/Galaxy.cpp
-    Universe/Galaxy.hpp
-    Universe/Moon.cpp
-    Universe/Moon.hpp
-    Universe/MoonData.cpp
-    Universe/MoonData.hpp
-    Universe/Nebula.cpp
-    Universe/Nebula.hpp
-    Universe/OrbitLines.cpp
-    Universe/OrbitLines.hpp
-    Universe/Planet.cpp
-    Universe/Planet.hpp
-    Universe/PlanetarySystem.cpp
-    Universe/PlanetarySystem.hpp
-    Universe/Rings.cpp
-    Universe/Rings.hpp
-    Universe/SkyLines.cpp
-    Universe/SkyLines.hpp
-    Universe/SmallBodies.cpp
-    Universe/SmallBodies.hpp
-    Universe/SolarSystem.cpp
-    Universe/Spacecraft.cpp
-    Universe/Spacecraft.hpp
-    Universe/SpacecraftData.cpp
-    Universe/SpacecraftData.hpp
-    Universe/SolarSystem.hpp
-    Universe/Star.cpp
-    Universe/Star.hpp
-    Universe/StarSystem.cpp
-    Universe/StarSystem.hpp
-    Universe/UniverseRenderer.cpp
-    Universe/UniverseRenderer.hpp
-    UI/Icons.hpp
-    UI/Search.cpp
-    UI/Search.hpp
-    UI/Theme.cpp
-    UI/Theme.hpp
-    UI/Widgets.cpp
-    UI/Widgets.hpp
-  )
+# ---- SVLib ----------------------------------------------------------------------------------------
+add_library(SVLib STATIC
+  Application/Application.cpp
+  Application/Application.hpp
+  Application/ApplicationInternal.hpp
+  Application/DebugHooks.cpp
+  Application/DebugHooks.hpp
+  Application/StartupHooks.cpp
+  Application/Persistence.cpp
+  Application/Scenes/TestScenes.cpp
+  Application/UI/Browse.cpp
+  Application/UI/Developer.cpp
+  Application/UI/Hud.cpp
+  Application/UI/Events.cpp
+  Application/UI/InfoCard.cpp
+  Application/UI/Labels.cpp
+  Application/UI/Picking.cpp
+  Application/UI/SettingsDrawer.cpp
+  Application/UI/Tours.cpp
+  Application/Settings.cpp
+  Application/Settings.hpp
+  Application/SplashScreen.cpp
+  Application/SplashScreen.hpp
+  Atmosphere/Atmosphere.cpp
+  Atmosphere/Atmosphere.hpp
+  Atmosphere/AtmospherePrecomputer.cpp
+  Atmosphere/AtmospherePrecomputer.hpp
+  Graphics/AsyncTexture.cpp
+  Graphics/AsyncTexture.hpp
+  Graphics/BloomCompositor.cpp
+  Graphics/BloomCompositor.hpp
+  Graphics/DisplaySettings.hpp
+  Graphics/ModalPipeline.cpp
+  Graphics/ModalPipeline.hpp
+  Graphics/NoiseVolume.cpp
+  Graphics/NoiseVolume.hpp
+  Graphics/SceneContext.hpp
+  Graphics/ShaderSources.cpp
+  Graphics/ShaderSources.hpp
+  Platform/Trackpad.hpp
+  Scene/Transformation.hpp
+  Universe/Catalogue.cpp
+  Universe/Catalogue.hpp
+  Universe/CelestrialBody.hpp
+  Universe/Comet.cpp
+  Universe/Comet.hpp
+  Universe/CompactObject.cpp
+  Universe/CompactObject.hpp
+  Universe/Coordinates.hpp
+  Universe/Events.cpp
+  Universe/Events.hpp
+  Universe/Exoplanets.cpp
+  Universe/Exoplanets.hpp
+  Universe/Galaxy.cpp
+  Universe/Galaxy.hpp
+  Universe/Moon.cpp
+  Universe/Moon.hpp
+  Universe/MoonData.cpp
+  Universe/MoonData.hpp
+  Universe/Nebula.cpp
+  Universe/Nebula.hpp
+  Universe/OrbitLines.cpp
+  Universe/OrbitLines.hpp
+  Universe/Planet.cpp
+  Universe/Planet.hpp
+  Universe/PlanetarySystem.cpp
+  Universe/PlanetarySystem.hpp
+  Universe/Rings.cpp
+  Universe/Rings.hpp
+  Universe/SkyLines.cpp
+  Universe/SkyLines.hpp
+  Universe/SmallBodies.cpp
+  Universe/SmallBodies.hpp
+  Universe/SolarSystem.cpp
+  Universe/Spacecraft.cpp
+  Universe/Spacecraft.hpp
+  Universe/SpacecraftData.cpp
+  Universe/SpacecraftData.hpp
+  Universe/SolarSystem.hpp
+  Universe/Star.cpp
+  Universe/Star.hpp
+  Universe/StarSystem.cpp
+  Universe/StarSystem.hpp
+  Universe/UniverseRenderer.cpp
+  Universe/UniverseRenderer.hpp
+  UI/Icons.hpp
+  UI/Search.cpp
+  UI/Search.hpp
+  UI/Theme.cpp
+  UI/Theme.hpp
+  UI/Widgets.cpp
+  UI/Widgets.hpp
+)
 
-  # Trackpad scrolling and pinch gestures (AppKit)
-  if(APPLE)
-    target_sources(${TARGET} PRIVATE Platform/Trackpad.mm)
-    set_source_files_properties(Platform/Trackpad.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
-    target_link_libraries(${TARGET} PRIVATE $<LINK_LIBRARY:FRAMEWORK,AppKit>)
-  endif()
+# Trackpad scrolling and pinch gestures (AppKit)
+if(APPLE)
+  target_sources(SVLib PRIVATE Platform/Trackpad.mm)
+  set_source_files_properties(Platform/Trackpad.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+  target_link_libraries(SVLib PUBLIC $<LINK_LIBRARY:FRAMEWORK,AppKit>)
+endif()
 
-  # Shaders are compiled to SPIR-V at build time and embedded (see Graphics/ShaderSources.cpp)
-  dahlia_compile_shaders(${TARGET}
-    INCLUDE_DIRS ${SV_SHADER_DIR}/Include
-    SOURCES
-      ${SV_SHADER_DIR}/Grid.vert
-      ${SV_SHADER_DIR}/Grid.frag
-      ${SV_SHADER_DIR}/Star.vert
-      ${SV_SHADER_DIR}/Star.frag
-      ${SV_SHADER_DIR}/Corona.vert
-      ${SV_SHADER_DIR}/Corona.frag
-      ${SV_SHADER_DIR}/Flare.vert
-      ${SV_SHADER_DIR}/Flare.frag
-      ${SV_SHADER_DIR}/Rings.vert
-      ${SV_SHADER_DIR}/Rings.frag
-      ${SV_SHADER_DIR}/Planet.vert
-      ${SV_SHADER_DIR}/Planet.frag
-      ${SV_SHADER_DIR}/GalaxyGlow.vert
-      ${SV_SHADER_DIR}/GalaxyGlow.frag
-      ${SV_SHADER_DIR}/GalaxyStars.vert
-      ${SV_SHADER_DIR}/GalaxyStars.frag
-      ${SV_SHADER_DIR}/GalaxyComposite.frag
-      ${SV_SHADER_DIR}/CompactObject.frag
-      ${SV_SHADER_DIR}/SkyBake.frag
-      ${SV_SHADER_DIR}/Nebula.frag
-      ${SV_SHADER_DIR}/StarSystem.frag
-      ${SV_SHADER_DIR}/BloomComposite.frag
-      ${SV_SHADER_DIR}/BloomDownsample.frag
-      ${SV_SHADER_DIR}/BloomBlur.frag
-      ${SV_SHADER_DIR}/UniversePoints.vert
-      ${SV_SHADER_DIR}/UniversePoints.frag
-      ${SV_SHADER_DIR}/UniverseSprites.vert
-      ${SV_SHADER_DIR}/UniverseSprites.frag
-      ${SV_SHADER_DIR}/Orbit.vert
-      ${SV_SHADER_DIR}/Orbit.frag
-      ${SV_SHADER_DIR}/Trajectory.vert
-      ${SV_SHADER_DIR}/Trajectory.frag
-      ${SV_SHADER_DIR}/TrajectoryNear.vert
-      ${SV_SHADER_DIR}/SmallBodies.vert
-      ${SV_SHADER_DIR}/SmallBodies.frag
-      ${SV_SHADER_DIR}/Comet.vert
-      ${SV_SHADER_DIR}/Comet.frag
-      ${SV_SHADER_DIR}/CometNucleus.frag
-      ${SV_SHADER_DIR}/UniverseClusters.vert
-      ${SV_SHADER_DIR}/UniverseClusters.frag
-      ${SV_SHADER_DIR}/ClusterStars.vert
-      ${SV_SHADER_DIR}/SkyLines.vert
-      ${SV_SHADER_DIR}/SkyLines.frag
-      ${SV_SHADER_DIR}/ExposureMeter.frag
-      ${SV_SHADER_DIR}/Exoplanet.vert
-      ${SV_SHADER_DIR}/Exoplanet.frag
-      ${SV_SHADER_DIR}/Precompute/Fullscreen.vert
-      ${SV_SHADER_DIR}/Precompute/Transmittance.frag
-      ${SV_SHADER_DIR}/Precompute/DirectIrradiance.frag
-      ${SV_SHADER_DIR}/Precompute/SingleScattering.frag
-      ${SV_SHADER_DIR}/Precompute/ScatteringDensity.frag
-      ${SV_SHADER_DIR}/Precompute/IndirectIrradiance.frag
-      ${SV_SHADER_DIR}/Precompute/MultipleScattering.frag
-  )
+# Shaders are compiled to SPIR-V at build time and embedded (see Graphics/ShaderSources.cpp)
+dahlia_compile_shaders(SVLib
+  INCLUDE_DIRS ${SV_SHADER_DIR}/Include
+  SOURCES
+    ${SV_SHADER_DIR}/Grid.vert
+    ${SV_SHADER_DIR}/Grid.frag
+    ${SV_SHADER_DIR}/Star.vert
+    ${SV_SHADER_DIR}/Star.frag
+    ${SV_SHADER_DIR}/Corona.vert
+    ${SV_SHADER_DIR}/Corona.frag
+    ${SV_SHADER_DIR}/Flare.vert
+    ${SV_SHADER_DIR}/Flare.frag
+    ${SV_SHADER_DIR}/Rings.vert
+    ${SV_SHADER_DIR}/Rings.frag
+    ${SV_SHADER_DIR}/Planet.vert
+    ${SV_SHADER_DIR}/Planet.frag
+    ${SV_SHADER_DIR}/GalaxyGlow.vert
+    ${SV_SHADER_DIR}/GalaxyGlow.frag
+    ${SV_SHADER_DIR}/GalaxyStars.vert
+    ${SV_SHADER_DIR}/GalaxyStars.frag
+    ${SV_SHADER_DIR}/GalaxyComposite.frag
+    ${SV_SHADER_DIR}/CompactObject.frag
+    ${SV_SHADER_DIR}/SkyBake.frag
+    ${SV_SHADER_DIR}/Nebula.frag
+    ${SV_SHADER_DIR}/StarSystem.frag
+    ${SV_SHADER_DIR}/BloomComposite.frag
+    ${SV_SHADER_DIR}/BloomDownsample.frag
+    ${SV_SHADER_DIR}/BloomBlur.frag
+    ${SV_SHADER_DIR}/UniversePoints.vert
+    ${SV_SHADER_DIR}/UniversePoints.frag
+    ${SV_SHADER_DIR}/UniverseSprites.vert
+    ${SV_SHADER_DIR}/UniverseSprites.frag
+    ${SV_SHADER_DIR}/Orbit.vert
+    ${SV_SHADER_DIR}/Orbit.frag
+    ${SV_SHADER_DIR}/Trajectory.vert
+    ${SV_SHADER_DIR}/Trajectory.frag
+    ${SV_SHADER_DIR}/TrajectoryNear.vert
+    ${SV_SHADER_DIR}/SmallBodies.vert
+    ${SV_SHADER_DIR}/SmallBodies.frag
+    ${SV_SHADER_DIR}/Comet.vert
+    ${SV_SHADER_DIR}/Comet.frag
+    ${SV_SHADER_DIR}/CometNucleus.frag
+    ${SV_SHADER_DIR}/UniverseClusters.vert
+    ${SV_SHADER_DIR}/UniverseClusters.frag
+    ${SV_SHADER_DIR}/ClusterStars.vert
+    ${SV_SHADER_DIR}/SkyLines.vert
+    ${SV_SHADER_DIR}/SkyLines.frag
+    ${SV_SHADER_DIR}/ExposureMeter.frag
+    ${SV_SHADER_DIR}/Exoplanet.vert
+    ${SV_SHADER_DIR}/Exoplanet.frag
+    ${SV_SHADER_DIR}/Precompute/Fullscreen.vert
+    ${SV_SHADER_DIR}/Precompute/Transmittance.frag
+    ${SV_SHADER_DIR}/Precompute/DirectIrradiance.frag
+    ${SV_SHADER_DIR}/Precompute/SingleScattering.frag
+    ${SV_SHADER_DIR}/Precompute/ScatteringDensity.frag
+    ${SV_SHADER_DIR}/Precompute/IndirectIrradiance.frag
+    ${SV_SHADER_DIR}/Precompute/MultipleScattering.frag
+)
 
-  # The splash screen's icon (see Application/SplashScreen.cpp), and the interface's fonts (see
-  # UI/Theme.cpp; Scripts/MakeFonts.sh makes them)
-  sv_embed_files(${TARGET}
-    "${SV_ICON_DIR}/SpaceVisualiser Icon.png"
-    "${SV_FONT_DIR}/Inter-Regular.ttf"
-    "${SV_FONT_DIR}/Inter-SemiBold.ttf"
-    "${SV_FONT_DIR}/Lucide.ttf"
-  )
+# The splash screen's icon (see Application/SplashScreen.cpp), and the interface's fonts (see
+# UI/Theme.cpp; Scripts/MakeFonts.sh makes them)
+sv_embed_files(SVLib
+  "${SV_ICON_DIR}/SpaceVisualiser Icon.png"
+  "${SV_FONT_DIR}/Inter-Regular.ttf"
+  "${SV_FONT_DIR}/Inter-SemiBold.ttf"
+  "${SV_FONT_DIR}/Lucide.ttf"
+)
 
-  target_include_directories(${TARGET} PRIVATE ${PROJECT_SOURCE_DIR}/src)
-  target_compile_definitions(${TARGET} PRIVATE
-    SV_VERSION="${PROJECT_VERSION}"
-    SV_DEFAULT_DATA_DIR="${SV_DATA_DIR}"
-    SV_DEFAULT_CATALOGUE_DIR="${SV_CATALOGUE_DIR}"
-  )
+target_include_directories(SVLib PUBLIC ${PROJECT_SOURCE_DIR}/src)
+target_compile_definitions(SVLib PRIVATE
+  SV_VERSION="${PROJECT_VERSION}"
+  SV_DEFAULT_DATA_DIR="${SV_DATA_DIR}"
+  SV_DEFAULT_CATALOGUE_DIR="${SV_CATALOGUE_DIR}"
+)
+
+#   sv_target_defaults(<target>): the warnings and language settings of Space Visualiser's targets
+function(sv_target_defaults TARGET)
   target_compile_options(${TARGET} PRIVATE
     $<$<CXX_COMPILER_ID:Clang,AppleClang,GNU>:-Wall -Wextra>
     $<$<CXX_COMPILER_ID:MSVC>:/W4 /utf-8>
   )
-
-  # Dahlia's public headers bring in glm and ImGui. ImGui is linked here too as the app calls it
-  # directly (the context is shared with Dahlia, see GRAPHICS_APP_INIT_IMGUI_CTX).
-  target_link_libraries(${TARGET} PRIVATE
-    Dahlia
-    ImGui
-    DahliaTools
-  )
   dahlia_target_defaults(${TARGET})
+endfunction()
+sv_target_defaults(SVLib)
+
+# Dahlia's public headers bring in glm and ImGui. ImGui is linked here too as the app calls it
+# directly (the context is shared with Dahlia, see GRAPHICS_APP_INIT_IMGUI_CTX).
+target_link_libraries(SVLib PUBLIC
+  Dahlia
+  ImGui
+  DahliaTools
+)
+
+#   sv_add_executable(<target> [add_executable options and extra sources...])
+function(sv_add_executable TARGET)
+  add_executable(${TARGET} ${ARGN} main.cpp)
+  target_link_libraries(${TARGET} PRIVATE SVLib)
+  sv_target_defaults(${TARGET})
 endfunction()
 
 # ---- SV -------------------------------------------------------------------------------------------
