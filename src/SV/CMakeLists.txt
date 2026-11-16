@@ -241,10 +241,21 @@ if(APPLE)
   )
 
   set(SV_BUNDLE_FRAMEWORKS $<TARGET_BUNDLE_CONTENT_DIR:SVApp>/Frameworks)
+  set(SV_BUNDLE_RESOURCES $<TARGET_BUNDLE_CONTENT_DIR:SVApp>/Resources)
+  set(SV_BUNDLE_DATA_COMMANDS "")
+  if(SV_BUNDLE_DATA)
+    # Found at runtime by main.cpp (UseBundledData)
+    set(SV_BUNDLE_DATA_COMMANDS
+      COMMAND ${CMAKE_COMMAND} -E copy_directory ${SV_DATA_DIR} ${SV_BUNDLE_RESOURCES}/Textures
+      COMMAND ${CMAKE_COMMAND} -E copy_directory ${SV_CATALOGUE_DIR} ${SV_BUNDLE_RESOURCES}/Catalogues)
+  endif()
   add_custom_command(TARGET SVApp POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory ${SV_BUNDLE_FRAMEWORKS}
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Dahlia> ${SV_BUNDLE_FRAMEWORKS}
-    # Ad-hoc sign the bundle so its contents (Info.plist, icon, embedded dylib) are sealed
+    # The libraries libDahlia and SV load from Homebrew, into Frameworks too
+    COMMAND ${CMAKE_COMMAND} -DBUNDLE=$<TARGET_BUNDLE_DIR:SVApp> -P ${PROJECT_SOURCE_DIR}/cmake/BundleDylibs.cmake
+    ${SV_BUNDLE_DATA_COMMANDS}
+    # Ad-hoc sign the bundle so its contents (Info.plist, icon, embedded libraries) are sealed
     COMMAND codesign --force --sign - $<TARGET_BUNDLE_DIR:SVApp>
     VERBATIM
   )

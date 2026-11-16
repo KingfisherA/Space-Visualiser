@@ -258,10 +258,15 @@ cmake --build build --target SVApp
 open "build/SV/Space Visualiser.app"
 ```
 
-This builds `Space Visualiser.app` with the Space Visualiser icon, a copy of `libDahlia.dylib` in
-`Contents/Frameworks`, and an ad-hoc signature. Third-party libraries (GLFW, Boost, etc.) are still
-loaded from their installed locations. The textures are loaded from `SV_DATA_DIR`, as for the
-plain executable.
+This builds `Space Visualiser.app` with the Space Visualiser icon and an ad-hoc signature. It
+carries its libraries in `Contents/Frameworks` (`libDahlia`, and the Homebrew libraries it and
+Space Visualiser load, with their own dependencies: see `cmake/BundleDylibs.cmake`), so it runs on
+a Mac without Homebrew. (The Vulkan backend still needs MoltenVK installed.)
+
+The textures and catalogues are loaded from `SV_DATA_DIR` and `SV_CATALOGUE_DIR`, as for the plain
+executable. Configure with `-DSV_BUNDLE_DATA=ON` to copy them into the app's `Contents/Resources`
+(about 90 MB), which the app then uses wherever it is moved to. `--data` and `--catalogues` still
+override either.
 
 ### Icons
 
@@ -355,7 +360,7 @@ For example, `SV_START=Moon SV_DATE="2026-08-12 17:30" SV_PAUSE=1 ./build/SV/SV`
 
 ```
 CMakeLists.txt          Top level: build type, options, Dahlia subproject
-cmake/                  CMake helpers (file embedding, app bundle Info.plist)
+cmake/                  CMake helpers (file embedding, app bundle Info.plist and libraries)
 src/SV/                 Space Visualiser sources and CMakeLists.txt
 src/SVTests/            The tests
 Shaders/                Shaders (Vulkan GLSL, compiled to SPIR-V and embedded at build time)

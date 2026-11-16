@@ -40,6 +40,9 @@ set(SV_DATA_DIR "${PROJECT_SOURCE_DIR}/Data Files/Textures" CACHE PATH "Director
 # Star, galaxy, nebula and pulsar catalogues (Tools/Catalogues/download_catalogues.py). Overridable
 # at runtime with --catalogues <dir>
 set(SV_CATALOGUE_DIR "${PROJECT_SOURCE_DIR}/Data Files/Catalogues" CACHE PATH "Directory containing the astronomical catalogues")
+# macOS: copy the textures and catalogues into Space Visualiser.app (Contents/Resources), so the app
+# runs from anywhere without the data folders
+option(SV_BUNDLE_DATA "Copy the textures and catalogues into Space Visualiser.app" OFF)
 
 # ---- Dahlia ---------------------------------------------------------------------------------------
 get_filename_component(SV_DAHLIA_DIR "${SV_DAHLIA_DIR}" REALPATH)

@@ -1,7 +1,14 @@
-﻿#include <cstdlib>
+﻿#include <cstdint>
+#include <cstdlib>
 #include <exception>
+#include <filesystem>
 #include <iostream>
+#include <string>
 #include <string_view>
+
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 #include "Dahlia/Platform/GPUContext.h"
 #include "SV/Application/Application.hpp"
@@ -13,6 +20,39 @@ namespace
 	void PrintUsage(const char* program)
 	{
 		std::cout << "Usage: " << program << " [--opengl | --metal | --vulkan] [--data <texture directory>] [--catalogues <catalogue directory>]\n";
+	}
+
+	// The folder the running executable is in (empty if it can't be found)
+	std::filesystem::path GetExecutableDirectory(const char* argv0)
+	{
+		std::error_code error;
+#ifdef __APPLE__
+		uint32_t size = 0;
+		_NSGetExecutablePath(nullptr, &size);
+		std::string path(size, '\0');
+		if (_NSGetExecutablePath(path.data(), &size) == 0)
+		{
+			path.resize(std::char_traits<char>::length(path.c_str()));
+			return std::filesystem::canonical(path, error).parent_path();
+		}
+#elif defined(__linux__)
+		const std::filesystem::path self = std::filesystem::read_symlink("/proc/self/exe", error);
+		if (!error)
+			return self.parent_path();
+#endif
+		return std::filesystem::canonical(argv0, error).parent_path();
+	}
+
+	// Data copied into the app bundle (SV_BUNDLE_DATA): its Resources folder's Textures and
+	// Catalogues, used in place of the compiled-in folders (and overridden by --data and --catalogues)
+	void UseBundledData(const char* argv0)
+	{
+		const std::filesystem::path resources = GetExecutableDirectory(argv0) / ".." / "Resources";
+		std::error_code error;
+		if (std::filesystem::is_directory(resources / "Textures", error))
+			SV::SetTextureDirectory(resources / "Textures");
+		if (std::filesystem::is_directory(resources / "Catalogues", error))
+			SV::SetCatalogueDirectory(resources / "Catalogues");
 	}
 }
 
@@ -29,6 +69,7 @@ int main(int argc, char** argv)
 	DH::GraphicsAPI api = DH::GraphicsAPI::OpenGL;
 	uint32_t major = 4, minor = 1;
 #endif
+	UseBundledData(argv[0]);
 	for (int i = 1; i < argc; i++)
 	{
 		const std::string_view arg = argv[i];
