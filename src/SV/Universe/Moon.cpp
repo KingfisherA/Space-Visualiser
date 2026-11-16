@@ -23,10 +23,11 @@ namespace SV
 			const char* name;
 			const char* path;
 			float albedoScale;
+			const char* normalPath = nullptr; // Its relief (Tools/Textures/make_normal_maps.py), optional
 		};
 		const MoonMap MOON_MAPS[] = {
 			// LRO WAC global mosaic
-			{ "Moon", "Solar System/Earth/Moons/Moon 1536x768.jpg", 0.283f },
+			{ "Moon", "Solar System/Earth/Moons/Moon 1536x768.jpg", 0.283f, "Solar System/Earth/Moons/Moon Normal 2048x1024.png" },
 			// Viking (NASA 3D Resources)
 			{ "Phobos", "Solar System/Mars/Moons/Phobos 1024x512.jpg", 0.160f },
 			{ "Deimos", "Solar System/Mars/Moons/Deimos 1024x512.jpg", 0.153f },
@@ -233,6 +234,8 @@ namespace SV
 		{
 			diffuseMap = make<AsyncTexture>(map->path);
 			surfaceAlbedo = map->albedoScale;
+			if (map->normalPath != nullptr)
+				normalMap = LoadOptionalMap(map->normalPath);
 		}
 		else
 		{

@@ -3,6 +3,7 @@
 #include <chrono>
 #include <exception>
 #include <iostream>
+#include <regex>
 #include <stdexcept>
 
 namespace SV
@@ -23,7 +24,54 @@ namespace SV
 		return TextureDirectory();
 	}
 
-	AsyncTexture::AsyncTexture(const std::string& relativePath, ImageProcessor process) : path(GetTextureDirectory() / relativePath)
+	std::filesystem::path ResolveTexturePath(const std::filesystem::path& directory, const std::string& relativePath)
+	{
+		// The size in the path (its last "<width>x<height>"), and the parts either side of it
+		static const std::regex SIZE(R"((\d+)x(\d+))");
+		std::smatch match, last;
+		for (auto it = relativePath.cbegin(); std::regex_search(it, relativePath.cend(), match, SIZE); it = match.suffix().first)
+			last = match;
+		const std::filesystem::path fallback = directory / relativePath;
+		if (last.empty())
+			return fallback;
+		const size_t start = (size_t)(last[0].first - relativePath.cbegin());
+		const std::string prefix = relativePath.substr(0, start);
+		const std::string suffix = relativePath.substr(start + last.length(0));
+
+		// The file or folder named with the size, and what follows it
+		const size_t slash = prefix.find_last_of('/');
+		const std::filesystem::path parent = directory / (slash == std::string::npos ? "" : prefix.substr(0, slash));
+		const std::string before = slash == std::string::npos ? prefix : prefix.substr(slash + 1);
+		const size_t next = suffix.find('/');
+		const std::string after = suffix.substr(0, next);
+		const std::string rest = next == std::string::npos ? "" : suffix.substr(next + 1);
+
+		std::filesystem::path best = fallback;
+		size_t bestPixels = 0;
+		std::error_code error;
+		for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(parent, error))
+		{
+			const std::string name = entry.path().filename().string();
+			if (name.size() <= before.size() + after.size() || name.compare(0, before.size(), before) != 0 ||
+				name.compare(name.size() - after.size(), after.size(), after) != 0)
+				continue;
+			std::smatch size;
+			const std::string middle = name.substr(before.size(), name.size() - before.size() - after.size());
+			if (!std::regex_match(middle, size, SIZE))
+				continue;
+			const size_t width = std::stoul(size[1].str()), height = std::stoul(size[2].str());
+			const std::filesystem::path candidate = rest.empty() ? entry.path() : entry.path() / rest;
+			if (width * height * 4 > MAX_TEXTURE_BYTES || width * height <= bestPixels ||
+				!std::filesystem::is_regular_file(candidate, error))
+				continue;
+			best = candidate;
+			bestPixels = width * height;
+		}
+		return best;
+	}
+
+	AsyncTexture::AsyncTexture(const std::string& relativePath, ImageProcessor process) :
+		path(ResolveTexturePath(GetTextureDirectory(), relativePath))
 	{
 		// Always decode to RGBA8: 3 channel formats are OpenGL only
 		pendingImage = std::async(std::launch::async, [file = path.string(), process = std::move(process)]()
@@ -36,7 +84,7 @@ namespace SV
 	}
 
 	AsyncTexture::AsyncTexture(const std::string& relativePath, ImageConverter convert, const DH::Format format) :
-		path(GetTextureDirectory() / relativePath), generatedFormat(format)
+		path(ResolveTexturePath(GetTextureDirectory(), relativePath)), generatedFormat(format)
 	{
 		pendingConversion = std::async(std::launch::async, [file = path.string(), convert = std::move(convert)]()
 			{

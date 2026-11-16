@@ -23,6 +23,8 @@ const int PLANET_LIT_SURFACE = 16;
 // Lit surfaces: cloud tops banded by zonal winds (Jupiter, Saturn), streaked with fine detail where
 // the diffuse map is magnified
 const int PLANET_BANDED_CLOUDS = 32;
+// Lit surfaces: a relief map (the surface normal in the local east, north, up frame)
+const int PLANET_HAS_NORMAL = 64;
 
 mat3 GetPlanetRotation()
 {

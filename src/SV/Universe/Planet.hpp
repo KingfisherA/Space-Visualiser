@@ -72,6 +72,9 @@ namespace SV
 		[[nodiscard]] const sRef<AsyncTexture>& GetSpecularMap() const noexcept { return specularMap; }
 		[[nodiscard]] const sRef<AsyncTexture>& GetCloudsMap() const noexcept { return cloudsMap; }
 		[[nodiscard]] const sRef<AsyncTexture>& GetNightMap() const noexcept { return nightMap; }
+		// Lit surfaces: the relief, as the surface normal in the local east, north, up frame
+		// (Tools/Textures/make_normal_maps.py)
+		[[nodiscard]] const sRef<AsyncTexture>& GetNormalMap() const noexcept { return normalMap; }
 		// Planets with a ring map or a dust map are drawn with rings (spanning GetRings). Rings in the
 		// ring map also shadow the surface.
 		[[nodiscard]] const sRef<AsyncTexture>& GetRingMap() const noexcept { return ringMap; }
@@ -111,6 +114,7 @@ namespace SV
 		sRef<AsyncTexture> specularMap;
 		sRef<AsyncTexture> cloudsMap;
 		sRef<AsyncTexture> nightMap;
+		sRef<AsyncTexture> normalMap;
 		sRef<AsyncTexture> ringMap;
 		sRef<AsyncTexture> dustMap;
 		PlanetRings rings;
@@ -216,6 +220,10 @@ namespace SV
 	// A 1x1 map of a colour (as a display map), shared by the bodies drawn in it
 	[[nodiscard]] sRef<AsyncTexture> GetColourTexture(const glm::vec3& colour);
 
+	// A map that need not be there (such as a relief map, made by an optional tool): nullptr,
+	// without an error, if it isn't
+	[[nodiscard]] sRef<AsyncTexture> LoadOptionalMap(const std::string& relativePath);
+
 	// Draws planets: the surface with its atmosphere in one pass over a spheroid, and rings as two
 	// halves (the half behind the planet before it, the half in front after).
 	class PlanetRenderer final : public CelestrialRenderer<SV::Planet>
@@ -299,7 +307,7 @@ namespace SV
 			sRef<DH::BindGroup> ringShadow;
 		};
 		std::unordered_map<const SV::Atmosphere::AtmospherePrecomputer*, AtmosphereGroups> atmosphereGroups;
-		std::map<std::array<const void*, 6>, sRef<DH::BindGroup>> mapsGroups;
+		std::map<std::array<const void*, 7>, sRef<DH::BindGroup>> mapsGroups;
 		// By the uniforms' contents: most moons share one (no rings, aurorae or spin)
 		struct PlanetGroup
 		{

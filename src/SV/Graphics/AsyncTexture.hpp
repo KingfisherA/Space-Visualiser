@@ -15,8 +15,13 @@ namespace SV
 	const std::filesystem::path& GetTextureDirectory();
 
 	// Textures should decode (as RGBA8) to no more than this, to bound memory use: a 2:1 map can be
-	// up to about 1600x800. Larger textures still load, with a warning.
-	constexpr size_t MAX_TEXTURE_BYTES = 5 * 1024 * 1024;
+	// up to 4096x2048. Larger textures still load, with a warning.
+	constexpr size_t MAX_TEXTURE_BYTES = 32 * 1024 * 1024;
+
+	// The file to load for a texture path. A path naming a size ("Mars 1536x768.jpg", or a folder
+	// "1536x768/Earth.jpg") loads the largest version of it beside it that fits MAX_TEXTURE_BYTES
+	// ("Mars 4096x2048.jpg"), or the one named if there are none.
+	std::filesystem::path ResolveTexturePath(const std::filesystem::path& directory, const std::string& relativePath);
 
 	// A texture whose image is decoded on a background thread. Call Poll once a frame from the
 	// render thread: when decoding has finished it uploads the image (with mip maps) and returns true.

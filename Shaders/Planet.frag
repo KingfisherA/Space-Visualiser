@@ -20,6 +20,7 @@ layout(set = 2, binding = 1) uniform sampler2D uSpecularMap;
 layout(set = 2, binding = 2) uniform sampler2D uCloudsMap;
 layout(set = 2, binding = 3) uniform sampler2D uRingMap;
 layout(set = 2, binding = 4) uniform sampler2D uNightMap;
+layout(set = 2, binding = 5) uniform sampler2D uNormalMap;
 
 #define RING_MAP uRingMap
 #define TRANSMITTANCE_TEXTURE transmittanceTexture
@@ -164,6 +165,22 @@ vec3 SampleDiffuse(vec2 uv, vec2 uvDx, vec2 uvDy)
         total += textureGrad(uDiffuseMap, uv + major * offset, gradX, gradY).rgb;
     }
     return total / float(taps);
+}
+
+// The surface normal tilted by the relief map at uv: the map holds it in the local frame of east,
+// north and up (the spheroid's normal, `normal`), at the longitude and latitude of `direction` (the
+// point's direction from the centre, in planet space)
+vec3 ReliefNormal(vec3 normal, vec3 direction, vec2 uv, vec2 uvDx, vec2 uvDy)
+{
+    vec3 local = textureGrad(uNormalMap, uv, uvDx, uvDy).xyz * 2.0 - 1.0;
+    // East is where longitude (atan(x, z)) grows; north, latitude
+    vec3 east = vec3(direction.z, 0.0, -direction.x);
+    float eastLength = length(east);
+    if (eastLength < 1e-5)
+        return normal; // At a pole
+    east /= eastLength;
+    vec3 north = normalize(cross(normal, east));
+    return normalize(local.x * east + local.y * north + local.z * normal);
 }
 
 // Banded cloud tops: fine streaks drawn out along the zonal winds, finer than the diffuse map
@@ -379,9 +396,18 @@ void ShadePlanet()
         // Sunlight reaching the surface through the atmosphere (past the rings and other bodies)
         vec3 normal = normalize(vec3(ground.x, ground.y / (polarRatio * polarRatio), ground.z));
         float r = length(groundS);
+        // The relief tilts the surface towards or away from the Sun. Slopes facing it stay lit a
+        // little past the terminator (peaks catching the last light), fading out as the Sun sets
+        // for the spheroid as a whole.
+        vec3 litNormal = normal;
+        if ((flags & PLANET_HAS_NORMAL) != 0)
+        {
+            litNormal = ReliefNormal(normal, groundDirection, uv, uvDx, uvDy);
+            litNormal = normalize(mix(normal, litNormal, smoothstep(-0.1, 0.05, dot(normal, toSun))));
+        }
         vec3 sunlight = atmosphere.solar_irradiance *
                         GetTransmittanceToSun(atmosphere, transmittanceTexture, r, dot(groundS, sunDirectionS) / r) *
-                        max(dot(normal, toSun), 0.0) * shadow;
+                        max(dot(litNormal, toSun), 0.0) * shadow;
         vec3 ringshine = vec3(0.0);
         if ((flags & PLANET_HAS_RINGS) != 0)
         {

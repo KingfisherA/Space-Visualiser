@@ -1,6 +1,10 @@
 """Builds the moon maps from NASA (and NASA-funded USGS Astrogeology) global mosaics.
 
-usage: make_moon_maps.py <cache dir> <texture dir>
+usage: make_moon_maps.py <cache dir> <texture dir> [--size WxH] [names...]
+
+--size writes the named maps at that size (such as 4096x2048) instead of the sizes in MAPS. Space
+Visualiser loads the largest map of a body that fits its texture budget, so larger maps can sit
+beside the defaults.
 
 Sources are downloaded into the cache directory (about 1.5 GB; files already there are reused).
 Each map is written to <texture dir>/Solar System/<Planet>/Moons/<Moon> <W>x<H>.jpg as an
@@ -135,6 +139,7 @@ def lro_wac(cache):
     edges = np.linspace(0, width, 4097).astype(int)
     sums = np.concatenate([np.zeros((2048, 1)), np.cumsum(image, axis=1, dtype=np.float64)], axis=1)
     columns = ((sums[:, edges[1:]] - sums[:, edges[:-1]]) / np.diff(edges)).astype(np.float32)
+    os.makedirs(cache, exist_ok=True)
     np.save(path, columns)
     return columns
 
@@ -210,8 +215,12 @@ def fill(image, coverage):
     return result
 
 
-def make(name, cache, out_dir):
+def make(name, cache, out_dir, size_override=None, save=True):
     planet, source, centre, size, mean_albedo, tint = MAPS[name]
+    # A map at another size keeps the default map's albedo scale (its brightest specks differ), so
+    # that the scale in Moon.cpp holds for whichever of the two is loaded
+    target = make(name, cache, out_dir, save=False) if size_override and mean_albedo is not None else None
+    size = size_override or size
     image, mask = load(source, cache)
     image, coverage = reduce(image, mask, 2 * size[0])
     if name in ERODE:
@@ -261,6 +270,11 @@ def make(name, cache, out_dir):
 
     luminance = linear @ np.array([0.2126, 0.7152, 0.0722])
     brightest = BRIGHTEST[name] if mean_albedo is None else mean_albedo / luminance.mean()
+    for _ in range(4 if target is not None else 0):  # (Clipping moves the mean a little: repeat)
+        linear = np.clip(linear * brightest / target, 0.0, 1.0)
+        brightest = mean_albedo / (linear @ np.array([0.2126, 0.7152, 0.0722])).mean()
+    if not save:
+        return brightest
     out = Image.fromarray((linear ** (1 / 2.2) * 255 + 0.5).astype(np.uint8))
     folder = os.path.join(out_dir, 'Solar System', planet) if name == planet else os.path.join(out_dir, 'Solar System', planet, 'Moons')
     path = os.path.join(folder, f'{name} {size[0]}x{size[1]}.jpg')
@@ -272,6 +286,11 @@ def make(name, cache, out_dir):
 
 if __name__ == '__main__':
     cache, out_dir = sys.argv[1:3]
-    names = sys.argv[3:] or list(MAPS)
-    for moon in names:
-        make(moon, cache, out_dir)
+    args = sys.argv[3:]
+    size = None
+    if '--size' in args:
+        i = args.index('--size')
+        size = tuple(int(v) for v in args[i + 1].split('x'))
+        del args[i:i + 2]
+    for moon in args or list(MAPS):
+        make(moon, cache, out_dir, size)

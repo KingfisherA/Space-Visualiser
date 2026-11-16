@@ -25,6 +25,8 @@ proper motions from the HYG database), and the constellations' lines with them. 
   granulation, sunspots and faculae), or its chromosphere in extreme ultraviolet, and its corona,
   with a lens flare when it is far away
 - Earth's specular oceans, clouds and night lights
+- Surface relief on the Moon, Mercury and Mars, from their elevation models, at the low sun angles
+  near the terminator
 
 The scene fills the window, with a heads-up display over it:
 
@@ -102,14 +104,36 @@ Solar System/Uranus/Moons/{Miranda,Ariel,Umbriel,Titania,Oberon} 1024x512.jpg
 Solar System/Neptune/Moons/Triton 1536x768.jpg
 ```
 
-If a texture is missing, that surface is drawn black. `Tools/Textures/` has the Python scripts
-used to prepare the textures: `downscale_texture.py` fits a texture to the 5 MB decoded texture
-budget, `make_saturn_map.py` builds the Saturn map from Cassini data, and `make_moon_maps.py`
-downloads and builds the moon maps from NASA's 3D Resources and the USGS Astrogeology global
-mosaics made for NASA's Planetary Data System (about 1.5 GB of downloads):
+If a texture is missing, that surface is drawn black. A larger version of a map beside it is loaded
+instead, up to 4096x2048 (the 32 MB decoded texture budget): `Mars 4096x2048.jpg` beside
+`Mars 1536x768.jpg`, or `Earth/NASA/4096x2048/Earth.jpg` beside `Earth/NASA/1536x768/Earth.jpg`.
+These are optional, as are the relief maps:
+
+```
+Solar System/{Mercury,Mars}/{Mercury,Mars} 4096x2048.jpg
+Solar System/Earth/Moons/Moon 4096x2048.jpg
+Solar System/Jupiter/Moons/{Europa,Ganymede,Callisto} 4096x2048.jpg
+Solar System/{Mercury,Mars}/{Mercury,Mars} Normal 2048x1024.png
+Solar System/Earth/Moons/Moon Normal 2048x1024.png
+```
+
+`Tools/Textures/` has the Python scripts used to prepare the textures (they need numpy and Pillow):
+
+- `make_moon_maps.py` downloads and builds the moon maps from NASA's 3D Resources and the USGS
+  Astrogeology global mosaics made for NASA's Planetary Data System (about 1.5 GB of downloads).
+  `--size 4096x2048` writes the larger maps of the moons named after it.
+- `make_planet_maps.py` builds the 4096x2048 maps of Mercury (MESSENGER) and Mars (Viking) from the
+  USGS mosaics, and `make_normal_maps.py` the relief maps of the Moon (LRO LOLA), Mercury
+  (MESSENGER) and Mars (MGS MOLA) from their elevation models. Both read only the rows they need
+  from the multi-gigabyte mosaics (`remote_tiff.py`), about 1.3 GB in all.
+- `make_saturn_map.py` builds the Saturn map from Cassini data, and `downscale_texture.py` resizes
+  a texture.
 
 ```sh
 python3 Tools/Textures/make_moon_maps.py <download cache> "Data Files/Textures"
+python3 Tools/Textures/make_moon_maps.py <download cache> "Data Files/Textures" --size 4096x2048 Moon Europa Ganymede Callisto
+python3 Tools/Textures/make_planet_maps.py <download cache> "Data Files/Textures"
+python3 Tools/Textures/make_normal_maps.py <download cache> "Data Files/Textures"
 ```
 
 The other 435 moons have only been seen as points of light, and are drawn in plain colours.
@@ -305,7 +329,7 @@ Shaders/                Shaders (Vulkan GLSL, compiled to SPIR-V and embedded at
 Icons/                  Space Visualiser icon (SVG source, generated .icns and .png)
 Fonts/                  The interface's fonts (subsets of Inter and Lucide, with their licences)
 Scripts/                Helper scripts (icon and font generation)
-Tools/Textures/         Texture preparation scripts
+Tools/Textures/         Texture preparation scripts (maps, larger maps, relief maps)
 Tools/Catalogues/       Catalogue download script
 Tools/Moons/            Moon orbit generator (src/SV/Universe/MoonData.cpp)
 ```

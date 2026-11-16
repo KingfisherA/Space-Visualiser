@@ -60,10 +60,19 @@ namespace SV
 		return texture;
 	}
 
+	sRef<AsyncTexture> LoadOptionalMap(const std::string& relativePath)
+	{
+		std::error_code error;
+		if (!std::filesystem::is_regular_file(ResolveTexturePath(GetTextureDirectory(), relativePath), error))
+			return nullptr;
+		return make<AsyncTexture>(relativePath);
+	}
+
 	Mercury::Mercury() : Planet(3.3011E23, make<SV::Atmosphere::MercuryAtmosphere>())
 	{
-		// MESSENGER MDIS global mosaic
+		// MESSENGER MDIS global mosaic, and its global elevation model's relief
 		diffuseMap = make<AsyncTexture>("Solar System/Mercury/Mercury 1536x768.jpg");
+		normalMap = LoadOptionalMap("Solar System/Mercury/Mercury Normal 2048x1024.png");
 		litSurface = true;
 		// Geometric albedo 0.14
 		surfaceAlbedo = 0.22f;
@@ -80,7 +89,7 @@ namespace SV
 
 	Earth::Earth() : Planet(5.9722E24, make<SV::Atmosphere::EarthAtmosphere>())
 	{
-		// Downscaled from the 3840x1920 NASA maps to keep each decoded texture under 5 MB
+		// NASA's maps (any larger versions beside these are loaded instead: see ResolveTexturePath)
 		diffuseMap = make<AsyncTexture>("Solar System/Earth/NASA/1536x768/Earth.jpg");
 		specularMap = make<AsyncTexture>("Solar System/Earth/NASA/1536x768/Earth Specular Map.jpg");
 		cloudsMap = make<AsyncTexture>("Solar System/Earth/NASA/1536x768/Earth Clouds.jpg");
@@ -96,7 +105,9 @@ namespace SV
 
 	Mars::Mars() : Planet(6.4171E23, make<SV::Atmosphere::MarsAtmosphere>())
 	{
+		// Viking colour mosaic, and the MOLA elevation model's relief
 		diffuseMap = make<AsyncTexture>("Solar System/Mars/Mars 1536x768.jpg");
+		normalMap = LoadOptionalMap("Solar System/Mars/Mars Normal 2048x1024.png");
 		// 3396.2 km equatorial, 3376.2 km polar
 		polarRatio = 3376.2f / 3396.2f;
 		litSurface = true;
@@ -405,6 +416,7 @@ namespace SV
 		constexpr int PLANET_HAS_NIGHT = 8;
 		constexpr int PLANET_LIT_SURFACE = 16;
 		constexpr int PLANET_BANDED_CLOUDS = 32;
+		constexpr int PLANET_HAS_NORMAL = 64;
 
 		constexpr unsigned int SPHERE_SUBDIVISIONS = 50;
 
@@ -444,7 +456,7 @@ namespace SV
 			FragmentTexture(1),
 			FragmentTexture(2, true) });
 		mapsLayout = DH::BindGroupLayout::Create({
-			FragmentTexture(0), FragmentTexture(1), FragmentTexture(2), FragmentTexture(3), FragmentTexture(4) });
+			FragmentTexture(0), FragmentTexture(1), FragmentTexture(2), FragmentTexture(3), FragmentTexture(4), FragmentTexture(5) });
 		planetLayout = DH::BindGroupLayout::Create({ { 0, DH::ShaderResourceType::UniformBuffer, DH::ShaderStage::Fragment } });
 		// The ring map, the dust map, and the planet's diffuse map (for the light the planet sheds on its rings)
 		ringLayout = DH::BindGroupLayout::Create({ FragmentTexture(0), FragmentTexture(1), FragmentTexture(2) });
@@ -519,10 +531,11 @@ namespace SV
 		const sRef<DH::Texture> cloudsMap = TextureOrBlack(planet.GetCloudsMap(), PLANET_HAS_CLOUDS);
 		const sRef<DH::Texture> ringMap = TextureOrBlack(planet.GetRingMap(), PLANET_HAS_RINGS);
 		const sRef<DH::Texture> nightMap = TextureOrBlack(planet.GetNightMap(), PLANET_HAS_NIGHT);
+		const sRef<DH::Texture> normalMap = TextureOrBlack(planet.HasLitSurface() ? planet.GetNormalMap() : nullptr, PLANET_HAS_NORMAL);
 
 		// Shared with any other body with the same maps
-		const std::array<const void*, 6> key = { diffuseMap.get(), specularMap.get(), cloudsMap.get(), ringMap.get(), nightMap.get(),
-												 reinterpret_cast<const void*>((uintptr_t)bindings.mapFlags) };
+		const std::array<const void*, 7> key = { diffuseMap.get(), specularMap.get(), cloudsMap.get(), ringMap.get(), nightMap.get(),
+												 normalMap.get(), reinterpret_cast<const void*>((uintptr_t)bindings.mapFlags) };
 		sRef<DH::BindGroup>& mapsGroup = mapsGroups[key];
 		if (mapsGroup == nullptr)
 		{
@@ -531,7 +544,8 @@ namespace SV
 				Entry::TextureSampler(1, specularMap, context.mapSampler),
 				Entry::TextureSampler(2, cloudsMap, context.mapSampler),
 				Entry::TextureSampler(3, ringMap, context.ringSampler),
-				Entry::TextureSampler(4, nightMap, context.mapSampler) });
+				Entry::TextureSampler(4, nightMap, context.mapSampler),
+				Entry::TextureSampler(5, normalMap, context.mapSampler) });
 		}
 		bindings.mapsGroup = mapsGroup;
 		// Drop groups no body uses any more (such as those for maps before they loaded)
@@ -621,7 +635,7 @@ namespace SV
 			// Poll every map (each upload happens on the call that sees it finish loading)
 			bool mapsChanged = isNew;
 			for (const sRef<AsyncTexture>* map : { &planet->GetDiffuseMap(), &planet->GetSpecularMap(), &planet->GetCloudsMap(),
-												   &planet->GetNightMap(), &planet->GetRingMap(), &planet->GetDustMap() })
+												   &planet->GetNightMap(), &planet->GetNormalMap(), &planet->GetRingMap(), &planet->GetDustMap() })
 			{
 				if (*map != nullptr && (*map)->Poll())
 					mapsChanged = true;
@@ -664,7 +678,7 @@ namespace SV
 		for (const sRef<Planet>& planet : planets)
 		{
 			for (const sRef<AsyncTexture>* map : { &planet->GetDiffuseMap(), &planet->GetSpecularMap(), &planet->GetCloudsMap(),
-												   &planet->GetNightMap(), &planet->GetRingMap(), &planet->GetDustMap() })
+												   &planet->GetNightMap(), &planet->GetNormalMap(), &planet->GetRingMap(), &planet->GetDustMap() })
 			{
 				if (*map == nullptr)
 					continue;
