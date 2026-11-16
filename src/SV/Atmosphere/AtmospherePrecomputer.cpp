@@ -399,6 +399,12 @@ namespace SV::Atmosphere
 		processedData(atmoData),
 		lengthUnitInMetres(lengthUnitInMetresIn)
 	{
+	}
+
+	void AtmospherePrecomputer::EnsureTargets() const
+	{
+		if (uniformBuffer != nullptr)
+			return;
 		const AtmosphereUniforms uniforms = PackUniforms(processedData);
 		uniformBuffer = DH::Buffer::Create({ sizeof(AtmosphereUniforms), DH::BufferUsage::Uniform, DH::BufferMemory::Static }, &uniforms);
 
@@ -441,6 +447,7 @@ namespace SV::Atmosphere
 
 	void AtmospherePrecomputer::PrecomputeTextures(DH::CommandList& cmd, const SceneContext& context, unsigned int numScatteringOrders)
 	{
+		EnsureTargets();
 		precomputeResources = umake<PrecomputeResources>();
 		PrecomputeResources& res = *precomputeResources;
 

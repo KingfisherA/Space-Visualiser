@@ -281,6 +281,7 @@ namespace SV
 		sRef<DH::BindGroup> galaxyGroup;
 
 		sRef<DH::Framebuffer> glowTarget;
+		float targetGlowScale = 0.0f; // The glow target's resolution, of the star target's
 		sRef<DH::Framebuffer> starTarget;
 		sRef<DH::BindGroupLayout> compositeLayout;
 		sRef<DH::BindGroup> compositeGroup;

@@ -98,7 +98,7 @@ namespace SV
 
 	DH::Framebuffer& BloomCompositor::GetSceneTarget(const size_t width, const size_t height, const float scaleIn)
 	{
-		const float scale = std::clamp(scaleIn, 0.25f, 1.0f);
+		const float scale = std::clamp(scaleIn, 0.1f, 1.0f);
 		if (sceneTarget != nullptr && targetWidth == width && targetHeight == height && targetScale == scale)
 			return *sceneTarget;
 		// The previous targets may still be in use

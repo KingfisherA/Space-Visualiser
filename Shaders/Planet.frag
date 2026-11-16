@@ -63,12 +63,11 @@ void SpecularPhong(float specReflectivity, vec3 unitNormal, vec3 unitToCameraVec
 
 // Earth: the original stylised shading, where the surface takes its brightness from the sky.
 // Positions are in the atmosphere's sphere space (km). The maps are sampled at uv (the surface
-// point's longitude and latitude, before the planet's turning), with the derivatives uvDx and uvDy.
+// point's longitude and latitude), with the derivatives uvDx and uvDy.
 vec4 ShadeEarthLike(vec3 camera, vec3 viewRay, vec3 skyPoint, vec3 sunDirection, vec3 toCamera, int flags, vec3 eclipse,
                     vec2 uv, vec2 uvDx, vec2 uvDy)
 {
     AtmosphereParameters atmosphere = ATMOSPHERE;
-    float time = uFrame.times.x;
     float externalAtmoIntensity = uPlanet.axes[0].w;
     vec3 unitNormal = normalize(vNormal);
 
@@ -81,7 +80,7 @@ vec4 ShadeEarthLike(vec3 camera, vec3 viewRay, vec3 skyPoint, vec3 sunDirection,
     float groundDistance;
     if (IntersectSphere(camera, viewRay, atmosphere.bottom_radius, groundDistance))
     {
-        vec2 offsetCoords = uv + vec2(time * uPlanetUniforms.shape.w, 0.0);
+        vec2 offsetCoords = uv;
         vec3 surfaceMapColour = textureGrad(uDiffuseMap, offsetCoords, uvDx, uvDy).rgb * 0.5;
 
         if ((flags & PLANET_HAS_SPECULAR) != 0)
@@ -98,8 +97,8 @@ vec4 ShadeEarthLike(vec3 camera, vec3 viewRay, vec3 skyPoint, vec3 sunDirection,
 
         if ((flags & PLANET_HAS_CLOUDS) != 0)
         {
-            const float cloudSpeed = 0.5;
-            vec2 cloudTexCoords = uv + vec2(time, 0.0) * cloudSpeed;
+            // The clouds drift slowly eastwards over the surface
+            vec2 cloudTexCoords = uv - vec2(uFrame.times.z, 0.0);
 
             const float shadowOffset = 0.015;
             const float shadowDarkness = 0.02;
@@ -319,7 +318,6 @@ void ShadePlanet()
         pixColour = vec4(colour.rgb * alpha, alpha); // Premultiplied
         return;
     }
-    uv.x += uFrame.times.x * uPlanetUniforms.shape.w;
     // From here the aurorae's light is added to the planet's before tone mapping
     auroraInRadiance = true;
 

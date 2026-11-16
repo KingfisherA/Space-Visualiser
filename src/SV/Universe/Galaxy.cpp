@@ -661,8 +661,10 @@ namespace SV
 
 	void GalaxyRenderer::EnsureTargets(const size_t width, const size_t height)
 	{
-		if (starTarget != nullptr && starTarget->GetWidth() == width && starTarget->GetHeight() == height)
+		const float glowScale = RayMarchScale(GLOW_RESOLUTION);
+		if (starTarget != nullptr && starTarget->GetWidth() == width && starTarget->GetHeight() == height && targetGlowScale == glowScale)
 			return;
+		targetGlowScale = glowScale;
 		// The previous targets may still be in use
 		if (starTarget != nullptr)
 			DH::GPUContext::Get()->WaitIdle();
@@ -672,7 +674,7 @@ namespace SV
 			return DH::Framebuffer::Create(DH::FramebufferSpecification{ std::max<size_t>(targetWidth, 1), std::max<size_t>(targetHeight, 1), 1,
 																		 { DH::FramebufferAttachment(HDR_FORMAT) } });
 		};
-		glowTarget = CreateTarget((size_t)std::ceil((float)width * GLOW_RESOLUTION), (size_t)std::ceil((float)height * GLOW_RESOLUTION));
+		glowTarget = CreateTarget((size_t)std::ceil((float)width * glowScale), (size_t)std::ceil((float)height * glowScale));
 		starTarget = CreateTarget(width, height);
 		compositeGroup = DH::BindGroup::Create(compositeLayout, {
 			DH::BindGroupEntry::TextureSampler(0, glowTarget->GetAttachmentTexture(0), context.clampSampler),

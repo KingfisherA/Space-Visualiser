@@ -87,6 +87,8 @@ namespace SV
 	public:
 		// The most stars shown close up at once (mirrors MAX_STAR_CLOSE_UPS in Shaders/Include/Universe.glsl)
 		static constexpr size_t MAX_STAR_CLOSE_UPS = 4;
+		// The stars are moved again once the date has changed by this much (Julian years)
+		static constexpr double STAR_MOTION_STEP = 0.01;
 
 		UniverseRenderer(const SceneContext& context, const Catalogue& catalogue);
 		~UniverseRenderer();
@@ -95,6 +97,10 @@ namespace SV
 		void Render(DH::CommandList& cmd, DH::Framebuffer& target, const UniverseView& view);
 
 		[[nodiscard]] size_t GetStarCount() const { return starCount; }
+
+		// Moves the stars (their close-ups and the systems of planets about them) to where their
+		// motions have them at a time (days since J2000.0); Render calls it with the view's
+		void MoveStars(double days);
 
 		// How prominent a landmark is in this view, for choosing which to label: negative if it
 		// can't be seen (or its layer is hidden), otherwise higher for the brighter, larger and
@@ -178,7 +184,9 @@ namespace SV
 		// A star, for close-ups
 		struct StarPoint
 		{
-			glm::dvec3 position{ 0.0 };
+			glm::dvec3 position{ 0.0 };  // Where it is at the time last drawn
+			glm::dvec3 base{ 0.0 };      // At J2000.0 (as its point's instance has it)
+			glm::vec3 velocity{ 0.0f };  // pc per Julian year
 			float radius = 0.0f; // pc
 			float temperature = 5772.0f;
 			float luminosity = 1.0f; // Visual, in the Sun's
@@ -306,6 +314,7 @@ namespace SV
 		float hiddenNebulaPresence = 0.0f;
 		// The catalogue's stars, kept for their close-ups (the catalogue keeps only its landmarks)
 		std::vector<StarPoint> starPoints;
+		double starYears = 0.0; // When the stars were last moved to (Julian years since J2000.0)
 		// The stars shown close up this frame (and in the last, for their labels), and a frame each
 		std::vector<StarCloseUp> starCloseUps;
 		std::array<LocalFrame, MAX_STAR_CLOSE_UPS> starFrames;

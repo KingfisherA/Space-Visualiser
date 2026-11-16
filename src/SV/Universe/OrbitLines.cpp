@@ -8,6 +8,7 @@
 #include "Dahlia/Maths/Geometry.h"
 #include "SV/Graphics/ShaderSources.hpp"
 #include "SV/Universe/PlanetarySystem.hpp"
+#include "SV/Graphics/DisplaySettings.hpp"
 
 namespace SV
 {
@@ -114,7 +115,7 @@ namespace SV
 			}
 			cmd.PushConstants(OrbitPushConstants{
 				glm::vec4(glm::vec3(line.body - origin), (float)line.ellipse.trueAnomaly),
-				glm::vec4(glm::vec3(line.ellipse.majorAxis), line.opacity),
+				glm::vec4(glm::vec3(line.ellipse.majorAxis), LineOpacity(line.opacity)),
 				glm::vec4(glm::vec3(line.ellipse.minorAxis), 0.0f),
 				glm::vec4(line.colour, (float)std::sqrt((1.0 - line.ellipse.eccentricity) / (1.0 + line.ellipse.eccentricity))) });
 			mesh->Draw(cmd);

@@ -15,10 +15,17 @@ function(sv_add_executable TARGET)
     Application/Application.cpp
     Application/Application.hpp
     Application/ApplicationInternal.hpp
+    Application/DebugHooks.cpp
+    Application/DebugHooks.hpp
+    Application/StartupHooks.cpp
+    Application/Persistence.cpp
+    Application/Scenes/TestScenes.cpp
     Application/UI/Browse.cpp
     Application/UI/Developer.cpp
     Application/UI/Hud.cpp
     Application/UI/InfoCard.cpp
+    Application/UI/Labels.cpp
+    Application/UI/Picking.cpp
     Application/UI/SettingsDrawer.cpp
     Application/Settings.cpp
     Application/Settings.hpp

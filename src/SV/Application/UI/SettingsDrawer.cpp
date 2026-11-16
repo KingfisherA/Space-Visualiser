@@ -98,12 +98,19 @@ void Application::RenderSettingsDrawer() {
     UI::SliderRow("Exposure", &exposure, 0.1f, 100.0f, "%.2f",
                   ImGuiSliderFlags_Logarithmic,
                   "The solar system's exposure (- and = step it)");
+    UI::ToggleRow("Full resolution", &display.nativeResolution,
+                  "Renders the scene at your display's full resolution, for "
+                  "sharper planets, rings and stars. Off, a high resolution "
+                  "(Retina) display shows it at half the resolution each way, "
+                  "which is faster. Black holes, nebulae and galaxies' glow "
+                  "are always ray-marched at the lower resolution.");
     UI::SectionLabel("INTERFACE");
     UI::ToggleRow("Fade when idle", &idleFade,
                   "Fades the interface while the mouse is still, to see the "
                   "scene (H hides it altogether)");
     if (ResetButton())
-      ResetSettings({"toneMap", "autoExposure", "exposure", "ui.idleFade"});
+      ResetSettings({"toneMap", "autoExposure", "nativeResolution", "exposure",
+                     "ui.idleFade"});
     ImGui::EndChild();
     ImGui::EndTabItem();
   }

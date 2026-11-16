@@ -392,7 +392,15 @@ void Application::RenderViewportWindow() {
   }
 
   mIsViewportFocused = ImGui::IsWindowFocused();
-  mViewPortPanelSize = ImGui::GetContentRegionAvail();
+  // The framebuffer: the window's size in points, at the display's pixels per
+  // point if rendering at full resolution (it is resized to this before the
+  // next frame, when OnViewportResize takes up the new scale)
+  const ImVec2 available = ImGui::GetContentRegionAvail();
+  pendingPixelScale = GetDisplaySettings().nativeResolution
+                          ? std::max(ImGui::GetIO().DisplayFramebufferScale.y, 1.0f)
+                          : 1.0f;
+  mViewPortPanelSize = ImVec2(std::floor(available.x * pendingPixelScale),
+                              std::floor(available.y * pendingPixelScale));
   // (Not over the popups opened from it, such as a body's menu)
   isViewportHovered = ImGui::IsWindowHovered(
       ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_NoPopupHierarchy);
@@ -401,8 +409,7 @@ void Application::RenderViewportWindow() {
   const bool flipV = DH::GPUContext::Get()->GetLimits().textureOriginBottomLeft;
   ImGui::Image(
       (ImTextureID)mViewportFramebuffer->GetAttachmentTexture(0)->GetImGuiID(),
-      ImVec2((float)mViewportFramebuffer->GetWidth(),
-             (float)mViewportFramebuffer->GetHeight()),
+      ImVec2(GetViewportSize().x, GetViewportSize().y),
       ImVec2(0.0f, flipV ? 1.0f : 0.0f), ImVec2(1.0f, flipV ? 0.0f : 1.0f));
   // (The labels are placed from the image's top left)
   ImGui::SetCursorPos(ImVec2(0.0f, 0.0f));
@@ -653,7 +660,7 @@ void Application::RenderMainMenu() {
     ImGui::Separator();
     if (ImGui::MenuItem("      Manage bookmarks...")) {
       showBrowse = true;
-      browseTabRequest = 2;
+      browseTabRequest = BROWSE_TAB_BOOKMARKS;
     }
     ImGui::EndMenu();
   }
@@ -1065,12 +1072,22 @@ void Application::RenderTimeBar() {
   const std::string dateLabel = std::string(ICON_CALENDAR "  ") + date;
   if (ImGui::Button(dateLabel.c_str())) {
     ImGui::OpenPopup("Date");
-    std::snprintf(dateInput.data(), dateInput.size(), "%.16s", date.c_str());
+    // (Without its " UTC")
+    std::snprintf(dateInput.data(), dateInput.size(), "%s",
+                  date.substr(0, date.rfind(' ')).c_str());
     dateInputInvalid = false;
   }
   ImGui::PopStyleColor();
   UI::PopFont();
-  ImGui::SetItemTooltip("Go to another date");
+  const bool preciseDate =
+      solarSystem->GetTime() >= Universe::FIRST_PRECISE_DAY &&
+      solarSystem->GetTime() <= Universe::LAST_PRECISE_DAY;
+  ImGui::SetItemTooltip(preciseDate
+                            ? "Go to another date"
+                            : "Go to another date\nThis far from the present "
+                              "the planets are placed less precisely, and "
+                              "where the moons are along their orbits is "
+                              "extrapolated");
   if (ImGui::BeginPopup("Date")) {
     UI::SectionLabel("GO TO A DATE (UTC)");
     if (ImGui::IsWindowAppearing())
@@ -1093,8 +1110,9 @@ void Application::RenderTimeBar() {
     if (dateInputInvalid)
       ImGui::TextColored(UI::Colours::WARNING,
                          ICON_ALERT "  Not a date: YYYY-MM-DD or YYYY-MM-DD HH:MM");
-    UI::Hint("From 1800 to 2050, the range the planets' orbital elements are "
-             "valid for");
+    UI::Hint("From 3000 BC to 3000 AD (most precise from 1800 to 2050). "
+             "Years before 1 AD are counted from a year 0: 1 BC is 0000, "
+             "44 BC is -0043.");
     if (UI::PillButton(ICON_CLOCK, "Now")) {
       SetDate(Universe::DaysSinceJ2000Now());
       ImGui::CloseCurrentPopup();

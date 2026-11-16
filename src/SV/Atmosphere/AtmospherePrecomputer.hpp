@@ -365,10 +365,12 @@ namespace SV::Atmosphere
 		[[nodiscard]] const ProcessedAtmoData& GetProcessedAtmoData() const { return processedData; }
 
 		// Uniform buffer holding the AtmosphereUniforms of this atmosphere
-		[[nodiscard]] const sRef<DH::Buffer>& GetUniformBuffer() const { return uniformBuffer; }
-		[[nodiscard]] const sRef<DH::Texture2D>& GetTransmittanceTex() const { return transmittanceTexture; }
-		[[nodiscard]] const sRef<DH::Texture3D>& GetScatteringTex() const { return scatteringTexture; }
-		[[nodiscard]] const sRef<DH::Texture2D>& GetIrradianceTex() const { return irradianceTexture; }
+		// The GPU resources are made when first asked for (so the atmospheres' data, and the bodies
+		// that have them, can be made without a graphics device, as the tests do)
+		[[nodiscard]] const sRef<DH::Buffer>& GetUniformBuffer() const { EnsureTargets(); return uniformBuffer; }
+		[[nodiscard]] const sRef<DH::Texture2D>& GetTransmittanceTex() const { EnsureTargets(); return transmittanceTexture; }
+		[[nodiscard]] const sRef<DH::Texture3D>& GetScatteringTex() const { EnsureTargets(); return scatteringTexture; }
+		[[nodiscard]] const sRef<DH::Texture2D>& GetIrradianceTex() const { EnsureTargets(); return irradianceTexture; }
 
 	private:
 		struct PrecomputeResources;
@@ -377,10 +379,13 @@ namespace SV::Atmosphere
 		double lengthUnitInMetres = kLengthUnitInMeters;
 		bool precomputed = false;
 
-		sRef<DH::Buffer> uniformBuffer;
-		sRef<DH::Texture2D> transmittanceTexture;
-		sRef<DH::Texture3D> scatteringTexture;
-		sRef<DH::Texture2D> irradianceTexture;
+		// Makes the uniform buffer and the (empty) precomputed textures, if not yet made
+		void EnsureTargets() const;
+
+		mutable sRef<DH::Buffer> uniformBuffer;
+		mutable sRef<DH::Texture2D> transmittanceTexture;
+		mutable sRef<DH::Texture3D> scatteringTexture;
+		mutable sRef<DH::Texture2D> irradianceTexture;
 
 		uRef<PrecomputeResources> precomputeResources;
 	};

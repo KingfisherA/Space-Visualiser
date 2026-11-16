@@ -10,6 +10,10 @@ namespace SV
 	namespace Universe
 	{
 		struct MoonData;
+
+		// The Moon's position from Earth's centre (world units, world axes) at a time in days since
+		// J2000.0 (UTC), by its lunar theory (Meeus' abridged ELP-2000/82)
+		[[nodiscard]] glm::dvec3 GetGeocentricMoon(double days);
 	}
 
 	// A moon: drawn like a planet (an airless moon has a vacuum for an atmosphere), on an orbit

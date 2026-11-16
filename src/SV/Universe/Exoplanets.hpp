@@ -82,6 +82,8 @@ namespace SV
 		};
 
 		std::vector<PlanetarySystemEntry> systems;
+		std::vector<glm::dvec3> basePositions; // The systems' positions at J2000.0
+		double movedYears = 0.0;               // When they were last moved to (Julian years since J2000.0)
 		std::vector<System> orbits;
 		const PlanetarySystemEntry* shown = nullptr;
 		const System* shownOrbits = nullptr;

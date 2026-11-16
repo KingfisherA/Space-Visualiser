@@ -14,6 +14,7 @@
 #include "Dahlia/Graphics/Texture.h"
 #include "SV/Graphics/ShaderSources.hpp"
 #include "Star.hpp"
+#include "SV/Graphics/DisplaySettings.hpp"
 
 namespace SV
 {
@@ -704,7 +705,7 @@ namespace SV
 	void CompactObjectRenderer::Render(DH::CommandList& cmd, DH::Framebuffer& target, const CompactObjectView& view)
 	{
 		skyMap->Bake(cmd);
-		DH::Framebuffer& scene = compositor.GetSceneTarget(target.GetWidth(), target.GetHeight(), parameters.renderScale);
+		DH::Framebuffer& scene = compositor.GetSceneTarget(target.GetWidth(), target.GetHeight(), RayMarchScale(parameters.renderScale));
 
 		const CompactObjectParameters& p = parameters;
 		const bool isStar = p.type == CompactObjectType::NeutronStar;

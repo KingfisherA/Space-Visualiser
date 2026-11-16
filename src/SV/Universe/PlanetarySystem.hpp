@@ -14,7 +14,8 @@ namespace SV::Universe
 	constexpr double KM_PER_UNIT = METRES_PER_UNIT / 1000.0;
 
 	// A set of stars and planets under mutual gravitation, and the planets' moons. Bodies added here
-	// are also added to the renderer for their type.
+	// are also added to the renderer for their type (the renderers may be null, for a system that
+	// is only simulated, as the tests').
 	//
 	// The stars and planets are integrated (each planet with its moons as one body at their
 	// barycentre). The moons follow orbits computed from their mean elements about their planets,
@@ -40,8 +41,9 @@ namespace SV::Universe
 		void SetTime(double daysSinceJ2000);
 		[[nodiscard]] double GetTime() const noexcept { return days; }
 
-		// Sets `body`'s velocity so the system's total momentum is zero, keeping its centre of mass
-		// still (otherwise the whole system drifts in the direction of the planets' momentum)
+		// Takes the other bodies' velocities as relative to `body` (as heliocentric elements give
+		// them), and gives every body the velocity that keeps those while the system's total momentum
+		// is zero, so its centre of mass stays still. Call once the others' velocities are set.
 		void ZeroMomentum(const sRef<SV::CelestrialBody>& body);
 
 		// Places an integrated body's system: its barycentre (world units) and the barycentre's
@@ -56,7 +58,8 @@ namespace SV::Universe
 		void SetRenderOrigin(const glm::dvec3& origin);
 
 	private:
-		// Places the moons and comets for the current time, and the planets around their barycentres
+		// Places the moons and comets for the current time, and the planets around their barycentres,
+		// turned as their spins have them
 		void UpdateMoons();
 		// Each integrated body's acceleration (m/s^2) from the others, into `accelerations`
 		void ComputeAccelerations();

@@ -180,6 +180,19 @@ inline void TurnCamera(DH::Camera3D &camera, const float pitchDegrees,
     camera.UpdateCamera(DT);
 }
 
+// The camera's pitch and yaw (degrees) that put it in a direction from its
+// centre (a unit vector, world axes), as Camera3D places it:
+// (-cos p sin y, sin p, cos p cos y)
+inline glm::vec2 GetPitchYaw(const glm::dvec3 &toCamera) {
+  const glm::dvec3 d = glm::normalize(toCamera);
+  return {(float)glm::degrees(std::asin(std::clamp(d.y, -1.0, 1.0))),
+          (float)glm::degrees(std::atan2(-d.x, d.z))};
+}
+
+// The browse window's tabs (Application/UI/Browse.cpp)
+enum BrowseTab { BROWSE_TAB_BODIES, BROWSE_TAB_PLACES, BROWSE_TAB_BOOKMARKS,
+                 BROWSE_TAB_COUNT };
+
 // The crosshair at the camera's orbit centre, in pixels: the length of each
 // arm, the gap between the arms and the centre, and the lines' thickness
 constexpr float CROSSHAIR_ARM = 8.0f;
@@ -262,6 +275,9 @@ inline std::optional<double> ParseDate(const char *text) {
 }
 
 constexpr double ANIMATION_SPEED = 0.2;
+// Earth's clouds drift once around its surface in this many days (eastwards, as the westerlies
+// blow): slow enough that the map still reads as weather over the continents
+constexpr double CLOUD_DRIFT_DAYS = 45.0;
 constexpr double MAX_FRAME_TIME = 0.1;
 constexpr double SECONDS_PER_DAY = 86400.0;
 

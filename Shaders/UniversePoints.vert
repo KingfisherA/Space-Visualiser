@@ -7,6 +7,7 @@ layout(location = 0) in vec2 aCorner;  // The quad's corner, in [-1, 1]
 layout(location = 1) in vec4 aHigh;    // xyz = position (high part), w = luminosity (stars, in the Sun's)
 layout(location = 2) in vec4 aLow;     // xyz = position (low part), w = kind (KIND_*)
 layout(location = 3) in vec4 aColour;  // rgb = colour (luminance 1), w = spin period (s, 0 if unknown)
+layout(location = 4) in vec4 aVelocity; // xyz = pc per Julian year (stars; moved by their motions since J2000.0)
 
 layout(location = 0) out vec2 vCorner;
 layout(location = 1) flat out vec3 vRadiance;
@@ -44,7 +45,7 @@ void main()
 {
     vKind = int(aLow.w + 0.5);
     vCorner = aCorner;
-    vec3 relative = FromCamera(aHigh.xyz, aLow.xyz);
+    vec3 relative = FromCamera(aHigh.xyz, aLow.xyz) + aVelocity.xyz * uUniverse.motion.x;
     float distance = length(relative);
     float zoom = uUniverse.stars.z;
 

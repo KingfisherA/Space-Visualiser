@@ -1,6 +1,10 @@
 #pragma once
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
+
+#include <glm/glm.hpp>
 
 #include "Dahlia/Utilities/Memory.h"
 #include "CelestrialBody.hpp"
@@ -42,10 +46,20 @@ namespace SV::Universe
 	// Sun followed by its moons in order from the planet.
 	std::vector<SolarSystemBody> CreateSolarSystem(PlanetarySystem& system, double daysSinceJ2000);
 
-	// The range of dates (days since J2000.0) the planets' elements are valid for: 1800 to 2050
-	// (Standish's table 1)
-	constexpr double FIRST_VALID_DAY = -73048.5; // 1800-01-01 00:00
-	constexpr double LAST_VALID_DAY = 18262.5;   // 2050-01-01 00:00
+	// The range of dates (days since J2000.0) the planets' elements are valid for: 3000 BC to 3000 AD
+	// (Standish's table 2a), in the proleptic Gregorian calendar with a year 0 (1 BC)
+	constexpr double FIRST_VALID_DAY = -1825847.5; // -2999-01-01 00:00
+	constexpr double LAST_VALID_DAY = 365242.5;   // 3000-01-01 00:00
+	// Within these (1800 to 2050) the more precise elements fitted to them are used (table 1). The
+	// moons' orbits are fitted to 2017 to 2035: far from then they are on their orbits, but where
+	// along them is extrapolated.
+	constexpr double FIRST_PRECISE_DAY = -73048.5; // 1800-01-01 00:00
+	constexpr double LAST_PRECISE_DAY = 18262.5;   // 2050-01-01 00:00
+
+	// Where a planet's (or dwarf planet's) system's barycentre is from the Sun (world units, world
+	// axes) at a time, from its elements (for Earth, the Earth-Moon barycentre). None for a name that
+	// isn't one of them.
+	[[nodiscard]] std::optional<glm::dvec3> GetHeliocentricPosition(std::string_view name, double daysSinceJ2000);
 
 	// Moves the bodies CreateSolarSystem made (`bodies`, as it returned them) to where they are at
 	// a date: the planets from their elements again, rather than integrated there

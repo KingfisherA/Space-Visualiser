@@ -9,6 +9,7 @@
 #include "SV/Graphics/ShaderSources.hpp"
 #include "SV/Universe/Catalogue.hpp"
 #include "SV/Universe/Coordinates.hpp"
+#include "SV/Graphics/DisplaySettings.hpp"
 
 namespace SV
 {
@@ -19,6 +20,7 @@ namespace SV
 		{
 			glm::mat4 transform; // The lines' directions to clip space
 			glm::vec4 colour;    // rgb, a = opacity
+			glm::vec4 motion;    // x = Julian years since J2000.0, for the lines' motions
 		};
 
 		// The grid: meridians every MERIDIAN_STEP degrees and parallels every PARALLEL_STEP, as
@@ -40,15 +42,20 @@ namespace SV
 			return { (float)(std::cos(b) * std::cos(l)), (float)(std::cos(b) * std::sin(l)), (float)std::sin(b) };
 		}
 
-		sRef<DH::GPUMesh> CreateLines(const std::vector<glm::vec3>& points)
+		// Lines between pairs of directions, each moving across the sky by its motion (the change in
+		// its unit direction per year, kept in the mesh's normals)
+		sRef<DH::GPUMesh> CreateLines(const std::vector<glm::vec3>& points, const std::vector<glm::vec3>& motions)
 		{
-			DH::Mesh_F32 mesh(3, points.size() * 3, 0, 0, 0);
+			DH::Mesh_F32 mesh(3, points.size() * 3, points.size() * 3, 0, 0);
 			std::vector<float>& vertices = mesh.GetVertexArray();
+			std::vector<float>& normals = mesh.GetNormalsArray();
 			for (size_t i = 0; i < points.size(); i++)
 			{
-				vertices[3 * i] = points[i].x;
-				vertices[3 * i + 1] = points[i].y;
-				vertices[3 * i + 2] = points[i].z;
+				for (int c = 0; c < 3; c++)
+				{
+					vertices[3 * i + c] = points[i][c];
+					normals[3 * i + c] = i < motions.size() ? motions[i][c] : 0.0f;
+				}
 			}
 			return DH::GPUMesh::Create(mesh);
 		}
@@ -73,7 +80,7 @@ namespace SV
 				grid.push_back(Direction(longitude + SEGMENT_STEP, latitude));
 			}
 		}
-		gridMesh = CreateLines(grid);
+		gridMesh = CreateLines(grid, {});
 
 		DH::GraphicsPipelineDesc desc;
 		desc.vertexShader = Shaders::Create("SkyLines.vert");
@@ -93,19 +100,24 @@ namespace SV
 
 	void SkyLinesRenderer::SetConstellations(const std::vector<Constellation>& constellations)
 	{
-		std::vector<glm::vec3> lines;
+		std::vector<glm::vec3> lines, motions;
 		for (const Constellation& constellation : constellations)
 		{
-			for (const std::vector<glm::dvec3>& figure : constellation.figures)
+			for (size_t f = 0; f < constellation.figures.size(); f++)
 			{
+				const std::vector<glm::dvec3>& figure = constellation.figures[f];
+				const std::vector<glm::dvec3>* figureMotions = f < constellation.motions.size() ? &constellation.motions[f] : nullptr;
+				auto Motion = [&](const size_t i) { return figureMotions != nullptr && i < figureMotions->size() ? glm::vec3((*figureMotions)[i]) : glm::vec3(0.0f); };
 				for (size_t i = 1; i < figure.size(); i++)
 				{
 					lines.push_back(glm::vec3(figure[i - 1]));
+					motions.push_back(Motion(i - 1));
 					lines.push_back(glm::vec3(figure[i]));
+					motions.push_back(Motion(i));
 				}
 			}
 		}
-		constellationMesh = lines.empty() ? nullptr : CreateLines(lines);
+		constellationMesh = lines.empty() ? nullptr : CreateLines(lines, motions);
 	}
 
 	glm::dmat3 SkyLinesRenderer::GetGridToWorld(const SkyGrid grid)
@@ -125,7 +137,7 @@ namespace SV
 	}
 
 	void SkyLinesRenderer::Render(DH::CommandList& cmd, const glm::mat4& viewProjection, const SkyGrid grid, const float gridOpacity,
-								  const float constellationOpacity) const
+								  const float constellationOpacity, const double years) const
 	{
 		const bool drawGrid = grid != SkyGrid::None && gridOpacity > 0.0f;
 		const bool drawConstellations = constellationMesh != nullptr && constellationOpacity > 0.0f;
@@ -139,12 +151,13 @@ namespace SV
 			toWorld[1] = glm::normalize(toWorld[1]);
 			toWorld[0] = glm::cross(toWorld[1], toWorld[2]);
 			cmd.PushConstants(SkyLinesPushConstants{ viewProjection * glm::mat4(glm::mat3(toWorld)),
-													 glm::vec4(GRID_COLOURS[(size_t)grid], GRID_OPACITY * gridOpacity) });
+													 glm::vec4(GRID_COLOURS[(size_t)grid], LineOpacity(GRID_OPACITY * gridOpacity)), glm::vec4(0.0f) });
 			gridMesh->Draw(cmd);
 		}
 		if (drawConstellations)
 		{
-			cmd.PushConstants(SkyLinesPushConstants{ viewProjection, glm::vec4(CONSTELLATION_COLOUR, CONSTELLATION_OPACITY * constellationOpacity) });
+			cmd.PushConstants(SkyLinesPushConstants{ viewProjection, glm::vec4(CONSTELLATION_COLOUR, LineOpacity(CONSTELLATION_OPACITY * constellationOpacity)),
+													 glm::vec4((float)years, 0.0f, 0.0f, 0.0f) });
 			constellationMesh->Draw(cmd);
 		}
 	}

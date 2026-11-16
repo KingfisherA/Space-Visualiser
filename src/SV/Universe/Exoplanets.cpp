@@ -186,6 +186,22 @@ namespace SV
 
 	void ExoplanetRenderer::Update(const glm::dvec3& camera, const double days)
 	{
+		// The systems' stars move (as the catalogue's stars do)
+		const double years = YearsSinceJ2000(days);
+		if (basePositions.size() != systems.size())
+		{
+			basePositions.clear();
+			for (const PlanetarySystemEntry& system : systems)
+				basePositions.push_back(system.position);
+			movedYears = 0.0;
+		}
+		if (std::abs(years - movedYears) >= 0.01)
+		{
+			movedYears = years;
+			for (size_t i = 0; i < systems.size(); i++)
+				systems[i].position = basePositions[i] + glm::dvec3(systems[i].velocity) * years;
+		}
+
 		// The nearest, in its widest orbits' radii
 		shown = nullptr;
 		shownOrbits = nullptr;

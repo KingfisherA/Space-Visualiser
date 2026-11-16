@@ -33,6 +33,7 @@
 #include "Dahlia/Maths/Maths.h"
 #include "Dahlia/Platform/GPUContext.h"
 #include "SV/Application/ApplicationInternal.hpp"
+#include "SV/Application/DebugHooks.hpp"
 #include "SV/UI/Icons.hpp"
 #include "SV/UI/Theme.hpp"
 #include "SV/UI/Widgets.hpp"
@@ -246,108 +247,8 @@ void Application::CreateScene() {
   ApplySettings();
   BuildSearchIndex();
 
-  // Start at a date (YYYY-MM-DD or YYYY-MM-DD HH:MM), paused if SV_PAUSE is set
-  if (const char *date = std::getenv("SV_DATE")) // DEBUGHOOK
-  {
-    if (const std::optional<double> days = ParseDate(date))
-      SetDate(*days);
-  }
-  if (std::getenv("SV_PAUSE")) // DEBUGHOOK
-    paused = true;
-  // Show the stars' surfaces this way (by index)
-  if (const char *view = std::getenv("SV_STAR_VIEW")) // DEBUGHOOK
-    starRenderer->surfaceView =
-        (StarSurfaceView)std::clamp(std::atoi(view), 0, 3);
-  // Show the constellations and a sky grid (by index)
-  if (const char *grid = std::getenv("SV_SKY_GRID")) // DEBUGHOOK
-  {
-    showConstellations = true;
-    skyGrid = (SkyGrid)std::clamp(std::atoi(grid), 0, (int)SkyGrid::Count - 1);
-  }
-
-  // Start at Earth
-  for (const NamedBody &namedBody : namedBodies) {
-    if (namedBody.name == (std::getenv("SV_START") ? std::getenv("SV_START")
-                                                   : "Earth")) // DEBUGHOOK
-    {
-      followBody = namedBody.body;
-      infoBody = (size_t)(&namedBody - namedBodies.data());
-      cameraOrigin = followBody->GetPosition();
-      camera.SetZoom((std::getenv("SV_ZOOM")
-                          ? (float)std::atof(std::getenv("SV_ZOOM"))
-                          : GO_TO_ZOOM) *
-                     followBody->GetScale().x);
-      if (std::getenv("SV_TURN")) {
-        float p = 0, y = 0;
-        std::sscanf(std::getenv("SV_TURN"), "%f,%f", &p, &y);
-        TurnCamera(camera, p, y);
-      }
-    }
-  }
-  solarSystem->SetRenderOrigin(cameraOrigin);
-  camera.UpdateCamera(0.0f);
-  UpdateProjectionMatrix();
-
-  // Open the interface's windows (a comma separated list of settings, help,
-  // browse, developer, hidden, or search=<text>)
-  if (const char *ui = std::getenv("SV_UI")) // DEBUGHOOK
-  {
-    const std::string list = ui;
-    showSettings = list.find("settings") != std::string::npos;
-    showHelp = list.find("help") != std::string::npos;
-    showBrowse = list.find("browse") != std::string::npos;
-    showDeveloper |= list.find("developer") != std::string::npos;
-    hudHidden = list.find("hidden") != std::string::npos;
-    if (const size_t search = list.find("search="); search != std::string::npos) {
-      const std::string text = list.substr(search + 7, list.find(',', search) - search - 7);
-      std::snprintf(landmarkFilter.data(), landmarkFilter.size(), "%s", text.c_str());
-      searchOpen = true;
-    }
-  }
-
-  // Start in the galaxy test with this preset (by index), at SV_ZOOM (pc),
-  // turned by SV_TURN
-  if (const char *galaxy = std::getenv("SV_GALAXY")) // DEBUGHOOK
-  {
-    SetSceneMode(SceneMode::Galaxy);
-    SetGalaxyType((GalaxyType)std::clamp(std::atoi(galaxy), 0,
-                                         (int)GalaxyType::Count - 1));
-    if (std::getenv("SV_ZOOM")) {
-      camera.SetZoom((float)std::atof(std::getenv("SV_ZOOM")));
-      UpdateProjectionMatrix();
-    }
-    if (std::getenv("SV_TURN")) {
-      float p = 0, y = 0;
-      std::sscanf(std::getenv("SV_TURN"), "%f,%f", &p, &y);
-      TurnCamera(camera, p, y);
-    }
-  }
-
-  // Start in the black hole or pulsar test with this system (by index), at
-  // SV_ZOOM (Schwarzschild radii), turned by SV_TURN
-  if (const char *system = std::getenv("SV_COMPACT")) // DEBUGHOOK
-  {
-    const CompactSystemType type = (CompactSystemType)std::clamp(
-        std::atoi(system), 0, (int)CompactSystemType::Count - 1);
-    SetSceneMode(IsBlackHoleSystem(type) ? SceneMode::BlackHole
-                                         : SceneMode::Pulsar);
-    SetCompactSystemType(type);
-    if (std::getenv("SV_ZOOM"))
-      camera.SetZoom((float)std::atof(std::getenv("SV_ZOOM")));
-    if (std::getenv("SV_TURN")) {
-      float p = 0, y = 0;
-      std::sscanf(std::getenv("SV_TURN"), "%f,%f", &p, &y);
-      TurnCamera(camera, p, y);
-    }
-    UpdateProjectionMatrix();
-  }
-  // Start in the star test with this system (by index)
-  if (const char *stars = std::getenv("SV_STARS")) // DEBUGHOOK
-  {
-    SetSceneMode(SceneMode::Stars);
-    SetStarSystemType((StarSystemType)std::clamp(
-        std::atoi(stars), 0, (int)StarSystemType::Count - 1));
-  }
+  // Start where the debug hooks say, if any are set (Earth otherwise)
+  ApplyStartupHooks();
 
   // The catalogues (stars, galaxies, nebulae and pulsars) load in the
   // background
@@ -454,7 +355,14 @@ void Application::UpdateProjectionMatrix() {
 
 void Application::OnViewportResize() {
   GraphicsApp::OnViewportResize();
+  GetDisplaySettings().pixelScale = pendingPixelScale;
   UpdateProjectionMatrix();
+}
+
+glm::vec2 Application::GetViewportSize() const {
+  return glm::vec2((float)mViewportFramebuffer->GetWidth(),
+                   (float)mViewportFramebuffer->GetHeight()) /
+         GetDisplaySettings().pixelScale;
 }
 
 void Application::MoveTo(const sRef<CelestrialBody> &body, const float zoom) {
@@ -678,12 +586,10 @@ void Application::OnRender(DH::CommandList &cmd) {
     break;
   }
 
-  // Take a screenshot this many seconds after loading
-  if (const char *after = std::getenv("SV_SCREENSHOT")) // DEBUGHOOK
-  {
+  // Take a screenshot this many seconds after loading (a debug hook)
+  if (const std::optional<double> after = GetDebugHooks().screenshotAfter) {
     static bool taken = false;
-    if (!taken && loadStage == LoadStage::Loaded &&
-        ImGui::GetTime() > std::atof(after)) {
+    if (!taken && loadStage == LoadStage::Loaded && ImGui::GetTime() > *after) {
       taken = true;
       screenshotRequested = true;
     }
@@ -724,8 +630,12 @@ void Application::OnRender(DH::CommandList &cmd) {
   frame.cameraCentre = glm::vec4(camera.GetCentrePosition(), 1.0f);
   frame.sun =
       glm::vec4(lightSource->GetTranslation(), lightSource->GetScale().x);
+  // (The drift's turn is wrapped in doubles: the date runs to tens of thousands
+  // of days)
+  const double cloudDrift = solarSystem->GetTime() / CLOUD_DRIFT_DAYS;
   frame.times =
-      glm::vec4((float)animationTime, (float)animationTime * 0.05f, 0.0f, 0.0f);
+      glm::vec4((float)animationTime, (float)animationTime * 0.05f,
+                (float)(cloudDrift - std::floor(cloudDrift)), 0.0f);
   frame.display = glm::vec4(GetSolarSystemExposure(), 0.0f, auroraBrightness,
                             (float)GetDisplaySettings().toneMap);
   if (sceneMode == SceneMode::Galaxy) {
@@ -780,23 +690,7 @@ void Application::OnRender(DH::CommandList &cmd) {
     catalogue->nebulae = {};
     catalogue->galaxies = {};
     BuildSearchIndex();
-    // Go to the first landmark whose name has this in it
-    if (const char *name = std::getenv("SV_LANDMARK")) // DEBUGHOOK
-    {
-      for (size_t i = 0; i < catalogue->landmarks.size(); i++) {
-        const CatalogueLandmark &landmark = catalogue->landmarks[i];
-        if (landmark.name.find(name) != std::string::npos) {
-          std::cout << "Going to " << landmark.name << std::endl;
-          if (const char *zoom = std::getenv("SV_ZOOM")) // pc
-            MoveTo(lightSource->GetPosition() +
-                       landmark.position * PARSEC_IN_UNITS,
-                   (float)(std::atof(zoom) * PARSEC_IN_UNITS));
-          else
-            GoToLandmark(i);
-          break;
-        }
-      }
-    }
+    ApplyLandmarkHook();
   }
   const bool drawUniverse = showUniverse && universeRenderer != nullptr;
   if (drawUniverse)
@@ -835,9 +729,8 @@ void Application::OnRender(DH::CommandList &cmd) {
 
   // Draw the furthest kind of body first so blending (coronas, atmospheres)
   // composites correctly
-  const float pixelAngle =
-      2.0f * std::tan(glm::radians(FOV) * 0.5f) /
-      (float)std::max<size_t>(mViewportFramebuffer->GetHeight(), 1);
+  // (In points: the smallest discs drawn look the same at any pixel scale)
+  const float pixelAngle = GetPointAngle(glm::radians(FOV));
   auto RenderPlanets = [&]() {
     planetRenderer->Render(cmd, polygonMode, cameraPosition, pixelAngle);
   };
@@ -860,8 +753,7 @@ void Application::OnRender(DH::CommandList &cmd) {
     view.days = solarSystem->GetTime();
     view.auInUnits = (float)Universe::AU_IN_UNITS;
     view.zoom = (float)(camera.GetZoom() / Universe::AU_IN_UNITS);
-    view.viewport = glm::vec2((float)mViewportFramebuffer->GetWidth(),
-                              (float)mViewportFramebuffer->GetHeight());
+    view.viewport = GetViewportSize();
     view.opacity = GetSolarSystemPresence();
     smallBodyRenderer->Render(cmd, view);
   }
@@ -883,8 +775,7 @@ void Application::OnRender(DH::CommandList &cmd) {
 
   // The Sun's glare when it is far away, over everything (fading out as the
   // universe draws the Sun as one of its stars)
-  const glm::vec2 viewportSize((float)mViewportFramebuffer->GetWidth(),
-                               (float)mViewportFramebuffer->GetHeight());
+  const glm::vec2 viewportSize = GetViewportSize();
   const float flareIntensity = starRenderer->flareIntensity;
   if (drawUniverse)
     starRenderer->flareIntensity *= 1.0f - universeView.sunVisibility;
@@ -933,63 +824,8 @@ void Application::RenderSkyLines(DH::CommandList &cmd) {
     return;
   const glm::mat4 rotation(glm::mat3(camera.GetViewMatrix()));
   skyLines->Render(cmd, projectionMatrix * rotation, skyGrid, presence,
-                   showConstellations ? presence : 0.0f);
-}
-
-void Application::DrawConstellationLabels() {
-  const float presence = GetSkyLinesPresence();
-  if (!showConstellations || presence <= 0.0f)
-    return;
-  const glm::vec2 origin = GetViewportImageOrigin();
-  const glm::vec2 size((float)mViewportFramebuffer->GetWidth(),
-                       (float)mViewportFramebuffer->GetHeight());
-  ImDrawList *drawList = ImGui::GetWindowDrawList();
-  const ImU32 colour =
-      IM_COL32(150, 185, 245, (int)std::lround(170.0f * presence));
-  const glm::mat3 rotation(camera.GetViewMatrix());
-  // Not over the solar system's bodies
-  const std::vector<glm::vec3> discs =
-      IsSolarSystemShown() ? GetBodyDiscs() : std::vector<glm::vec3>();
-  for (const auto &[name, direction] : constellationLabels) {
-    const glm::vec3 view = rotation * glm::vec3(direction);
-    if (view.z >= 0.0f)
-      continue; // Behind the camera
-    const glm::vec4 clip = projectionMatrix * glm::vec4(view, 0.0f);
-    const glm::vec2 ndc = glm::vec2(clip) / clip.w;
-    const glm::vec2 point =
-        origin + glm::vec2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f) * size;
-    const ImVec2 textSize = ImGui::CalcTextSize(name.c_str());
-    if (point.x < origin.x || point.y < origin.y ||
-        point.x > origin.x + size.x || point.y > origin.y + size.y)
-      continue;
-    bool hidden = false;
-    for (const glm::vec3 &disc : discs)
-      hidden |= glm::distance(glm::vec2(disc), point) < disc.z;
-    if (hidden)
-      continue;
-    UI::ShadowedText(drawList, 
-        ImVec2(point.x - textSize.x * 0.5f, point.y - textSize.y * 0.5f),
-        colour, name.c_str());
-  }
-}
-
-void Application::DrawExoplanetLabels() {
-  const ExoplanetRenderer *exoplanets = universeRenderer->GetExoplanets();
-  if (exoplanets == nullptr || !universeRenderer->showExoplanets)
-    return;
-  const glm::vec2 origin = GetViewportImageOrigin();
-  const glm::vec2 size((float)mViewportFramebuffer->GetWidth(),
-                       (float)mViewportFramebuffer->GetHeight());
-  ImDrawList *drawList = ImGui::GetWindowDrawList();
-  const float fontSize = ImGui::GetFontSize();
-  for (const ExoplanetRenderer::Label &label : exoplanets->GetLabels()) {
-    const std::optional<glm::vec2> point = ProjectLandmark(label.position);
-    if (!point || point->x < origin.x || point->y < origin.y ||
-        point->x > origin.x + size.x || point->y > origin.y + size.y)
-      continue;
-    UI::ShadowedText(drawList, ImVec2(point->x + 6.0f, point->y - fontSize * 0.5f),
-                      IM_COL32(170, 230, 210, 220), label.name.c_str());
-  }
+                   showConstellations ? presence : 0.0f,
+                   YearsSinceJ2000(solarSystem->GetTime()));
 }
 
 float Application::GetSolarSystemPresence() const {
@@ -1008,7 +844,8 @@ void Application::UpdateOrbitLines() {
 
   const glm::dvec3 eye =
       cameraOrigin + glm::dvec3(camera.GetActualPosition());
-  const float pixelAngle = GetPixelAngle(FOV);
+  // (Orbits fade by their size in points)
+  const float pixelAngle = GetPointAngle(glm::radians(FOV));
   const float presence = GetSolarSystemPresence();
   auto Opacity = [&](const OrbitRenderer::Line &line, const float radius) {
     const glm::dvec3 centre = line.body + line.ellipse.CentreFromBody();
@@ -1121,295 +958,11 @@ void Application::RenderGrid(DH::CommandList &cmd) {
         glm::scale(glm::vec3((float)(GRID_LINES * spacing)));
     cmd.PushConstants(GridPushConstants{
         transform,
-        glm::vec4((float)(GRID_FADE_SPACINGS * spacing), opacity, 0.0f, 0.0f)});
+        glm::vec4((float)(GRID_FADE_SPACINGS * spacing), LineOpacity(opacity),
+                  0.0f, 0.0f)});
     gridMesh->Draw(cmd);
   }
 }
-
-std::vector<Application::Setting> Application::GetSettings() {
-  std::vector<Setting> settings;
-  auto Bool = [&settings](const char *key, bool *value) {
-    settings.push_back({key, [value] { return std::string(*value ? "1" : "0"); },
-                        [value](const std::string &text) { *value = text == "1"; }});
-  };
-  auto Float = [&settings](const char *key, float *value, const float min,
-                           const float max) {
-    settings.push_back({key, [value] { return std::to_string(*value); },
-                        [value, min, max](const std::string &text) {
-                          const float number = std::strtof(text.c_str(), nullptr);
-                          if (std::isfinite(number))
-                            *value = std::clamp(number, min, max);
-                        }});
-  };
-  auto Enum = [&settings](const char *key, auto *value, const int count) {
-    settings.push_back(
-        {key, [value] { return std::to_string((int)*value); },
-         [value, count](const std::string &text) {
-           *value = (std::remove_reference_t<decltype(*value)>)std::clamp(
-               std::atoi(text.c_str()), 0, count - 1);
-         }});
-  };
-
-  DisplaySettings &display = GetDisplaySettings();
-  Enum("toneMap", &display.toneMap, (int)ToneMapOperator::Count);
-  Bool("autoExposure", &display.autoExposure);
-  Float("exposure", &exposure, 0.0f, 100.0f);
-  Float("auroraBrightness", &auroraBrightness, 0.0f, 5.0f);
-  Bool("showGrid", &showGrid);
-  Bool("showLabels", &showLabels);
-  Bool("showOrbits", &showOrbits);
-  Bool("showSmallBodies", &showSmallBodies);
-  Bool("showCometTails", &showCometTails);
-  Bool("showConstellations", &showConstellations);
-  Enum("skyGrid", &skyGrid, (int)SkyGrid::Count);
-  Float("daysPerSecond", &daysPerSecond, MIN_DAYS_PER_SECOND,
-        MAX_DAYS_PER_SECOND);
-  Bool("showUniverse", &showUniverse);
-  Bool("ui.idleFade", &idleFade);
-  Bool("ui.developer", &showDeveloper);
-  if (starRenderer != nullptr) {
-    StarRenderer &stars = *starRenderer;
-    Enum("stars.surfaceView", &stars.surfaceView, 4);
-    Float("stars.sunspots", &stars.sunspots, 0.0f, 1.5f);
-    Float("stars.hydrogenEmission", &stars.hydrogenEmission, 0.0f, 4.0f);
-    Float("stars.solarFlares", &stars.solarFlares, 0.0f, 2.0f);
-    Float("stars.flareIntensity", &stars.flareIntensity, 0.0f, 2.0f);
-  }
-  if (planetRenderer != nullptr)
-    Float("faintRingGain", &planetRenderer->diffuseRingGain, 0.0f, 3000.0f);
-  if (cometRenderer != nullptr)
-    Float("cometGlow", &cometRenderer->brightness, 0.05f, 20.0f);
-  if (smallBodyRenderer != nullptr)
-    Float("asteroidBrightness", &smallBodyRenderer->brightness, 0.05f, 20.0f);
-  if (universeRenderer != nullptr) {
-    UniverseRenderer &universe = *universeRenderer;
-    Bool("universe.stars", &universe.showStars);
-    Bool("universe.milkyWay", &universe.showMilkyWay);
-    Bool("universe.galaxies", &universe.showGalaxies);
-    Bool("universe.nebulae", &universe.showNebulae);
-    Bool("universe.neutronStars", &universe.showNeutronStars);
-    Bool("universe.blackHoles", &universe.showBlackHoles);
-    Bool("universe.clusters", &universe.showClusters);
-    Bool("universe.exoplanets", &universe.showExoplanets);
-    Bool("universe.zoomGain", &universe.zoomGain);
-    Float("universe.exposure", &universe.exposure, 0.5f, 200.0f);
-    Float("universe.starBrightness", &universe.starBrightness, 0.05f, 20.0f);
-    Float("universe.milkyWayBrightness", &universe.milkyWayBrightness, 0.0f,
-          20.0f);
-    Float("universe.solarSystemMilkyWay", &universe.solarSystemMilkyWay,
-          0.005f, 1.0f);
-    Float("universe.galaxyBrightness", &universe.galaxyBrightness, 0.05f,
-          20.0f);
-    Float("universe.nebulaBrightness", &universe.nebulaBrightness, 0.05f,
-          20.0f);
-    Float("universe.clusterBrightness", &universe.clusterBrightness, 0.05f,
-          20.0f);
-    Float("universe.markers", &universe.markerBrightness, 0.0f, 5.0f);
-    Float("universe.bloom", &universe.bloom, 0.0f, 2.0f);
-  }
-  return settings;
-}
-
-void Application::ApplySettings() {
-  const std::vector<Setting> settings = GetSettings();
-  for (const auto &[key, value] : savedSettings) {
-    for (const Setting &setting : settings) {
-      if (setting.key == key)
-        setting.set(value);
-    }
-  }
-  // The names last gone to from the search, latest first
-  if (recentSearches.empty()) {
-    for (const auto &[key, value] : savedSettings) {
-      if (key == "recent" && !value.empty())
-        recentSearches.push_back(value);
-    }
-  }
-  // Bookmarks: name|body|x|y|z|zoom|pitch|yaw|days
-  if (bookmarks.empty()) {
-    for (const auto &[key, value] : savedSettings) {
-      if (key != "bookmark")
-        continue;
-      std::vector<std::string> fields;
-      size_t start = 0;
-      while (true) {
-        const size_t bar = value.find('|', start);
-        fields.push_back(value.substr(start, bar - start));
-        if (bar == std::string::npos)
-          break;
-        start = bar + 1;
-      }
-      if (fields.size() != 9)
-        continue;
-      Bookmark bookmark;
-      bookmark.name = fields[0];
-      bookmark.body = fields[1];
-      bookmark.origin = glm::dvec3(std::strtod(fields[2].c_str(), nullptr),
-                                   std::strtod(fields[3].c_str(), nullptr),
-                                   std::strtod(fields[4].c_str(), nullptr));
-      bookmark.zoom = std::strtof(fields[5].c_str(), nullptr);
-      bookmark.pitch = std::strtof(fields[6].c_str(), nullptr);
-      bookmark.yaw = std::strtof(fields[7].c_str(), nullptr);
-      bookmark.days = std::strtod(fields[8].c_str(), nullptr);
-      if (std::isfinite(bookmark.zoom) && bookmark.zoom > 0.0f)
-        bookmarks.push_back(bookmark);
-    }
-  }
-}
-
-void Application::SaveSettings() {
-  SettingsEntries entries;
-  const std::vector<Setting> settings = GetSettings();
-  for (const Setting &setting : settings)
-    entries.emplace_back(setting.key, setting.get());
-  // Those whose renderers never loaded (such as without the catalogues) are
-  // kept as they were
-  for (const auto &[key, value] : savedSettings) {
-    if (key == "bookmark" || key == "recent")
-      continue;
-    bool listed = false;
-    for (const Setting &setting : settings)
-      listed |= setting.key == key;
-    if (!listed)
-      entries.emplace_back(key, value);
-  }
-  for (const Bookmark &bookmark : bookmarks) {
-    char text[512];
-    std::snprintf(text, sizeof(text), "%s|%s|%.17g|%.17g|%.17g|%.9g|%.9g|%.9g|%.17g",
-                  bookmark.name.c_str(), bookmark.body.c_str(),
-                  bookmark.origin.x, bookmark.origin.y, bookmark.origin.z,
-                  bookmark.zoom, bookmark.pitch, bookmark.yaw, bookmark.days);
-    entries.emplace_back("bookmark", text);
-  }
-  for (const std::string &name : recentSearches)
-    entries.emplace_back("recent", name);
-  if (!WriteSettings(settingsPath, entries))
-    std::cerr << "Couldn't save the settings to \"" << settingsPath.string()
-              << "\"\n";
-}
-
-void Application::RecordDefaultSettings() {
-  for (const Setting &setting : GetSettings()) {
-    bool recorded = false;
-    for (const auto &[key, value] : defaultSettings)
-      recorded |= key == setting.key;
-    if (!recorded)
-      defaultSettings.emplace_back(setting.key, setting.get());
-  }
-}
-
-void Application::ResetSettings(const std::initializer_list<const char *> keys) {
-  const std::vector<Setting> settings = GetSettings();
-  for (const char *key : keys) {
-    for (const auto &[defaultKey, value] : defaultSettings) {
-      if (defaultKey != key)
-        continue;
-      for (const Setting &setting : settings) {
-        if (setting.key == key)
-          setting.set(value);
-      }
-    }
-  }
-}
-
-void Application::AddBookmark(std::string name) {
-  std::replace(name.begin(), name.end(), '|', '/');
-  if (name.empty())
-    name = FormatDate(solarSystem->GetTime());
-  bookmarks.push_back(MakeBookmark(name));
-  ShowToast("Saved the view as \"" + name + "\"", UI::Toasts::Kind::Success);
-}
-
-Application::Bookmark Application::MakeBookmark(const std::string &name) const {
-  Bookmark bookmark;
-  bookmark.name = name;
-  const sRef<CelestrialBody> &body = isTravelling ? travelBody : followBody;
-  for (const NamedBody &namedBody : namedBodies) {
-    if (body != nullptr && namedBody.body == body)
-      bookmark.body = namedBody.name;
-  }
-  bookmark.origin = isTravelling && travelBody == nullptr
-                        ? travelPoint
-                        : cameraOrigin + glm::dvec3(camera.GetCentrePosition());
-  bookmark.zoom = isTravelling ? travelZoom : camera.GetZoom();
-  bookmark.pitch = camera.GetPitch();
-  bookmark.yaw = camera.GetYaw();
-  bookmark.days = solarSystem->GetTime();
-  return bookmark;
-}
-
-void Application::GoToBookmark(const Bookmark &bookmark) {
-  if (sceneMode != SceneMode::SolarSystem)
-    SetSceneMode(SceneMode::SolarSystem);
-  SetDate(bookmark.days);
-  sRef<CelestrialBody> body;
-  for (const NamedBody &namedBody : namedBodies) {
-    if (!bookmark.body.empty() && namedBody.name == bookmark.body)
-      body = namedBody.body;
-  }
-  if (body != nullptr)
-    MoveTo(body, bookmark.zoom);
-  else
-    MoveTo(bookmark.origin, bookmark.zoom);
-  TurnCamera(camera, bookmark.pitch - camera.GetPitch(),
-             bookmark.yaw - camera.GetYaw());
-}
-
-
-void Application::SaveScreenshot() {
-  // In the user's Pictures folder
-#ifdef _WIN32
-  const char *home = std::getenv("USERPROFILE");
-#else
-  const char *home = std::getenv("HOME");
-#endif
-  const std::filesystem::path directory =
-      std::filesystem::path(home != nullptr ? home : ".") / "Pictures" /
-      "Space Visualiser";
-  std::error_code error;
-  std::filesystem::create_directories(directory, error);
-
-  const std::time_t now = std::time(nullptr);
-  std::tm local{};
-#ifdef _WIN32
-  localtime_s(&local, &now);
-#else
-  localtime_r(&now, &local);
-#endif
-  char name[96];
-  std::strftime(name, sizeof(name), "Space Visualiser %Y-%m-%d at %H.%M.%S.png",
-                &local);
-  const std::filesystem::path path = directory / name;
-
-  // The viewport's colour, as RGB (its alpha isn't meaningful)
-  const sRef<DH::Texture2D> texture =
-      mViewportFramebuffer->GetAttachmentTexture(0);
-  const DH::Format format = texture->GetFormat();
-  if (format != DH::Format::RGBA8 && format != DH::Format::BGRA8) {
-    ShowToast("Screenshots need an 8 bit viewport", UI::Toasts::Kind::Warning);
-  } else {
-    std::vector<uint8_t> pixels(texture->GetReadSize());
-    texture->ReadData(pixels.data());
-    const size_t count = pixels.size() / 4;
-    std::vector<uint8_t> rgb(count * 3);
-    const bool bgra = format == DH::Format::BGRA8;
-    for (size_t i = 0; i < count; i++) {
-      rgb[3 * i] = pixels[4 * i + (bgra ? 2 : 0)];
-      rgb[3 * i + 1] = pixels[4 * i + 1];
-      rgb[3 * i + 2] = pixels[4 * i + (bgra ? 0 : 2)];
-    }
-    const bool saved =
-        DH::WritePNG(path.string(), (uint32_t)texture->GetWidth(),
-                     (uint32_t)texture->GetHeight(), 3, rgb.data());
-    const std::string message = saved ? "Saved " + path.filename().string() +
-                                            " in Pictures/Space Visualiser"
-                                      : "Couldn't save " + path.string();
-    std::cout << message << std::endl;
-    ShowToast(message, saved ? UI::Toasts::Kind::Success
-                             : UI::Toasts::Kind::Warning);
-  }
-}
-
 
 void Application::SetDate(const double daysSinceJ2000) {
   const double days = std::clamp(daysSinceJ2000, Universe::FIRST_VALID_DAY,
@@ -1420,7 +973,6 @@ void Application::SetDate(const double daysSinceJ2000) {
     bodies.push_back({namedBody.name, namedBody.body, namedBody.parent});
   Universe::SetSolarSystemDate(*solarSystem, bodies, days);
 }
-
 
 void Application::DrawSplashScreen() {
   // Progress through the loading steps, the textures taking the most time
@@ -1459,286 +1011,6 @@ void Application::DrawSplashScreen() {
   splashScreen->Draw(progress, status);
 }
 
-void Application::DrawLabels() {
-  const glm::vec2 origin = GetViewportImageOrigin();
-  const glm::vec2 size((float)mViewportFramebuffer->GetWidth(),
-                       (float)mViewportFramebuffer->GetHeight());
-  ImDrawList *drawList = ImGui::GetWindowDrawList();
-  const ImU32 colour = IM_COL32(220, 220, 220, 210);
-  const ImU32 moonColour = IM_COL32(180, 190, 205, 190);
-  const float fontSize = ImGui::GetFontSize();
-
-  // Each body's disc on screen
-  struct Disc {
-    glm::vec2 centre;
-    float radius;
-    float depth; // Clip w: the distance in front of the camera
-  };
-  std::vector<Disc> discs;
-  discs.reserve(namedBodies.size());
-  for (const NamedBody &namedBody : namedBodies) {
-    const glm::vec4 clip =
-        viewProjection * glm::vec4(namedBody.body->GetTranslation(), 1.0f);
-    const glm::vec2 ndc = glm::vec2(clip) / clip.w;
-    discs.push_back(
-        {origin + glm::vec2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f) * size,
-         GetOuterRadius(*namedBody.body) / clip.w * projectionMatrix[1][1] *
-             size.y * 0.5f,
-         clip.w});
-  }
-  // Discs big enough to hide a label behind them
-  std::vector<size_t> occluding;
-  for (size_t i = 0; i < discs.size(); i++) {
-    if (discs[i].depth > 0.0f && discs[i].radius >= 1.0f)
-      occluding.push_back(i);
-  }
-
-  // The Sun and planets first, then the moons from the largest down, so where
-  // labels would overlap the more notable body keeps its label
-  std::vector<size_t> order(namedBodies.size());
-  for (size_t i = 0; i < order.size(); i++)
-    order[i] = i;
-  std::stable_sort(order.begin(), order.end(),
-                   [this](const size_t a, const size_t b) {
-                     const bool aMoon = !namedBodies[a].parent.empty(),
-                                bMoon = !namedBodies[b].parent.empty();
-                     if (aMoon != bMoon)
-                       return !aMoon;
-                     return aMoon && namedBodies[a].body->GetScale().x >
-                                         namedBodies[b].body->GetScale().x;
-                   });
-
-  std::vector<ImVec4>
-      placed; // Label rectangles drawn (min x, min y, max x, max y)
-  for (const size_t i : order) {
-    const Disc &disc = discs[i];
-    const glm::vec2 &point = disc.centre;
-    const float discRadius = disc.radius;
-    if (disc.depth <= 0.0f || discRadius > LABEL_MAX_DISC_FRACTION * size.y)
-      continue;
-    if (point.x < origin.x - size.x * 0.25f ||
-        point.x > origin.x + size.x * 1.25f ||
-        point.y < origin.y - size.y * 0.25f ||
-        point.y > origin.y + size.y * 1.25f)
-      continue;
-
-    // Hidden behind a nearer body's disc
-    bool hidden = false;
-    for (const size_t other : occluding) {
-      if (other != i && discs[other].depth < disc.depth &&
-          glm::distance(discs[other].centre, point) < discs[other].radius) {
-        hidden = true;
-        break;
-      }
-    }
-    if (hidden)
-      continue;
-
-    // Left out where it would overlap a label already drawn
-    const NamedBody &namedBody = namedBodies[i];
-    const float offset = std::max(discRadius, LABEL_DOT_RADIUS) + 4.0f;
-    const ImVec2 textSize = ImGui::CalcTextSize(namedBody.name.c_str());
-    const ImVec4 rect(point.x - LABEL_DOT_RADIUS - LABEL_PADDING,
-                      point.y - fontSize * 0.5f - LABEL_PADDING,
-                      point.x + offset + textSize.x + LABEL_PADDING,
-                      point.y + fontSize * 0.5f + LABEL_PADDING);
-    bool overlaps = false;
-    for (const ImVec4 &other : placed) {
-      if (rect.x < other.z && rect.z > other.x && rect.y < other.w &&
-          rect.w > other.y) {
-        overlaps = true;
-        break;
-      }
-    }
-    if (overlaps)
-      continue;
-    placed.push_back(rect);
-    labelRects.push_back({glm::vec4(rect.x, rect.y, rect.z, rect.w), i});
-
-    const ImU32 labelColour = namedBody.parent.empty() ? colour : moonColour;
-    if (discRadius < LABEL_DOT_RADIUS)
-      drawList->AddCircleFilled(
-          ImVec2(point.x, point.y),
-          namedBody.parent.empty() ? LABEL_DOT_RADIUS : LABEL_DOT_RADIUS * 0.7f,
-          labelColour);
-    UI::ShadowedText(drawList, ImVec2(point.x + offset, point.y - fontSize * 0.5f),
-                      labelColour, namedBody.name.c_str());
-  }
-
-  // The brightest asteroids and trans-Neptunian objects, where there is room
-  if (!showSmallBodies || smallBodyRenderer == nullptr)
-    return;
-  const ImU32 smallBodyColour = IM_COL32(200, 185, 160, 170);
-  const double days = solarSystem->GetTime();
-  const glm::dvec3 sun = lightSource->GetPosition();
-  for (const SmallBodyRenderer::Named &body : smallBodyRenderer->GetNamed()) {
-    const glm::vec3 position(sun +
-                             body.orbit.PositionAt(days) * Universe::AU_IN_UNITS -
-                             cameraOrigin);
-    const glm::vec4 clip = viewProjection * glm::vec4(position, 1.0f);
-    if (clip.w <= 0.0f)
-      continue;
-    const glm::vec2 ndc = glm::vec2(clip) / clip.w;
-    const glm::vec2 point =
-        origin + glm::vec2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f) * size;
-    if (point.x < origin.x || point.x > origin.x + size.x ||
-        point.y < origin.y || point.y > origin.y + size.y)
-      continue;
-    bool hidden = false;
-    for (const size_t other : occluding) {
-      if (discs[other].depth < clip.w &&
-          glm::distance(discs[other].centre, point) < discs[other].radius) {
-        hidden = true;
-        break;
-      }
-    }
-    if (hidden)
-      continue;
-    const float offset = LABEL_DOT_RADIUS + 3.0f;
-    const ImVec2 textSize = ImGui::CalcTextSize(body.name.c_str());
-    const ImVec4 rect(point.x - LABEL_PADDING,
-                      point.y - fontSize * 0.5f - LABEL_PADDING,
-                      point.x + offset + textSize.x + LABEL_PADDING,
-                      point.y + fontSize * 0.5f + LABEL_PADDING);
-    bool overlaps = false;
-    for (const ImVec4 &other : placed) {
-      if (rect.x < other.z && rect.z > other.x && rect.y < other.w &&
-          rect.w > other.y) {
-        overlaps = true;
-        break;
-      }
-    }
-    if (overlaps)
-      continue;
-    placed.push_back(rect);
-    UI::ShadowedText(drawList, ImVec2(point.x + offset, point.y - fontSize * 0.5f),
-                      smallBodyColour, body.name.c_str());
-  }
-}
-
-std::optional<size_t> Application::PickBody(const glm::vec2 point) const {
-  // The ray through the point, in render coordinates (in doubles: bodies far
-  // from the camera are tiny next to their distances)
-  const glm::vec2 ndc(point.x * 2.0f - 1.0f, 1.0f - point.y * 2.0f);
-  const glm::dvec3 eye(camera.GetActualPosition());
-  const glm::dvec3 direction = glm::normalize(
-      glm::dvec3(glm::mat3(camera.GetInverseViewMatrix()) *
-                 glm::vec3(ndc.x / projectionMatrix[0][0],
-                           ndc.y / projectionMatrix[1][1], -1.0f)));
-  // The size of a pixel per unit of distance
-  const double pixelAngle = 2.0 / (projectionMatrix[1][1] *
-                                   (double)mViewportFramebuffer->GetHeight());
-
-  // The first sphere the ray enters, each grown to at least PICK_RADIUS_PIXELS
-  // on screen, so a small moon in front of its planet is picked by clicking
-  // near it, but not one behind it
-  std::optional<size_t> picked;
-  double nearest = std::numeric_limits<double>::max();
-  for (size_t i = 0; i < namedBodies.size(); i++) {
-    const CelestrialBody &body = *namedBodies[i].body;
-    const glm::dvec3 toCentre = glm::dvec3(body.GetTranslation()) - eye;
-    const double distance = glm::length(toCentre);
-    const double radius = std::max((double)GetOuterRadius(body),
-                                   PICK_RADIUS_PIXELS * pixelAngle * distance);
-    const double along = glm::dot(toCentre, direction);
-    const double missSquared = glm::length2(toCentre - along * direction);
-    if (missSquared > radius * radius)
-      continue;
-    const double halfChord = std::sqrt(radius * radius - missSquared);
-    if (along + halfChord <= 0.0)
-      continue; // Behind the camera
-    const double entry = std::max(along - halfChord, 0.0);
-    if (entry < nearest) {
-      nearest = entry;
-      picked = i;
-    }
-  }
-  return picked;
-}
-
-void Application::UpdateBodySelection() {
-  const glm::vec2 origin = GetViewportImageOrigin();
-  const glm::vec2 size((float)mViewportFramebuffer->GetWidth(),
-                       (float)mViewportFramebuffer->GetHeight());
-  const ImGuiIO &io = ImGui::GetIO();
-  auto OverImage = [&](const ImVec2 &p) {
-    return p.x >= origin.x && p.y >= origin.y && p.x < origin.x + size.x &&
-           p.y < origin.y + size.y;
-  };
-
-  // A click (not a drag, which turns the camera) that starts and ends over the
-  // viewport selects the body under the cursor: by its label if one is there,
-  // otherwise along the ray. (Popups opened from the viewport, such as the
-  // body's menu, count as over it unless excluded.)
-  if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows |
-                             ImGuiHoveredFlags_NoPopupHierarchy) &&
-      ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
-      !ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left) &&
-      OverImage(io.MouseClickedPos[ImGuiMouseButton_Left]) &&
-      OverImage(io.MousePos) && size.x > 0.0f && size.y > 0.0f) {
-    const glm::vec2 mouse(io.MousePos.x, io.MousePos.y);
-    selectedBody.reset();
-    for (const auto &[rect, index] : labelRects) {
-      if (mouse.x >= rect.x && mouse.x <= rect.z && mouse.y >= rect.y &&
-          mouse.y <= rect.w) {
-        selectedBody = index;
-        infoBody = index;
-        infoLandmark.reset();
-        break;
-      }
-    }
-    if (!selectedBody)
-      selectedBody = PickBody((mouse - origin) / size);
-    if (selectedBody) {
-      infoBody = selectedBody;
-      infoLandmark.reset();
-      ImGui::OpenPopup(BODY_MENU);
-    }
-  }
-
-  if (!selectedBody || !ImGui::IsPopupOpen(BODY_MENU)) {
-    selectedBody.reset();
-    return;
-  }
-  const NamedBody &namedBody = namedBodies[*selectedBody];
-
-  // Ring the selected body while its menu is open (a dark outline under a light
-  // line)
-  const glm::vec4 clip =
-      viewProjection * glm::vec4(namedBody.body->GetTranslation(), 1.0f);
-  if (clip.w > 0.0f) {
-    const glm::vec2 ndc = glm::vec2(clip) / clip.w;
-    const ImVec2 centre(origin.x + (ndc.x * 0.5f + 0.5f) * size.x,
-                        origin.y + (0.5f - ndc.y * 0.5f) * size.y);
-    const float discRadius = GetOuterRadius(*namedBody.body) / clip.w *
-                             projectionMatrix[1][1] * size.y * 0.5f;
-    const float ringRadius =
-        std::max(discRadius, LABEL_DOT_RADIUS) + SELECTION_RING_GAP;
-    ImDrawList *drawList = ImGui::GetWindowDrawList();
-    drawList->AddCircle(centre, ringRadius, IM_COL32(0, 0, 0, 140), 0, 3.5f);
-    drawList->AddCircle(centre, ringRadius, IM_COL32(235, 235, 235, 230), 0,
-                        1.5f);
-  }
-
-  if (ImGui::BeginPopup(BODY_MENU)) {
-    UI::PushSemiBold();
-    ImGui::TextUnformatted(namedBody.name.c_str());
-    UI::PopFont();
-    ImGui::TextDisabled("%s", GetBodyKind(namedBody).c_str());
-    ImGui::Separator();
-    const bool following =
-        followBody == namedBody.body ||
-        (isTravelling && travelBody == namedBody.body);
-    if (ImGui::MenuItem(ICON_GO_TO "  Go to", nullptr, false, !following))
-      GoToBody(*selectedBody);
-    if (ImGui::MenuItem(ICON_INFO "  Show details"))
-      SelectBody(*selectedBody);
-    if (ImGui::MenuItem(ICON_BOOKMARK_PLUS "  Bookmark this view"))
-      AddBookmark(namedBody.name);
-    ImGui::EndPopup();
-  }
-}
-
 void Application::SetOccluders(FrameUniforms &frame) const {
   // By apparent size from the camera's centre
   const glm::vec3 centre = camera.GetCentrePosition();
@@ -1769,209 +1041,8 @@ void Application::SetOccluders(FrameUniforms &frame) const {
   }
 }
 
-void Application::DrawCrosshair() {
-  // The camera looks at its orbit centre, so it is always at the middle of the
-  // viewport
-  const glm::vec2 size((float)mViewportFramebuffer->GetWidth(),
-                       (float)mViewportFramebuffer->GetHeight());
-  const glm::vec2 centre =
-      glm::floor(GetViewportImageOrigin() + 0.5f * size) + 0.5f;
-  ImDrawList *drawList = ImGui::GetWindowDrawList();
-
-  // A dark outline under light lines, so it shows over bright bodies as well as
-  // space
-  for (const auto &[colour, thickness] :
-       {std::pair{IM_COL32(0, 0, 0, 140), CROSSHAIR_THICKNESS + 2.0f},
-        std::pair{IM_COL32(255, 255, 255, 220), CROSSHAIR_THICKNESS}}) {
-    for (const glm::vec2 direction :
-         {glm::vec2(1.0f, 0.0f), glm::vec2(-1.0f, 0.0f), glm::vec2(0.0f, 1.0f),
-          glm::vec2(0.0f, -1.0f)}) {
-      const glm::vec2 from = centre + direction * CROSSHAIR_GAP;
-      const glm::vec2 to = centre + direction * (CROSSHAIR_GAP + CROSSHAIR_ARM);
-      drawList->AddLine(ImVec2(from.x, from.y), ImVec2(to.x, to.y), colour,
-                        thickness);
-    }
-  }
-}
-
-Application::CameraState Application::GetGalaxyOverview(const GalaxyType type) {
-  const GalaxyPreset &preset = GetGalaxyPreset(type);
-  CameraState state;
-  state.camera.SetZoom(preset.overviewZoom);
-  TurnCamera(state.camera, preset.overviewPitch, preset.overviewYaw);
-  return state;
-}
-
-void Application::SetGalaxyType(const GalaxyType type) {
-  galaxyType = type;
-  galaxyRenderer->parameters = GetGalaxyPreset(type).parameters;
-  galaxyRenderer->Regenerate();
-  const CameraState overview = GetGalaxyOverview(type);
-  camera = overview.camera;
-  cameraOrigin = overview.origin;
-  UpdateProjectionMatrix();
-}
-
-void Application::SetSceneMode(const SceneMode mode) {
-  if (mode == sceneMode)
-    return;
-  if (mode == SceneMode::Galaxy && galaxyRenderer == nullptr)
-    galaxyRenderer = umake<GalaxyRenderer>(
-        sceneContext, GetGalaxyPreset(galaxyType).parameters);
-  if (mode == SceneMode::BlackHole && blackHoleRenderer == nullptr) {
-    blackHoleSystem = CompactSystemType::BlackHole;
-    blackHoleRenderer = umake<CompactObjectRenderer>(
-        sceneContext, GetCompactSystemPreset(blackHoleSystem).parameters);
-  }
-  if (mode == SceneMode::Pulsar && pulsarRenderer == nullptr) {
-    pulsarSystem = CompactSystemType::XrayPulsar;
-    pulsarRenderer = umake<CompactObjectRenderer>(
-        sceneContext, GetCompactSystemPreset(pulsarSystem).parameters);
-  }
-  if (mode == SceneMode::Nebula && nebulaRenderer == nullptr)
-    nebulaRenderer = umake<NebulaRenderer>(
-        sceneContext, GetNebulaPreset(nebulaType).parameters);
-  if (mode == SceneMode::Stars && starSystemRenderer == nullptr) {
-    starSystemRenderer = umake<StarSystemRenderer>(
-        sceneContext, GetStarSystemPreset(starSystemType));
-    starFocus = (size_t)GetStarSystemPreset(starSystemType).focus;
-  }
-
-  // Each scene keeps its own camera, so switching back returns to where it was
-  sceneCameras[(size_t)sceneMode] = CameraState{
-      camera, cameraOrigin, followBody, isTravelling, travelBody, travelZoom};
-  const CameraState &shown = sceneCameras[(size_t)mode];
-  camera = shown.camera;
-  cameraOrigin = shown.origin;
-  followBody = shown.followBody;
-  isTravelling = shown.isTravelling;
-  travelBody = shown.travelBody;
-  travelZoom = shown.travelZoom;
-
-  sceneMode = mode;
-  UpdateProjectionMatrix();
-}
-
-void Application::RenderGalaxyTest(DH::CommandList &cmd, FrameUniforms &frame) {
-  // Nothing casts shadows, and the Sun isn't drawn
-  frame.occluderCount = glm::vec4(0.0f);
-  frameUniformBuffer->Update(&frame, sizeof(frame));
-
-  // The solar system's textures keep loading while it is hidden
-  planetRenderer->Prepare(cmd);
-
-  const float fieldOfView =
-      glm::radians(GetGalaxyPreset(galaxyType).fieldOfView);
-  const float pixelAngle =
-      2.0f * std::tan(fieldOfView * 0.5f) /
-      (float)std::max<size_t>(mViewportFramebuffer->GetHeight(), 1);
-  galaxyRenderer->Render(cmd, *mViewportFramebuffer,
-                         GalaxyView{glm::vec3(-cameraOrigin), pixelAngle});
-}
-
-void Application::DrawGalaxyLabels() {
-  const glm::vec2 origin = GetViewportImageOrigin();
-  const glm::vec2 size((float)mViewportFramebuffer->GetWidth(),
-                       (float)mViewportFramebuffer->GetHeight());
-  ImDrawList *drawList = ImGui::GetWindowDrawList();
-  const float fontSize = ImGui::GetFontSize();
-
-  std::vector<GalaxyMarker> labels = GetGalaxyPreset(galaxyType).markers;
-  for (const GalaxyCompanion &companion :
-       galaxyRenderer->parameters.companions) {
-    if (!companion.name.empty())
-      labels.push_back({companion.name, companion.position});
-  }
-  for (const auto &[name, position] : labels) {
-    const glm::vec4 clip =
-        viewProjection * glm::vec4(position - glm::vec3(cameraOrigin), 1.0f);
-    if (clip.w <= 0.0f)
-      continue;
-    const glm::vec2 ndc = glm::vec2(clip) / clip.w;
-    const glm::vec2 point =
-        origin + glm::vec2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f) * size;
-    const ImU32 colour = IM_COL32(220, 220, 220, 210);
-    drawList->AddCircle(ImVec2(point.x, point.y), LABEL_DOT_RADIUS * 1.6f,
-                        colour, 0, 1.5f);
-    UI::ShadowedText(drawList, ImVec2(point.x + LABEL_DOT_RADIUS * 1.6f + 4.0f,
-                             point.y - fontSize * 0.5f),
-                      colour, name.c_str());
-  }
-}
-
-Application::CameraState
-Application::GetCompactObjectOverview(const SceneMode mode) {
-  const bool isPulsar = mode == SceneMode::Pulsar;
-  CameraState state;
-  state.camera.SetZoom(isPulsar ? PULSAR_OVERVIEW_ZOOM
-                                : BLACK_HOLE_OVERVIEW_ZOOM);
-  TurnCamera(state.camera,
-             isPulsar ? PULSAR_OVERVIEW_PITCH : BLACK_HOLE_OVERVIEW_PITCH,
-             0.0f);
-  return state;
-}
-
-Application::CameraState
-Application::GetCompactObjectOverview(const CompactSystemType type) {
-  const CompactSystemPreset &preset = GetCompactSystemPreset(type);
-  CameraState state;
-  state.camera.SetZoom(preset.overviewZoom);
-  TurnCamera(state.camera, preset.overviewPitch, 0.0f);
-  return state;
-}
-
 CompactObjectRenderer &Application::GetCompactObjectRenderer() const {
   return sceneMode == SceneMode::Pulsar ? *pulsarRenderer : *blackHoleRenderer;
-}
-
-CompactSystemType Application::GetCompactSystemType() const {
-  return sceneMode == SceneMode::Pulsar ? pulsarSystem : blackHoleSystem;
-}
-
-void Application::SetCompactSystemType(const CompactSystemType type) {
-  (sceneMode == SceneMode::Pulsar ? pulsarSystem : blackHoleSystem) = type;
-  CompactObjectRenderer &renderer = GetCompactObjectRenderer();
-  renderer.parameters = GetCompactSystemPreset(type).parameters;
-  renderer.ResetOrbits();
-  const CameraState overview = GetCompactObjectOverview(type);
-  camera = overview.camera;
-  cameraOrigin = overview.origin;
-  StopFollowing();
-  UpdateProjectionMatrix();
-}
-
-void Application::DrawCompactObjectLabels() {
-  const CompactObjectRenderer &renderer = GetCompactObjectRenderer();
-  const std::vector<glm::vec3> positions = renderer.GetCompanionPositions();
-  const glm::vec2 origin = GetViewportImageOrigin();
-  const glm::vec2 size((float)mViewportFramebuffer->GetWidth(),
-                       (float)mViewportFramebuffer->GetHeight());
-  ImDrawList *drawList = ImGui::GetWindowDrawList();
-  const float fontSize = ImGui::GetFontSize();
-  for (size_t i = 0; i < positions.size(); i++) {
-    const CompanionStar &star = renderer.parameters.companions[i];
-    if (star.name.empty())
-      continue;
-    // (The object is at the render origin's opposite: see RenderCompactObjectTest)
-    const glm::vec4 clip =
-        viewProjection *
-        glm::vec4(positions[i] - glm::vec3(cameraOrigin), 1.0f);
-    if (clip.w <= 0.0f)
-      continue;
-    const glm::vec2 ndc = glm::vec2(clip) / clip.w;
-    if (std::abs(ndc.x) > 1.0f || std::abs(ndc.y) > 1.0f)
-      continue;
-    const glm::vec2 point =
-        origin + glm::vec2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f) * size;
-    // Beside its disc (a donor's lobe reaches about a separation's third)
-    const float radius = star.fillsRocheLobe ? 0.35f * star.separation
-                                             : star.radius;
-    const float discPixels =
-        radius / clip.w * projectionMatrix[1][1] * 0.5f * size.y;
-    const float offset = std::max(discPixels, LABEL_DOT_RADIUS * 2.5f) + 4.0f;
-    UI::ShadowedText(drawList, ImVec2(point.x + offset, point.y - fontSize * 0.5f),
-                      IM_COL32(220, 220, 220, 210), star.name.c_str());
-  }
 }
 
 float Application::GetPixelAngle(const float fieldOfView) const {
@@ -1979,159 +1050,8 @@ float Application::GetPixelAngle(const float fieldOfView) const {
          (float)std::max<size_t>(mViewportFramebuffer->GetHeight(), 1);
 }
 
-Application::CameraState Application::GetTestOverview() const {
-  switch (sceneMode) {
-  case SceneMode::Galaxy:
-    return GetGalaxyOverview(galaxyType);
-  case SceneMode::Nebula:
-    return GetNebulaOverview(nebulaType);
-  case SceneMode::Stars:
-    return GetStarSystemOverview(starSystemType);
-  default:
-    return GetCompactObjectOverview(GetCompactSystemType());
-  }
-}
-
-void Application::RenderCompactObjectTest(DH::CommandList &cmd,
-                                          FrameUniforms &frame,
-                                          const double deltaTime) {
-  // Nothing casts shadows, and the Sun isn't drawn
-  frame.occluderCount = glm::vec4(0.0f);
-  frameUniformBuffer->Update(&frame, sizeof(frame));
-
-  // The solar system's textures keep loading while it is hidden
-  planetRenderer->Prepare(cmd);
-
-  CompactObjectRenderer &renderer = GetCompactObjectRenderer();
-  renderer.Update(deltaTime);
-  renderer.Render(cmd, *mViewportFramebuffer,
-                  CompactObjectView{glm::vec3(-cameraOrigin),
-                                    GetPixelAngle(COMPACT_OBJECT_FOV)});
-}
-
-Application::CameraState Application::GetNebulaOverview(const NebulaType type) {
-  const NebulaPreset &preset = GetNebulaPreset(type);
-  CameraState state;
-  state.camera.SetZoom(preset.overviewZoom);
-  TurnCamera(state.camera, preset.overviewPitch, preset.overviewYaw);
-  return state;
-}
-
-void Application::SetNebulaType(const NebulaType type) {
-  nebulaType = type;
-  nebulaRenderer->parameters = GetNebulaPreset(type).parameters;
-  const CameraState overview = GetNebulaOverview(type);
-  camera = overview.camera;
-  cameraOrigin = overview.origin;
-  UpdateProjectionMatrix();
-}
-
-void Application::RenderNebulaTest(DH::CommandList &cmd, FrameUniforms &frame,
-                                   const double deltaTime) {
-  // Nothing casts shadows, and the Sun isn't drawn
-  frame.occluderCount = glm::vec4(0.0f);
-  frameUniformBuffer->Update(&frame, sizeof(frame));
-
-  // The solar system's textures keep loading while it is hidden
-  planetRenderer->Prepare(cmd);
-
-  nebulaRenderer->Update(deltaTime);
-  const float pixelAngle =
-      GetPixelAngle(GetNebulaPreset(nebulaType).fieldOfView);
-  nebulaRenderer->Render(cmd, *mViewportFramebuffer,
-                         NebulaView{glm::vec3(-cameraOrigin), pixelAngle});
-}
-
-void Application::DrawNebulaLabels() {
-  const glm::vec2 origin = GetViewportImageOrigin();
-  const glm::vec2 size((float)mViewportFramebuffer->GetWidth(),
-                       (float)mViewportFramebuffer->GetHeight());
-  ImDrawList *drawList = ImGui::GetWindowDrawList();
-  const float fontSize = ImGui::GetFontSize();
-  for (const NebulaStar &star : nebulaRenderer->parameters.stars) {
-    if (star.name.empty())
-      continue;
-    const glm::vec4 clip =
-        viewProjection *
-        glm::vec4(star.position - glm::vec3(cameraOrigin), 1.0f);
-    if (clip.w <= 0.0f)
-      continue;
-    const glm::vec2 ndc = glm::vec2(clip) / clip.w;
-    const glm::vec2 point =
-        origin + glm::vec2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f) * size;
-    const ImU32 colour = IM_COL32(220, 220, 220, 210);
-    const float ringRadius = LABEL_DOT_RADIUS * 2.5f;
-    drawList->AddCircle(ImVec2(point.x, point.y), ringRadius, colour, 0, 1.5f);
-    UI::ShadowedText(drawList, 
-        ImVec2(point.x + ringRadius + 4.0f, point.y - fontSize * 0.5f), colour,
-        star.name.c_str());
-  }
-}
-
-Application::CameraState
-Application::GetStarSystemOverview(const StarSystemType type) {
-  const StarSystemPreset &preset = GetStarSystemPreset(type);
-  CameraState state;
-  state.camera.SetZoom(preset.overviewZoom);
-  TurnCamera(state.camera, preset.overviewPitch, 0.0f);
-  return state;
-}
-
-void Application::SetStarSystemType(const StarSystemType type) {
-  starSystemType = type;
-  const StarSystemPreset &preset = GetStarSystemPreset(type);
-  starSystemRenderer->SetSystem(preset);
-  starFocus = (size_t)preset.focus;
-  const CameraState overview = GetStarSystemOverview(type);
-  camera = overview.camera;
-  cameraOrigin = starSystemRenderer->GetNodePosition((size_t)preset.focus);
-  UpdateProjectionMatrix();
-}
-
-void Application::RenderStarTest(DH::CommandList &cmd, FrameUniforms &frame) {
-  // Nothing casts shadows, and the Sun isn't drawn
-  frame.occluderCount = glm::vec4(0.0f);
-  frameUniformBuffer->Update(&frame, sizeof(frame));
-
-  // The solar system's textures keep loading while it is hidden
-  planetRenderer->Prepare(cmd);
-
-  // (The system was advanced before the camera, so the camera follows its
-  // bodies to where they are)
-  starSystemRenderer->Render(
-      cmd, *mViewportFramebuffer,
-      StarSystemView{cameraOrigin, GetPixelAngle(STAR_FOV)});
-}
-
-void Application::DrawStarLabels() {
-  const glm::vec2 origin = GetViewportImageOrigin();
-  const glm::vec2 size((float)mViewportFramebuffer->GetWidth(),
-                       (float)mViewportFramebuffer->GetHeight());
-  ImDrawList *drawList = ImGui::GetWindowDrawList();
-  const float fontSize = ImGui::GetFontSize();
-  const StarSystemPreset &system = starSystemRenderer->GetSystem();
-  for (size_t node = 0; node < system.nodes.size(); node++) {
-    const int body = system.nodes[node].body;
-    if (body < 0)
-      continue;
-    const glm::vec4 clip =
-        viewProjection *
-        glm::vec4(
-            glm::vec3(starSystemRenderer->GetNodePosition(node) - cameraOrigin),
-            1.0f);
-    if (clip.w <= 0.0f)
-      continue;
-    const glm::vec2 ndc = glm::vec2(clip) / clip.w;
-    // Beside the body's disc (at least a ring's width out)
-    const float discPixels = system.bodies[(size_t)body].radius / clip.w *
-                             projectionMatrix[1][1] * 0.5f * size.y;
-    const glm::vec2 point =
-        origin + glm::vec2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f) * size;
-    const float offset = std::max(discPixels, LABEL_DOT_RADIUS * 2.5f) + 4.0f;
-    UI::ShadowedText(drawList, ImVec2(point.x + offset, point.y - fontSize * 0.5f),
-                      IM_COL32(220, 220, 220, 210),
-                      system.bodies[(size_t)body].name.c_str());
-  }
+float Application::GetPointAngle(const float fieldOfView) const {
+  return 2.0f * std::tan(fieldOfView * 0.5f) / std::max(GetViewportSize().y, 1.0f);
 }
 
 double Application::GetSunDistance() const {
@@ -2145,8 +1065,21 @@ bool Application::IsSolarSystemShown() const {
          GetSunDistance() < SOLAR_SYSTEM_EXTENT * Universe::AU_IN_UNITS;
 }
 
+void Application::MoveLandmarks() {
+  if (catalogue == nullptr)
+    return;
+  const double years = YearsSinceJ2000(solarSystem->GetTime());
+  if (std::abs(years - landmarkYears) < UniverseRenderer::STAR_MOTION_STEP)
+    return;
+  landmarkYears = years;
+  for (CatalogueLandmark &landmark : catalogue->landmarks)
+    landmark.position =
+        landmark.basePosition + glm::dvec3(landmark.velocity) * years;
+}
+
 void Application::RenderUniverse(DH::CommandList &cmd, const double deltaTime) {
   universeTime += deltaTime;
+  MoveLandmarks();
   // In parsecs from the Sun
   UniverseView &view = universeView;
   view.origin = GetUniverseCentre();
@@ -2196,363 +1129,6 @@ glm::dvec3 Application::GetUniverseCentre() const {
     return *universeAnchor + (centre - universeAnchorOrigin) / PARSEC_IN_UNITS;
   return (centre - lightSource->GetPosition()) / PARSEC_IN_UNITS;
 }
-
-void Application::DrawUniverseLabels() {
-  if (catalogue == nullptr)
-    return;
-  const glm::vec2 origin = GetViewportImageOrigin();
-  const glm::vec2 size((float)mViewportFramebuffer->GetWidth(),
-                       (float)mViewportFramebuffer->GetHeight());
-  if (size.x <= 0.0f || size.y <= 0.0f)
-    return;
-  const float pixelAngle = 2.0f / (projectionMatrix[1][1] * size.y);
-  ImDrawList *drawList = ImGui::GetWindowDrawList();
-  const float fontSize = ImGui::GetFontSize();
-
-  // The prominent landmarks on screen, most prominent first
-  struct Candidate {
-    float prominence;
-    size_t index;
-    glm::vec2 point;
-  };
-  std::vector<Candidate> candidates;
-  // Inside the solar system, the sky behind its bodies is hidden
-  const bool inSolarSystem = IsSolarSystemShown();
-  const std::vector<glm::vec3> discs =
-      inSolarSystem ? GetBodyDiscs() : std::vector<glm::vec3>();
-  for (size_t i = 0; i < catalogue->landmarks.size(); i++) {
-    const CatalogueLandmark &landmark = catalogue->landmarks[i];
-    const std::optional<glm::vec2> point = ProjectLandmark(landmark.position);
-    if (!point || point->x < origin.x || point->y < origin.y ||
-        point->x > origin.x + size.x || point->y > origin.y + size.y)
-      continue;
-    const float prominence =
-        universeRenderer->GetProminence(landmark, universeView, pixelAngle);
-    if (prominence < 0.0f)
-      continue;
-    bool hidden = false;
-    for (const glm::vec3 &disc : discs)
-      hidden = hidden || glm::distance(glm::vec2(disc), *point) < disc.z;
-    if (!hidden)
-      candidates.push_back({prominence, i, *point});
-  }
-  std::sort(candidates.begin(), candidates.end(),
-            [](const Candidate &a, const Candidate &b) {
-              return a.prominence > b.prominence;
-            });
-
-  // (Around the bodies' labels, drawn first)
-  std::vector<ImVec4> placed;
-  for (const auto &[rect, index] : labelRects)
-    placed.emplace_back(rect.x, rect.y, rect.z, rect.w);
-  auto Place = [&](const glm::vec2 point, const char *name,
-                   const ImU32 colour) -> std::optional<ImVec4> {
-    const ImVec2 textSize = ImGui::CalcTextSize(name);
-    const float offset = LABEL_DOT_RADIUS + 4.0f;
-    const ImVec4 rect(point.x - LABEL_DOT_RADIUS - LABEL_PADDING,
-                      point.y - fontSize * 0.5f - LABEL_PADDING,
-                      point.x + offset + textSize.x + LABEL_PADDING,
-                      point.y + fontSize * 0.5f + LABEL_PADDING);
-    for (const ImVec4 &other : placed) {
-      if (rect.x < other.z && rect.z > other.x && rect.y < other.w &&
-          rect.w > other.y)
-        return std::nullopt;
-    }
-    placed.push_back(rect);
-    drawList->AddCircle(ImVec2(point.x, point.y), LABEL_DOT_RADIUS + 1.5f,
-                        colour, 0, 1.0f);
-    UI::ShadowedText(drawList, ImVec2(point.x + offset, point.y - fontSize * 0.5f),
-                      colour, name);
-    return rect;
-  };
-  // The Sun, while the solar system (with its own labels) isn't drawn
-  if (!inSolarSystem) {
-    const std::optional<glm::vec2> point = ProjectLandmark(glm::dvec3(0.0));
-    if (point && point->x >= origin.x && point->y >= origin.y &&
-        point->x <= origin.x + size.x && point->y <= origin.y + size.y)
-      Place(*point, "Sun", IM_COL32(255, 236, 190, 230));
-  }
-
-  auto Colour = [](const CatalogueKind kind) -> ImU32 {
-    switch (kind) {
-    case CatalogueKind::Star:
-      return IM_COL32(225, 225, 235, 210);
-    case CatalogueKind::Galaxy:
-      return IM_COL32(235, 215, 170, 210);
-    case CatalogueKind::PlanetaryNebula:
-      return IM_COL32(150, 235, 215, 210);
-    case CatalogueKind::HIIRegion:
-      return IM_COL32(245, 160, 175, 210);
-    case CatalogueKind::SupernovaRemnant:
-      return IM_COL32(245, 190, 150, 210);
-    case CatalogueKind::BlackHole:
-      return IM_COL32(255, 200, 120, 230);
-    case CatalogueKind::GlobularCluster:
-      return IM_COL32(250, 228, 175, 215);
-    case CatalogueKind::OpenCluster:
-      return IM_COL32(190, 210, 255, 215);
-    default:
-      return IM_COL32(150, 200, 255, 210);
-    }
-  };
-  size_t count = 0;
-  // (Fewer while the solar system has its own labels, unless the camera is past
-  // its planets)
-  const size_t maxLabels =
-      inSolarSystem &&
-              camera.GetZoom() < SUN_POINT_START * Universe::AU_IN_UNITS
-          ? MAX_SKY_LABELS
-          : MAX_LANDMARK_LABELS;
-  for (const Candidate &candidate : candidates) {
-    if (count >= maxLabels)
-      break;
-    const CatalogueLandmark &landmark = catalogue->landmarks[candidate.index];
-    if (const std::optional<ImVec4> rect = Place(
-            candidate.point, landmark.name.c_str(), Colour(landmark.kind))) {
-      landmarkLabelRects.push_back(
-          {glm::vec4(rect->x, rect->y, rect->z, rect->w), candidate.index});
-      count++;
-    }
-  }
-}
-
-bool Application::UpdateLandmarkSelection() {
-  const ImGuiIO &io = ImGui::GetIO();
-  const glm::vec2 origin = GetViewportImageOrigin();
-  const glm::vec2 size((float)mViewportFramebuffer->GetWidth(),
-                       (float)mViewportFramebuffer->GetHeight());
-  auto OverImage = [&](const ImVec2 &p) {
-    return p.x >= origin.x && p.y >= origin.y && p.x < origin.x + size.x &&
-           p.y < origin.y + size.y;
-  };
-  bool clicked = false;
-  if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows |
-                             ImGuiHoveredFlags_NoPopupHierarchy) &&
-      ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
-      !ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left) &&
-      OverImage(io.MouseClickedPos[ImGuiMouseButton_Left]) &&
-      OverImage(io.MousePos)) {
-    const glm::vec2 mouse(io.MousePos.x, io.MousePos.y);
-    for (const auto &[rect, index] : landmarkLabelRects) {
-      if (mouse.x >= rect.x && mouse.x <= rect.z && mouse.y >= rect.y &&
-          mouse.y <= rect.w) {
-        selectedLandmark = index;
-        infoLandmark = index;
-        infoBody.reset();
-        clicked = true;
-        break;
-      }
-    }
-    // Otherwise the sky near the cursor, unless a body of the solar system (or
-    // its label) is there
-    if (!clicked && showUniverse && universeRenderer != nullptr &&
-        catalogue != nullptr) {
-      bool overBody = false;
-      if (IsSolarSystemShown()) {
-        for (const auto &[rect, index] : labelRects)
-          overBody = overBody || (mouse.x >= rect.x && mouse.x <= rect.z &&
-                                  mouse.y >= rect.y && mouse.y <= rect.w);
-        overBody = overBody || PickBody((mouse - origin) / size).has_value();
-      }
-      if (!overBody) {
-        if (const std::optional<size_t> picked = PickLandmark(mouse)) {
-          selectedLandmark = *picked;
-          infoLandmark = *picked;
-          infoBody.reset();
-          clicked = true;
-        }
-      }
-    }
-    if (clicked)
-      ImGui::OpenPopup(LANDMARK_MENU);
-  }
-
-  // Rings a landmark (a dark outline under a light line, as a selected body),
-  // returning the ring's centre and radius
-  auto Ring = [&](const CatalogueLandmark &landmark,
-                  const ImU32 colour) -> std::optional<glm::vec3> {
-    const std::optional<glm::vec2> point = ProjectLandmark(landmark.position);
-    if (!point)
-      return std::nullopt;
-    const float pixelAngle =
-        2.0f / (projectionMatrix[1][1] * std::max(size.y, 1.0f));
-    const double distance =
-        std::max(glm::distance(landmark.position, universeView.camera), 1e-12);
-    const float discRadius = (float)(landmark.radius / distance / pixelAngle);
-    const float ringRadius =
-        std::min(std::max(discRadius, LABEL_DOT_RADIUS), 0.45f * size.y) +
-        SELECTION_RING_GAP;
-    ImDrawList *drawList = ImGui::GetWindowDrawList();
-    drawList->AddCircle(ImVec2(point->x, point->y), ringRadius,
-                        IM_COL32(0, 0, 0, 140), 0, 3.5f);
-    drawList->AddCircle(ImVec2(point->x, point->y), ringRadius, colour, 0,
-                        1.5f);
-    return glm::vec3(*point, ringRadius);
-  };
-
-  // Hovering over the sky rings the landmark a click there would pick, and
-  // names it, so what can be clicked on shows (many are too faint or small to
-  // see from the solar system). Not while a button is down (turning the
-  // camera), a menu is open, or over a label or a body.
-  const bool menuOpen =
-      ImGui::IsPopupOpen(LANDMARK_MENU) || ImGui::IsPopupOpen(BODY_MENU);
-  if (!clicked && !menuOpen && showUniverse && universeRenderer != nullptr &&
-      catalogue != nullptr && OverImage(io.MousePos) &&
-      ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows |
-                             ImGuiHoveredFlags_NoPopupHierarchy) &&
-      !ImGui::IsAnyMouseDown()) {
-    const glm::vec2 mouse(io.MousePos.x, io.MousePos.y);
-    auto Over = [&](const std::vector<std::pair<glm::vec4, size_t>> &rects) {
-      for (const auto &[rect, index] : rects) {
-        if (mouse.x >= rect.x && mouse.x <= rect.z && mouse.y >= rect.y &&
-            mouse.y <= rect.w)
-          return true;
-      }
-      return false;
-    };
-    const bool overBody =
-        IsSolarSystemShown() &&
-        (Over(labelRects) || PickBody((mouse - origin) / size).has_value());
-    if (!overBody && !Over(landmarkLabelRects)) {
-      if (const std::optional<size_t> hovered = PickLandmark(mouse)) {
-        const CatalogueLandmark &landmark = catalogue->landmarks[*hovered];
-        if (const std::optional<glm::vec3> ring =
-                Ring(landmark, IM_COL32(235, 235, 235, 150))) {
-          const char *kind = GetCatalogueKindName(landmark.kind);
-          const float fontSize = ImGui::GetFontSize();
-          const ImVec2 at(ring->x + ring->z + 5.0f, ring->y - fontSize * 0.5f);
-          ImDrawList *drawList = ImGui::GetWindowDrawList();
-          const std::string text = landmark.name + "  (" + kind + ")";
-          drawList->AddText(ImVec2(at.x + 1.0f, at.y + 1.0f),
-                            IM_COL32(0, 0, 0, 200), text.c_str());
-          drawList->AddText(at, IM_COL32(235, 235, 235, 230), text.c_str());
-        }
-      }
-    }
-  }
-
-  if (catalogue == nullptr || !selectedLandmark ||
-      !ImGui::IsPopupOpen(LANDMARK_MENU)) {
-    selectedLandmark.reset();
-    return clicked;
-  }
-  const CatalogueLandmark &landmark = catalogue->landmarks[*selectedLandmark];
-
-  // Ring the selected landmark while its menu is open
-  Ring(landmark, IM_COL32(235, 235, 235, 230));
-
-  if (ImGui::BeginPopup(LANDMARK_MENU)) {
-    UI::PushSemiBold();
-    ImGui::TextUnformatted(landmark.name.c_str());
-    UI::PopFont();
-    ImGui::TextDisabled("%s", GetCatalogueKindName(landmark.kind));
-    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 24.0f);
-    ImGui::TextDisabled("%s", landmark.description.c_str());
-    ImGui::PopTextWrapPos();
-    ImGui::Separator();
-    if (ImGui::MenuItem(ICON_GO_TO "  Go to"))
-      GoToLandmark(*selectedLandmark);
-    if (ImGui::MenuItem(ICON_INFO "  Show details"))
-      SelectLandmark(*selectedLandmark);
-    ImGui::EndPopup();
-  }
-  return clicked;
-}
-
-std::optional<glm::vec2>
-Application::ProjectLandmark(const glm::dvec3 &position) const {
-  const glm::vec3 relative =
-      universeView.rotation * glm::vec3(position - universeView.camera);
-  if (relative.z >= 0.0f)
-    return std::nullopt; // Behind the camera
-  const glm::vec2 origin = GetViewportImageOrigin();
-  const glm::vec2 size((float)mViewportFramebuffer->GetWidth(),
-                       (float)mViewportFramebuffer->GetHeight());
-  const glm::vec2 ndc(projectionMatrix[0][0] * relative.x / -relative.z,
-                      projectionMatrix[1][1] * relative.y / -relative.z);
-  return origin + glm::vec2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f) * size;
-}
-
-std::vector<glm::vec3> Application::GetBodyDiscs() const {
-  const glm::vec2 origin = GetViewportImageOrigin();
-  const glm::vec2 size((float)mViewportFramebuffer->GetWidth(),
-                       (float)mViewportFramebuffer->GetHeight());
-  std::vector<glm::vec3> discs;
-  for (const NamedBody &namedBody : namedBodies) {
-    const glm::vec4 clip =
-        viewProjection * glm::vec4(namedBody.body->GetTranslation(), 1.0f);
-    if (clip.w <= 0.0f)
-      continue;
-    const float radius = GetOuterRadius(*namedBody.body) / clip.w *
-                         projectionMatrix[1][1] * size.y * 0.5f;
-    if (radius < 1.0f)
-      continue;
-    const glm::vec2 ndc = glm::vec2(clip) / clip.w;
-    discs.emplace_back(
-        origin + glm::vec2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f) * size,
-        radius);
-  }
-  return discs;
-}
-
-std::optional<size_t> Application::PickLandmark(const glm::vec2 point) const {
-  const glm::vec2 size((float)mViewportFramebuffer->GetWidth(),
-                       (float)mViewportFramebuffer->GetHeight());
-  const float pixelAngle =
-      2.0f / (projectionMatrix[1][1] * std::max(size.y, 1.0f));
-  const std::vector<glm::vec3> discs =
-      IsSolarSystemShown() ? GetBodyDiscs() : std::vector<glm::vec3>();
-  // Objects within a few pixels of the cursor first (the more prominent, then
-  // the nearer it), and only then one whose disc the cursor is inside (the
-  // smallest), so a star or a small nebula in front of a large galaxy is picked
-  // by clicking on it
-  std::optional<size_t> picked, pickedDisc;
-  float best = -std::numeric_limits<float>::max();
-  float smallestDisc = std::numeric_limits<float>::max();
-  for (size_t i = 0; i < catalogue->landmarks.size(); i++) {
-    const CatalogueLandmark &landmark = catalogue->landmarks[i];
-    // Not one the camera is inside (the Milky Way, from the solar system): its
-    // "disc" would be the whole sky, and take every click
-    const double distance =
-        std::max(glm::distance(landmark.position, universeView.camera), 1e-12);
-    if (distance < landmark.radius)
-      continue;
-    const std::optional<glm::vec2> where = ProjectLandmark(landmark.position);
-    if (!where)
-      continue;
-    const float discRadius = (float)(landmark.radius / distance / pixelAngle);
-    const float miss = glm::distance(*where, point);
-    const bool close = miss <= LANDMARK_PICK_PIXELS;
-    if (!close && miss > discRadius)
-      continue;
-    if (!close && pickedDisc && discRadius >= smallestDisc)
-      continue; // (Cheaper than the checks below)
-    bool hidden = false;
-    for (const glm::vec3 &disc : discs)
-      hidden = hidden || glm::distance(glm::vec2(disc), *where) < disc.z;
-    if (hidden)
-      continue;
-    const float prominence = universeRenderer->GetProminence(
-        landmark, universeView, pixelAngle, true);
-    if (prominence < 0.0f)
-      continue;
-    if (!close) {
-      smallestDisc = discRadius;
-      pickedDisc = i;
-      continue;
-    }
-    // (Prominence is capped, so a very prominent object, such as Sagittarius
-    // A*, doesn't take clicks on the stars around it)
-    const float score = std::min(prominence, LANDMARK_PICK_MAX_PROMINENCE) -
-                        2.0f * miss / LANDMARK_PICK_PIXELS;
-    if (score > best) {
-      best = score;
-      picked = i;
-    }
-  }
-  return picked ? picked : pickedDisc;
-}
-
 
 bool Application::OnMouseMove(DH::MouseMoveEvent &e) {
   GraphicsApp::OnMouseMove(e);

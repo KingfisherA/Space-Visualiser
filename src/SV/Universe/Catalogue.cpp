@@ -601,6 +601,10 @@ namespace SV
 					const double colour = ParseNumber(Get("ci"));
 					const std::string_view spectrum = Trim(Get("spect"));
 					star.temperature = IsNumber(colour) ? TemperatureFromColour(colour) : TemperatureFromSpectrum(spectrum);
+					// Its space velocity (pc/yr, equatorial; from its proper motion and radial velocity)
+					const double vx = ParseNumber(Get("vx")), vy = ParseNumber(Get("vy")), vz = ParseNumber(Get("vz"));
+					if (IsNumber(vx) && IsNumber(vy) && IsNumber(vz))
+						star.velocity = glm::vec3(EquatorialToWorld({ vx, vy, vz }));
 					const double hip = ParseNumber(Trim(Get("hip"))), hd = ParseNumber(Trim(Get("hd")));
 					if (IsNumber(hip) && hip > 0.0)
 						catalogue.starsByHip.emplace((long)hip, catalogue.stars.size());
@@ -634,7 +638,7 @@ namespace SV
 						// Those with proper names are labelled first
 						const float priority = (float)std::log10(std::max(star.luminosity, 1e-4f)) - (proper.empty() ? 2.0f : 0.0f);
 						catalogue.landmarks.push_back({ name, description, CatalogueKind::Star, star.position, 0.0f, star.luminosity, priority,
-														star.temperature });
+														star.temperature, star.velocity });
 					}
 				});
 			catalogue.report.push_back("hygdata_v41.csv: " + std::to_string(catalogue.stars.size()) + " stars (HYG 4.1)");
@@ -1597,6 +1601,54 @@ namespace SV
 		}
 
 		// constellations.tsv (see Tools/Catalogues/download_catalogues.py)
+		// Each constellation figure's point moves with the naked-eye star nearest it (within a fifth of a
+		// degree), across the sky by its proper motion
+		void MatchConstellationStars(Catalogue& catalogue)
+		{
+			constexpr double MAX_MAGNITUDE = 6.5;
+			const double maxSeparation = std::cos(0.2 * Universe::DEGREES);
+			struct Bright
+			{
+				glm::dvec3 direction;
+				glm::dvec3 motion; // Of its direction, per year
+			};
+			std::vector<Bright> bright;
+			for (const CatalogueStar& star : catalogue.stars)
+			{
+				const double distance = glm::length(star.position);
+				if (distance <= 0.0)
+					continue;
+				// Apparent magnitude, from its luminosity (in the Sun's) and distance
+				const double magnitude = SUN_ABSOLUTE_V - 2.5 * std::log10(std::max((double)star.luminosity, 1e-12)) + 5.0 * std::log10(distance / 10.0);
+				if (magnitude > MAX_MAGNITUDE)
+					continue;
+				const glm::dvec3 direction = star.position / distance;
+				const glm::dvec3 velocity(star.velocity);
+				bright.push_back({ direction, (velocity - direction * glm::dot(velocity, direction)) / distance });
+			}
+			for (Constellation& constellation : catalogue.constellations)
+			{
+				constellation.motions.clear();
+				for (const std::vector<glm::dvec3>& figure : constellation.figures)
+				{
+					std::vector<glm::dvec3>& motions = constellation.motions.emplace_back(figure.size(), glm::dvec3(0.0));
+					for (size_t i = 0; i < figure.size(); i++)
+					{
+						double best = maxSeparation;
+						for (const Bright& star : bright)
+						{
+							const double separation = glm::dot(star.direction, figure[i]);
+							if (separation > best)
+							{
+								best = separation;
+								motions[i] = star.motion;
+							}
+						}
+					}
+				}
+			}
+		}
+
 		void LoadConstellations(const std::filesystem::path& path, Catalogue& catalogue)
 		{
 			const std::optional<std::string> text = ReadFile(path);
@@ -1611,7 +1663,7 @@ namespace SV
 				const std::string key(abbreviation);
 				const auto [found, added] = byAbbreviation.emplace(key, catalogue.constellations.size());
 				if (added)
-					catalogue.constellations.push_back({ key, key, glm::dvec3(0.0), {} });
+					catalogue.constellations.push_back({ key, key, glm::dvec3(0.0), {}, {} });
 				return catalogue.constellations[found->second];
 			};
 			ForEachLine(*text, [&](const std::string_view line)
@@ -1706,7 +1758,10 @@ namespace SV
 						if (star == nullptr)
 							star = Find(catalogue.starsByHd, Get("hd_name"), "HD ");
 						if (star != nullptr)
+						{
 							system.position = catalogue.stars[*star].position;
+							system.velocity = catalogue.stars[*star].velocity;
+						}
 						else
 						{
 							const double distance = Number("sy_dist");
@@ -1806,7 +1861,7 @@ namespace SV
 										  FormatDistance(glm::length(system.position)) + "\nPlanets: " + names;
 				catalogue.landmarks.push_back({ system.host, description, CatalogueKind::PlanetarySystem, system.position,
 												(float)(widest / AU_PER_PC), system.starLuminosity,
-												1.0f + 0.25f * (float)count + (hostInCatalogue[i] ? 0.5f : 0.0f), system.starTemperature });
+												1.0f + 0.25f * (float)count + (hostInCatalogue[i] ? 0.5f : 0.0f), system.starTemperature, system.velocity });
 			}
 			catalogue.report.push_back("exoplanets.csv: " + std::to_string(planets) + " planets of " +
 									   std::to_string(catalogue.planetarySystems.size()) + " stars (NASA Exoplanet Archive)");
@@ -1977,6 +2032,11 @@ namespace SV
 		sgrA.description = "Supermassive black hole at the centre of the Milky Way, " + FormatDistance(SGR_A_DISTANCE) + "\n4.3 million solar masses";
 		catalogue.landmarks.push_back({ sgrA.name, sgrA.description, CatalogueKind::BlackHole, sgrA.position, 0.0f, 0.0f, 20.0f });
 		catalogue.compactSources.push_back(std::move(sgrA));
+
+		// Where each landmark is at J2000.0 (the stars among them move from there)
+		for (CatalogueLandmark& landmark : catalogue.landmarks)
+			landmark.basePosition = landmark.position;
+		MatchConstellationStars(catalogue);
 
 		const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 		catalogue.report.push_back("Parsed in " + std::to_string(seconds).substr(0, 4) + " s");

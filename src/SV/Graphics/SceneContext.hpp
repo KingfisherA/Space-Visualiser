@@ -20,7 +20,7 @@ namespace SV
 		glm::vec4 cameraPosition{ 0.0f };
 		glm::vec4 cameraCentre{ 0.0f };
 		glm::vec4 sun{ 0.0f };     // xyz = the Sun's position (world space), w = the Sun's radius
-		glm::vec4 times{ 0.0f };   // x = planet animation time, y = star animation time
+		glm::vec4 times{ 0.0f };   // x = planet animation time, y = star animation time, z = Earth's clouds' drift (turns)
 		glm::vec4 display{ 0.0f }; // x = exposure, z = aurorae's brightness, w = tone map operator
 		glm::vec4 occluderCount{ 0.0f }; // x = the number of occluders
 		// xyz = centre (world space), w = radius (negative for a body whose atmosphere reddens its umbra)

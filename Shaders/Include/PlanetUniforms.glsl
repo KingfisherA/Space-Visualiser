@@ -6,7 +6,7 @@
 layout(std140, set = 3, binding = 0) uniform PlanetUniforms
 {
     // x = polar radius / equatorial radius, y = ring inner radius, z = ring outer radius (both in
-    // equatorial radii), w = rotation speed (texture turns per unit of planet time)
+    // equatorial radii)
     vec4 shape;
     // Aurorae (see Aurora.glsl): x = the magnetic pole's tilt from the axis, y = its longitude on the
     // surface map, z = the ovals' colatitude from the magnetic poles, w = their width (radians)

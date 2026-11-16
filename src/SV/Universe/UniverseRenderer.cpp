@@ -59,6 +59,7 @@ namespace SV
 			// The globular cluster shown close up (xyz = its position's high part), and how much of
 			// its sprite's stars is still drawn (w)
 			glm::vec4 hiddenCluster;
+			glm::vec4 motion; // x = Julian years since J2000.0, for the stars' motions
 		};
 
 		// Mirrors UniversePushConstants in Shaders/Include/Universe.glsl
@@ -129,6 +130,7 @@ namespace SV
 			glm::vec4 high;   // xyz = position (high part), w = luminosity
 			glm::vec4 low;    // xyz = position (low part), w = kind
 			glm::vec4 colour; // rgb = colour (luminance 1), w = spin period
+			glm::vec4 velocity{ 0.0f }; // xyz = pc per Julian year (stars)
 		};
 
 		// A galaxy or nebula, as UniverseSprites.vert reads it (per instance)
@@ -742,7 +744,7 @@ namespace SV
 		for (const CatalogueStar& star : catalogue.stars)
 		{
 			PointInstance point{ glm::vec4(0.0f, 0.0f, 0.0f, star.luminosity), glm::vec4(0.0f, 0.0f, 0.0f, (float)PointKind::Star),
-								 glm::vec4(BlackbodyColour(star.temperature), 0.0f) };
+								 glm::vec4(BlackbodyColour(star.temperature), 0.0f), glm::vec4(star.velocity, 0.0f) };
 			Split(star.position, point.high, point.low);
 			points.push_back(point);
 		}
@@ -776,8 +778,9 @@ namespace SV
 				if (glm::length(star.position) < 1e-6)
 					continue; // The Sun (the solar system draws it)
 				const float radius = std::sqrt(std::max(star.luminosity, 0.0f) / std::max(SurfaceLuminance(star.temperature), 1e-12f));
-				starPoints.push_back({ star.position, (float)(std::clamp(radius, MIN_STAR_RADIUS, MAX_STAR_RADIUS) * SOLAR_RADIUS_PC),
-									   star.temperature, std::max(star.luminosity, 0.0f) });
+				starPoints.push_back({ star.position, star.position, star.velocity,
+									   (float)(std::clamp(radius, MIN_STAR_RADIUS, MAX_STAR_RADIUS) * SOLAR_RADIUS_PC), star.temperature,
+									   std::max(star.luminosity, 0.0f) });
 			}
 		}
 		points.push_back({ glm::vec4(0.0f, 0.0f, 0.0f, 1.0f), glm::vec4(0.0f, 0.0f, 0.0f, (float)PointKind::Sun), glm::vec4(BlackbodyColour(5772.0f), 0.0f) });
@@ -827,7 +830,8 @@ namespace SV
 			return DH::GraphicsPipeline::Create(desc);
 		};
 		pointPipeline = CreatePipeline("UniversePoints.vert", "UniversePoints.frag", sizeof(PointInstance),
-									   { offsetof(PointInstance, high), offsetof(PointInstance, low), offsetof(PointInstance, colour) });
+									   { offsetof(PointInstance, high), offsetof(PointInstance, low), offsetof(PointInstance, colour),
+										 offsetof(PointInstance, velocity) });
 		spritePipeline = CreatePipeline("UniverseSprites.vert", "UniverseSprites.frag", sizeof(SpriteInstance),
 										{ offsetof(SpriteInstance, high), offsetof(SpriteInstance, low), offsetof(SpriteInstance, major),
 										  offsetof(SpriteInstance, normal), offsetof(SpriteInstance, colour), offsetof(SpriteInstance, extra) });
@@ -1282,11 +1286,27 @@ namespace SV
 		milkyWay->RenderLayers(cmd, scene.GetWidth(), scene.GetHeight(), galaxyView);
 	}
 
+	void UniverseRenderer::MoveStars(const double days)
+	{
+		const double years = YearsSinceJ2000(days);
+		if (std::abs(years - starYears) < STAR_MOTION_STEP)
+			return;
+		starYears = years;
+		for (StarPoint& star : starPoints)
+			star.position = star.base + glm::dvec3(star.velocity) * years;
+	}
+
 	void UniverseRenderer::Render(DH::CommandList& cmd, DH::Framebuffer& target, const UniverseView& view)
 	{
+		MoveStars(view.days);
 		DH::Framebuffer& scene = compositor.GetSceneTarget(target.GetWidth(), target.GetHeight(), 1.0f);
 		const float aspect = (float)scene.GetWidth() / (float)std::max<size_t>(scene.GetHeight(), 1);
-		const float pixelAngle = 2.0f * std::tan(0.5f * view.fieldOfView) / (float)std::max<size_t>(scene.GetHeight(), 1);
+		// In points: what is sized in pixels (points of light, markers, when to show close-ups) looks the
+		// same at any pixel scale (see DisplaySettings::pixelScale)
+		const float pixelScale = GetDisplaySettings().pixelScale;
+		const float pixelAngle = 2.0f * std::tan(0.5f * view.fieldOfView) / std::max((float)scene.GetHeight() / pixelScale, 1.0f);
+		// The target's own, for the ray-marched close-ups (which pick their own resolution)
+		const float targetPixelAngle = pixelAngle / pixelScale;
 
 		// The close-ups shown, and how far each has faded in
 		float galaxyPixels = 0.0f, nebulaPixels = 0.0f;
@@ -1346,7 +1366,7 @@ namespace SV
 				{
 					UpdateLocalFrame(exoplanetFrame, view, glm::dmat3(1.0), system->position, 1.0 / AU_PER_PC, (float)(4.0 * exoplanets->GetExtent()),
 									 aspect, view.times, glm::vec4(view.starExposure, 0.0f, 0.0f, 0.0f));
-					exoplanets->Render(cmd, target, *exoplanetFrame.group, (float)target.GetHeight(), (float)std::fmod(view.time, 100000.0));
+					exoplanets->Render(cmd, target, *exoplanetFrame.group, (float)target.GetHeight() / pixelScale, (float)std::fmod(view.time, 100000.0));
 				}
 			}
 		}
@@ -1368,7 +1388,7 @@ namespace SV
 			featuredNebula->opacity = closeUps.nebulaPresence * nebulaBrightness;
 			UpdateLocalFrame(featuredNebulaFrame, view, nebula->modelToWorld, nebula->position, 1.0, 3.0f * nebula->radius, aspect);
 			featuredNebula->Update(view.deltaTime);
-			featuredNebula->Render(cmd, target, NebulaView{ glm::vec3(0.0f), pixelAngle });
+			featuredNebula->Render(cmd, target, NebulaView{ glm::vec3(0.0f), targetPixelAngle });
 		}
 
 		// The black hole or neutron star, fading in over everything (with its own sky, bent by it)
@@ -1395,7 +1415,7 @@ namespace SV
 			const glm::dvec3 centre = glm::distance(view.origin, compact->position) < 5.0 * compact->schwarzschildRadius ? view.origin : compact->position;
 			UpdateLocalFrame(compactFrame, view, galaxyToWorld, centre, compact->schwarzschildRadius, 2000.0f, aspect);
 			compactCloseUp->Update(view.deltaTime);
-			compactCloseUp->Render(cmd, target, CompactObjectView{ glm::vec3(0.0f), pixelAngle });
+			compactCloseUp->Render(cmd, target, CompactObjectView{ glm::vec3(0.0f), targetPixelAngle });
 		}
 	}
 
@@ -1434,7 +1454,7 @@ namespace SV
 			const glm::vec2 centre(clip.x / clip.w * aspect, clip.y / clip.w);
 			const float discRadius = (float)(star.radius / closeUp.distance) / clip.w * projection[1][1];
 			const double distanceAU = closeUp.distance * AU_PER_PC / std::sqrt(std::max((double)star.luminosity, 1e-12));
-			starRenderer->RenderFlare(cmd, centre, discRadius, aspect, 2.0f / (float)std::max<size_t>(target.GetHeight(), 1), distanceAU,
+			starRenderer->RenderFlare(cmd, centre, discRadius, aspect, 2.0f / std::max((float)target.GetHeight() / GetDisplaySettings().pixelScale, 1.0f), distanceAU,
 									  star.temperature, closeUp.flare);
 		}
 		cmd.EndRenderPass();
@@ -1443,7 +1463,9 @@ namespace SV
 	void UniverseRenderer::RenderScene(DH::CommandList& cmd, DH::Framebuffer& scene, const UniverseView& view, const float pixelAngle,
 									   const float aspect, const CloseUps& closeUps)
 	{
-		const float width = (float)scene.GetWidth(), height = (float)std::max<size_t>(scene.GetHeight(), 1);
+		// In points, as pixelAngle
+		const float pixelScale = GetDisplaySettings().pixelScale;
+		const float width = (float)scene.GetWidth() / pixelScale, height = std::max((float)scene.GetHeight() / pixelScale, 1.0f);
 		const glm::mat4 viewMatrix(view.rotation);
 		const glm::mat4 projection = glm::perspective(view.fieldOfView, aspect, 1.0f, 2.0f);
 		const double zoom = view.zoom;
@@ -1460,6 +1482,7 @@ namespace SV
 		uniforms.view = viewMatrix;
 		Split(view.camera, uniforms.cameraHigh, uniforms.cameraLow);
 		uniforms.viewport = glm::vec4(pixelAngle, width, height, (float)std::fmod(view.time, TIME_WRAP));
+		uniforms.motion = glm::vec4((float)YearsSinceJ2000(view.days), 0.0f, 0.0f, 0.0f);
 		uniforms.stars = glm::vec4(starBrightness, starGain, (float)zoom, view.sunVisibility * (showStars ? 1.0f : 0.0f));
 		uniforms.extended = glm::vec4(GALAXY_SURFACE_GAIN * galaxyBrightness, galaxyGain, NEBULA_SURFACE_GAIN * nebulaBrightness, nebulaMarkers);
 		uniforms.markers = glm::vec4(showNeutronStars ? NEUTRON_STAR_MARKER * markers : 0.0f, showBlackHoles ? BLACK_HOLE_MARKER * markers : 0.0f,
@@ -1477,7 +1500,7 @@ namespace SV
 		uniforms.hiddenPoint = closeUps.compact != nullptr ? Hidden(closeUps.compact->position, closeUps.compactPresence) : glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
 		// (The stars' points cross fade with their flares, as the Sun's does)
 		for (size_t i = 0; i < MAX_STAR_CLOSE_UPS; i++)
-			uniforms.hiddenStars[i] = i < starCloseUps.size() ? glm::vec4(glm::vec3(starCloseUps[i].star->position), 1.0f - starCloseUps[i].hidden)
+			uniforms.hiddenStars[i] = i < starCloseUps.size() ? glm::vec4(glm::vec3(starCloseUps[i].star->base), 1.0f - starCloseUps[i].hidden)
 															  : glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
 		// The Milky Way: the galaxy model while it is large enough on screen, otherwise its sprite
 		// (the model's stars would pile up in a few pixels)

@@ -13,6 +13,7 @@
 #include "SV/Graphics/NoiseVolume.hpp"
 #include "SV/Graphics/ShaderSources.hpp"
 #include "Star.hpp"
+#include "SV/Graphics/DisplaySettings.hpp"
 
 namespace SV
 {
@@ -687,7 +688,7 @@ namespace SV
 
 	void NebulaRenderer::Render(DH::CommandList& cmd, DH::Framebuffer& target, const NebulaView& view)
 	{
-		DH::Framebuffer& scene = compositor.GetSceneTarget(target.GetWidth(), target.GetHeight(), parameters.renderScale);
+		DH::Framebuffer& scene = compositor.GetSceneTarget(target.GetWidth(), target.GetHeight(), RayMarchScale(parameters.renderScale));
 
 		const float pixelAngle = view.pixelAngle * (float)target.GetHeight() / (float)scene.GetHeight();
 		const NebulaUniforms uniforms = MakeUniforms(parameters, view.centre, (float)time, pixelAngle);

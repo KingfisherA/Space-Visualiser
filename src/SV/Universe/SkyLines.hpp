@@ -39,9 +39,10 @@ namespace SV
 		void SetConstellations(const std::vector<Constellation>& constellations);
 
 		// Inside a pass into the viewport framebuffer. `viewProjection` is the camera's rotation then
-		// its projection (no translation).
+		// its projection (no translation). The constellations' stars are where they are `years` (Julian
+		// years) from J2000.0.
 		void Render(DH::CommandList& cmd, const glm::mat4& viewProjection, SkyGrid grid, float gridOpacity,
-					float constellationOpacity) const;
+					float constellationOpacity, double years = 0.0) const;
 
 		// The turn from a grid's own axes (its pole along +z, longitude 0 along +x) to world axes
 		[[nodiscard]] static glm::dmat3 GetGridToWorld(SkyGrid grid);

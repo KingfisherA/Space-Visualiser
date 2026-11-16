@@ -15,6 +15,7 @@
 #include "SV/Graphics/NoiseVolume.hpp"
 #include "SV/Graphics/ShaderSources.hpp"
 #include "Star.hpp"
+#include "SV/Graphics/DisplaySettings.hpp"
 
 namespace SV
 {
@@ -337,12 +338,14 @@ namespace SV
 
 	void StarSystemRenderer::Render(DH::CommandList& cmd, DH::Framebuffer& target, const StarSystemView& view)
 	{
-		DH::Framebuffer& scene = compositor.GetSceneTarget(target.GetWidth(), target.GetHeight(), 1.0f);
+		DH::Framebuffer& scene = compositor.GetSceneTarget(target.GetWidth(), target.GetHeight(), RayMarchScale(1.0f));
+		// (view.pixelAngle is the target's)
+		const float pixelAngle = view.pixelAngle * (float)target.GetHeight() / (float)std::max<size_t>(scene.GetHeight(), 1);
 
 		StarSystemUniforms uniforms{};
 		const size_t count = std::min(system.bodies.size(), MAX_BODIES);
 		// The star field stays as bright as the exposure changes from system to system
-		uniforms.info = glm::vec4((float)count, view.pixelAngle, starFieldBrightness / std::max(brightness, 1e-6f), surfaceDetail);
+		uniforms.info = glm::vec4((float)count, pixelAngle, starFieldBrightness / std::max(brightness, 1e-6f), surfaceDetail);
 		for (size_t node = 0; node < system.nodes.size(); node++)
 		{
 			const int index = system.nodes[node].body;

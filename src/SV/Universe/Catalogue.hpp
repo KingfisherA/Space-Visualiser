@@ -50,7 +50,11 @@ namespace SV
 		glm::dvec3 position{ 0.0 };
 		float luminosity = 1.0f;     // In the V band, in solar luminosities
 		float temperature = 5772.0f; // Of its surface (K), from its colour
+		glm::vec3 velocity{ 0.0f };  // Relative to the Sun (pc per Julian year, world axes; 0 if unknown)
 	};
+
+	// Julian years since J2000.0 of a time in days since it: stars move by velocity * years
+	[[nodiscard]] inline double YearsSinceJ2000(const double days) { return days / 365.25; }
 
 	// A pulsar, neutron star or black hole (as a point)
 	struct CompactSource
@@ -117,6 +121,10 @@ namespace SV
 		// Which landmarks are labelled first where they would overlap (higher first)
 		float priority = 0.0f;
 		float temperature = 0.0f; // Stars' surfaces (K; 0 if unknown)
+		// Stars' (and planetary systems' hosts') motion relative to the Sun (pc per Julian year);
+		// `position` is where it is at the time last set, basePosition at J2000.0
+		glm::vec3 velocity{ 0.0f };
+		glm::dvec3 basePosition{ 0.0 };
 	};
 
 	// A star cluster: an open cluster (Hunt & Reffert 2023) or a globular cluster (Harris 2010)
@@ -143,6 +151,9 @@ namespace SV
 		std::string name;         // "Orion"
 		glm::dvec3 labelDirection{ 0.0 };
 		std::vector<std::vector<glm::dvec3>> figures;
+		// How each figure's points move across the sky (the change in their unit directions per
+		// Julian year, from their stars' proper motions; 0 where no catalogue star is matched)
+		std::vector<std::vector<glm::dvec3>> motions;
 	};
 
 	// A planet of another star (NASA Exoplanet Archive). Values it doesn't measure are assumed, and
@@ -170,7 +181,8 @@ namespace SV
 	struct PlanetarySystemEntry
 	{
 		std::string host;
-		glm::dvec3 position{ 0.0 }; // pc (the catalogue star's, if it is one of them)
+		glm::dvec3 position{ 0.0 }; // pc (the catalogue star's, if it is one of them), at J2000.0
+		glm::vec3 velocity{ 0.0f }; // pc per Julian year (the catalogue star's)
 		float starRadius = 1.0f;    // Solar radii
 		float starTemperature = 5772.0f;
 		float starMass = 1.0f;      // Solar masses

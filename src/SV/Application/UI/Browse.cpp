@@ -3,6 +3,7 @@
 #include "SV/Application/Application.hpp"
 
 #include <algorithm>
+#include <cfloat>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -20,7 +21,7 @@
 namespace SV {
 namespace {
 // The browse window's size (in font sizes), when it first opens
-constexpr float BROWSE_WIDTH = 24.0f;
+constexpr float BROWSE_WIDTH = 30.0f;
 constexpr float BROWSE_HEIGHT = 30.0f;
 } // namespace
 
@@ -41,6 +42,9 @@ void Application::RenderBrowseWindow() {
                            ImGuiCond_FirstUseEver);
   ImGui::SetNextWindowBgAlpha(0.94f);
   ImGui::PushStyleVar(ImGuiStyleVar_Alpha, hudAlpha);
+  // (Three tabs: wide enough for their names)
+  ImGui::SetNextWindowSizeConstraints(ImVec2(BROWSE_WIDTH * fontSize, 0.0f),
+                                      ImVec2(FLT_MAX, FLT_MAX));
   const bool open = ImGui::Begin(ICON_BROWSE "  Browse###Browse", &showBrowse,
                                  ImGuiWindowFlags_NoCollapse |
                                      ImGuiWindowFlags_NoDocking);
@@ -50,21 +54,26 @@ void Application::RenderBrowseWindow() {
     return;
   }
   if (ImGui::BeginTabBar("##BrowseTabs")) {
-    const char *names[] = {ICON_SUN "  Solar system", ICON_PLACE "  Places",
-                           ICON_BOOKMARK "  Bookmarks"};
-    for (int i = 0; i < 3; i++) {
+    const char *names[BROWSE_TAB_COUNT] = {
+        ICON_SUN " Bodies", ICON_PLACE " Places", ICON_BOOKMARK " Saved"};
+    for (int i = 0; i < BROWSE_TAB_COUNT; i++) {
       const ImGuiTabItemFlags flags =
           browseTabRequest == i ? ImGuiTabItemFlags_SetSelected : 0;
       if (!ImGui::BeginTabItem(names[i], nullptr, flags))
         continue;
       ImGui::BeginChild("##Content", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None,
                         ImGuiWindowFlags_NoBackground);
-      if (i == 0)
+      switch (i) {
+      case BROWSE_TAB_BODIES:
         RenderBodyTree();
-      else if (i == 1)
+        break;
+      case BROWSE_TAB_PLACES:
         RenderPlaces();
-      else
+        break;
+      default:
         RenderBookmarks();
+        break;
+      }
       ImGui::EndChild();
       ImGui::EndTabItem();
     }

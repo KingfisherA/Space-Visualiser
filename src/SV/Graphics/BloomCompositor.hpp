@@ -47,7 +47,7 @@ namespace SV
 		// The attachments of the scene target, for the pipelines drawing into it
 		[[nodiscard]] static DH::RenderTargetLayout GetSceneLayout();
 
-		// The scene target for a viewport of this size, at `scale` (0.25 to 1) of its resolution.
+		// The scene target for a viewport of this size, at `scale` (0.1 to 1) of its resolution.
 		// It (and the bloom) is recreated when either changes.
 		[[nodiscard]] DH::Framebuffer& GetSceneTarget(size_t width, size_t height, float scale);
 

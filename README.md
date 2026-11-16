@@ -10,7 +10,12 @@
 
 Space Visualiser shows the Sun and the eight planets at their real sizes and distances. Each planet
 starts at its current position, computed from JPL's Keplerian orbital elements, and then moves
-under simulated N-body gravity. It renders:
+under simulated N-body gravity. Each planet is turned as it is on the date (its pole and prime
+meridian from the IAU's rotation models, with the precession of Earth's axis), so the side facing the
+Sun, the seasons and the time of day anywhere on Earth are those of the date shown. You can go to
+any date from 3000 BC to 3000 AD: the planets are placed most precisely from 1800 to 2050, and the
+moons' places along their orbits are extrapolated far from the present. The stars move too (their
+proper motions from the HYG database), and the constellations' lines with them. It renders:
 
 - Planetary atmospheres with precomputed atmospheric scattering
   ([Bruneton](https://github.com/ebruneton/precomputed_atmospheric_scattering)), tuned for each planet
@@ -29,8 +34,13 @@ The scene fills the window, with a heads-up display over it:
   sky grids and the universe's layers);
 - a time bar to pause, reverse, speed up or slow down time, or go to a date;
 - an info card for the selected body or landmark, with its physical data and a button to go there;
-- a Browse window (the solar system's bodies, places in the universe and your bookmarks), a
-  settings drawer, and the controls (F1).
+- a Browse window: the solar system's bodies, places in the universe and your bookmarks;
+- a settings drawer, and the controls (F1).
+
+The scene is drawn at the display's full resolution (two pixels to the point on a Retina display),
+but for the ray-marched scenes (galaxies, nebulae, black holes, pulsars, star systems), which stay
+at one pixel to the point. On a slower computer, turn off Settings > Display > Full resolution to
+draw everything at one pixel to the point.
 
 The test scenes (a galaxy, black hole, pulsar, nebula or star system alone) and the camera and
 renderer details are in the Developer window (Menu > Developer, or `` ` ``). A splash screen shows
@@ -265,6 +275,26 @@ To go somewhere:
 
 Close up, a black hole or neutron star is shown by the black hole or pulsar renderer.
 
+### Starting in a given state
+
+Environment variables start the app in a given state, for checking a change without clicking
+through the interface (`src/SV/Application/DebugHooks.hpp` has the details):
+
+| Variable                           | Starts                                                        |
+|------------------------------------|---------------------------------------------------------------|
+| `SV_START=<body>`                  | At a body of the solar system                                 |
+| `SV_DATE="YYYY-MM-DD HH:MM"`       | At a date (UTC)                                               |
+| `SV_PAUSE=1`                       | With time paused                                              |
+| `SV_ZOOM=<distance>`               | At a distance: the body's radii, parsecs, or Schwarzschild radii |
+| `SV_TURN=<pitch>,<yaw>`            | With the camera turned (degrees)                              |
+| `SV_LANDMARK=<name>`               | At a landmark of the catalogues                               |
+| `SV_GALAXY`, `SV_COMPACT`, `SV_STARS=<index>` | In a test scene                                    |
+| `SV_STAR_VIEW`, `SV_SKY_GRID=<index>` | With a star surface view, or the constellations and a sky grid |
+| `SV_UI=<list>`                     | With windows open (settings, help, browse, developer, hidden, search=<text>) |
+| `SV_SCREENSHOT=<seconds>`          | Saving a screenshot this long after loading                   |
+
+For example, `SV_START=Moon SV_DATE="2026-08-12 17:30" SV_PAUSE=1 ./build/SV/SV`.
+
 ## Repository layout
 
 ```
@@ -277,4 +307,5 @@ Fonts/                  The interface's fonts (subsets of Inter and Lucide, with
 Scripts/                Helper scripts (icon and font generation)
 Tools/Textures/         Texture preparation scripts
 Tools/Catalogues/       Catalogue download script
+Tools/Moons/            Moon orbit generator (src/SV/Universe/MoonData.cpp)
 ```

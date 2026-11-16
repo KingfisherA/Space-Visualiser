@@ -117,6 +117,10 @@ namespace SV
 		};
 
 		void CreateScene();
+		// Starts in the state the debug hooks ask for (DebugHooks.hpp): at a body, date or test scene
+		void ApplyStartupHooks();
+		// Goes to the landmark SV_LANDMARK names, once the catalogues have loaded
+		void ApplyLandmarkHook();
 		// Clears the viewport framebuffer, for frames before the scene is rendered
 		void ClearViewport(DH::CommandList& cmd);
 		void DrawSplashScreen();
@@ -307,6 +311,8 @@ namespace SV
 		[[nodiscard]] bool IsSolarSystemShown() const;
 		// Travel to a landmark, at a zoom to suit it
 		void GoToLandmark(const CatalogueLandmark& landmark);
+		// Moves the landmarks that are stars to where their motions have them at the simulation's date
+		void MoveLandmarks();
 
 		// Shows another scene, swapping the camera to where it was in that scene
 		void SetSceneMode(SceneMode mode);
@@ -355,8 +361,15 @@ namespace SV
 
 		// The current scene's first view (for "Reset camera" in the test scenes)
 		[[nodiscard]] CameraState GetTestOverview() const;
-		// The angle a pixel of the viewport subtends (radians) with a field of view (degrees)
+		// The angle a pixel of the viewport's framebuffer subtends (radians) with a field of view
+		// (degrees)
 		[[nodiscard]] float GetPixelAngle(float fieldOfView) const;
+		// The viewport's size in points (the framebuffer's, over the pixel scale): what the
+		// interface over it (labels, picking) measures in
+		[[nodiscard]] glm::vec2 GetViewportSize() const;
+		// The angle a point of the viewport subtends (radians) with a field of view (radians): what
+		// the renderers size their points and markers by
+		[[nodiscard]] float GetPointAngle(float fieldOfView) const;
 
 		// The camera works in render coordinates: world positions relative to cameraOrigin (kept at
 		// the camera's centre each frame), which keeps them small enough for floats
@@ -450,6 +463,10 @@ namespace SV
 		// The landmark last gone to (for the breadcrumb)
 		std::optional<size_t> lastLandmark;
 		std::vector<std::pair<glm::vec4, size_t>> landmarkLabelRects;
+		double landmarkYears = 0.0; // When the landmarks were last moved to (Julian years since J2000.0)
+
+		// The pixel scale the framebuffer is being resized to (see DisplaySettings::pixelScale)
+		float pendingPixelScale = 1.0f;
 
 		// Whether the cursor is over the viewport window (updated each ImGui frame)
 		bool isViewportHovered = false;

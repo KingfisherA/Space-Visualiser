@@ -26,16 +26,6 @@ namespace SV
 
 	namespace
 	{
-		// Earth's surface map turns this much per unit of planet animation time; the other planets
-		// turn in proportion to their rotation rates (negative for retrograde rotation)
-		constexpr float EARTH_ROTATION_SPEED = 0.3f;
-		constexpr float EARTH_DAY_HOURS = 23.934f;
-
-		float RotationSpeed(const float periodHours)
-		{
-			return EARTH_ROTATION_SPEED * EARTH_DAY_HOURS / periodHours;
-		}
-
 		using Rings::Band;
 		using Rings::Gaussian;
 
@@ -74,7 +64,6 @@ namespace SV
 	{
 		// MESSENGER MDIS global mosaic
 		diffuseMap = make<AsyncTexture>("Solar System/Mercury/Mercury 1536x768.jpg");
-		rotationSpeed = RotationSpeed(1407.6f);
 		litSurface = true;
 		// Geometric albedo 0.14
 		surfaceAlbedo = 0.22f;
@@ -84,8 +73,6 @@ namespace SV
 	{
 		// The cloud tops (the surface is hidden beneath them)
 		diffuseMap = make<AsyncTexture>("Solar System/Venus/Venus Clouds 1536x768.jpg");
-		// The clouds' four day super-rotation (retrograde, like the planet's 243 day rotation)
-		rotationSpeed = RotationSpeed(-96.0f);
 		litSurface = true;
 		// Bond albedo 0.76
 		surfaceAlbedo = 0.85f;
@@ -100,7 +87,6 @@ namespace SV
 		nightMap = make<AsyncTexture>("Solar System/Earth/NASA/1536x768/Earth Night.jpg");
 		// WGS 84: 6378.137 km equatorial, 6356.752 km polar
 		polarRatio = 6356.752f / 6378.137f;
-		rotationSpeed = EARTH_ROTATION_SPEED;
 		// About the geomagnetic poles (80.7 N, 72.7 W), at 67 degrees magnetic latitude at midnight
 		// (nearer the poles towards noon): oxygen's green below 200 km, its red above, and nitrogen's
 		// purple along the lower edge
@@ -113,7 +99,6 @@ namespace SV
 		diffuseMap = make<AsyncTexture>("Solar System/Mars/Mars 1536x768.jpg");
 		// 3396.2 km equatorial, 3376.2 km polar
 		polarRatio = 3376.2f / 3396.2f;
-		rotationSpeed = RotationSpeed(24.623f);
 		litSurface = true;
 		// Geometric albedo 0.17 (the bright deserts reach about 0.3)
 		surfaceAlbedo = 0.3f;
@@ -126,7 +111,6 @@ namespace SV
 		// 1 bar radii (km): 71492 equatorial, 66854 polar
 		constexpr double RADIUS_KM = 71492.0;
 		polarRatio = 66854.0f / (float)RADIUS_KM;
-		rotationSpeed = RotationSpeed(9.925f);
 		litSurface = true;
 		bandedClouds = true;
 		surfaceAlbedo = 0.6f;
@@ -161,8 +145,6 @@ namespace SV
 		// flattening of 1/10.2), from its fast rotation and low density.
 		constexpr double RADIUS_KM = 60268.0;
 		polarRatio = 54364.0f / (float)RADIUS_KM;
-		// System III rotation period: 10 h 33 min 38 s
-		rotationSpeed = RotationSpeed(10.561f);
 		litSurface = true;
 		bandedClouds = true;
 		surfaceAlbedo = 0.55f;
@@ -217,8 +199,6 @@ namespace SV
 		// 1 bar radii (km): 25559 equatorial, 24973 polar
 		constexpr double RADIUS_KM = 25559.0;
 		polarRatio = 24973.0f / (float)RADIUS_KM;
-		// Retrograde: Uranus is tipped over by 98 degrees
-		rotationSpeed = RotationSpeed(-17.24f);
 		litSurface = true;
 		surfaceAlbedo = 0.6f;
 
@@ -269,7 +249,6 @@ namespace SV
 		// 1 bar radii (km): 24764 equatorial, 24341 polar
 		constexpr double RADIUS_KM = 24764.0;
 		polarRatio = 24341.0f / (float)RADIUS_KM;
-		rotationSpeed = RotationSpeed(16.11f);
 		litSurface = true;
 		surfaceAlbedo = 0.55f;
 
@@ -307,10 +286,50 @@ namespace SV
 		// Planitia (see Tools/Textures/make_moon_maps.py). The south was in the dark of its long
 		// winter during the flyby and is filled in.
 		diffuseMap = make<AsyncTexture>("Solar System/Pluto/Pluto 1536x768.jpg");
-		// Turned by FaceMoon instead
-		rotationSpeed = 0.0f;
 		litSurface = true;
 		surfaceAlbedo = PLUTO_ALBEDO_SCALE;
+	}
+
+	void Planet::SetSpin(const glm::dvec3& pole, const glm::dvec3& node, const double primeMeridianIn, const double rateIn)
+	{
+		hasSpin = true;
+		spinPole = glm::normalize(pole);
+		// Squared up to the pole
+		spinNode = glm::normalize(node - spinPole * glm::dot(node, spinPole));
+		primeMeridian = primeMeridianIn;
+		spinRate = rateIn;
+	}
+
+	void Planet::SetPrecession(const glm::dvec3& axis, const glm::dvec3& reference, const double rate)
+	{
+		precessionAxis = glm::normalize(axis);
+		precessionReference = glm::normalize(reference);
+		precessionRate = rate;
+	}
+
+	void Planet::Spin(const double days)
+	{
+		if (!hasSpin)
+			return;
+		glm::dvec3 pole = spinPole, node = spinNode;
+		if (precessionRate != 0.0)
+		{
+			// The pole, turned about the axis (Rodrigues' formula)
+			const double turned = glm::radians(precessionRate * days);
+			pole = spinPole * std::cos(turned) + glm::cross(precessionAxis, spinPole) * std::sin(turned) +
+				   precessionAxis * (glm::dot(precessionAxis, spinPole) * (1.0 - std::cos(turned)));
+			// The node of its equator on the reference plane: of the two, the one that carries on
+			// from J2000.0's (where, for Earth, the planes are the same and there is none)
+			const glm::dvec3 rising = glm::cross(precessionReference, pole);
+			if (glm::dot(rising, rising) > 1e-18)
+				node = glm::normalize(rising) * (glm::dot(rising, spinNode) >= 0.0 ? 1.0 : -1.0);
+		}
+		// Only the angle within a turn matters: taken in doubles, as it runs to millions of degrees
+		const double angle = glm::radians(std::remainder(primeMeridian + spinRate * days, 360.0));
+		// The prime meridian (+Z in the planet's space), east of the node by the angle
+		const glm::dvec3 forward = std::cos(angle) * node + std::sin(angle) * glm::cross(pole, node);
+		const glm::dvec3 east = glm::cross(pole, forward);
+		SetOrientation(glm::mat3(glm::vec3(east), glm::vec3(pole), glm::vec3(forward)));
 	}
 
 	void Pluto::FaceMoon(const glm::dvec3& offset, const glm::dvec3& orbitPole)
@@ -339,7 +358,6 @@ namespace SV
 		// Drawn in its colour (of the few mapped, Ceres and Vesta, no map is in the data files)
 		diffuseMap = GetColourTexture(data.colour);
 		polarRatio = data.polarRatio;
-		rotationSpeed = RotationSpeed(data.rotationHours);
 		litSurface = true;
 		// As the moons without maps (see Moon::Moon)
 		surfaceAlbedo = std::min(1.25f * data.albedo, 1.0f);
@@ -363,7 +381,7 @@ namespace SV
 		// frame to frame
 		struct PlanetUniforms
 		{
-			glm::vec4 shape;       // x = polar ratio, y, z = ring inner and outer radii, w = rotation speed
+			glm::vec4 shape;       // x = polar ratio, y, z = ring inner and outer radii
 			glm::vec4 auroraPole;  // x = magnetic tilt, y = magnetic longitude, z = oval colatitude, w = oval width
 			glm::vec4 auroraShell; // x = base height, y = thickness, z = strength, w = day-night asymmetry
 			glm::vec4 auroraLow;   // rgb, w = fringe strength
@@ -623,7 +641,7 @@ namespace SV
 		bindings.meshScale = aurora.strength > 0.0f ? std::max(1.0f, 1.02f * (1.0f + aurora.baseHeight + aurora.thickness) / skyRadius) : 1.0f;
 
 		const PlanetUniforms uniforms{
-			glm::vec4(planet.GetPolarRatio(), rings.innerRadius, rings.outerRadius, planet.GetRotationSpeed()),
+			glm::vec4(planet.GetPolarRatio(), rings.innerRadius, rings.outerRadius, 0.0f),
 			glm::vec4(aurora.magneticTilt, aurora.magneticLongitude, aurora.ovalColatitude, aurora.ovalWidth),
 			glm::vec4(aurora.baseHeight, aurora.thickness, aurora.strength, aurora.dayNightAsymmetry),
 			glm::vec4(aurora.lowColour, aurora.fringe),

@@ -82,8 +82,19 @@ namespace SV
 
 		// Polar radius / equatorial radius: 1 for a sphere, less for an oblate spheroid
 		[[nodiscard]] float GetPolarRatio() const noexcept { return polarRatio; }
-		// Turns of the surface map per unit of planet animation time
-		[[nodiscard]] float GetRotationSpeed() const noexcept { return rotationSpeed; }
+		// Its spin, as the IAU gives it: its north pole, and its prime meridian's angle
+		// W = primeMeridian + rate * d (degrees, d in days since J2000.0 TDB; a negative rate is
+		// retrograde), measured eastwards around its equator from `node`, where the equator rises
+		// through the ICRF's (at the pole's right ascension + 90 degrees). Directions in world axes.
+		void SetSpin(const glm::dvec3& pole, const glm::dvec3& node, double primeMeridian, double rate);
+		// Its axis' precession: the pole given to SetSpin (its direction at J2000.0) turns about
+		// `axis` (world axes) at `rate` (degrees per day), and the node with it, staying where the
+		// equator rises through the plane `reference` is the pole of (the ICRF's equator)
+		void SetPrecession(const glm::dvec3& axis, const glm::dvec3& reference, double rate);
+		// Turns it to where its spin has it at a time (days since J2000.0, TDB): its maps' prime
+		// meridian is +Z in its space, east +X. Does nothing for a body without a spin (moons and
+		// Pluto are turned by their orbits).
+		void Spin(double days);
 		// Lit surfaces are shaded with the sunlight transmitted by the atmosphere (gas giants);
 		// otherwise Earth's stylised shading is used
 		[[nodiscard]] bool HasLitSurface() const noexcept { return litSurface; }
@@ -107,7 +118,14 @@ namespace SV
 		sRef<SV::Atmosphere::IAtmosphere> planetAtmo;
 
 		float polarRatio = 1.0f;
-		float rotationSpeed = 0.3f;
+		bool hasSpin = false;
+		glm::dvec3 spinPole{ 0.0, 1.0, 0.0 };
+		glm::dvec3 spinNode{ 1.0, 0.0, 0.0 };
+		double primeMeridian = 0.0; // Degrees at J2000.0
+		double spinRate = 0.0;      // Degrees per day
+		glm::dvec3 precessionAxis{ 0.0, 1.0, 0.0 };
+		glm::dvec3 precessionReference{ 0.0, 1.0, 0.0 };
+		double precessionRate = 0.0; // Degrees per day (0 for none)
 		bool litSurface = false;
 		bool bandedClouds = false;
 		float surfaceAlbedo = 0.5f;
@@ -182,7 +200,6 @@ namespace SV
 		glm::vec3 colour{ 1.0f }; // Its surface's colour (the brightest channel 1)
 		float albedo = 0.1f;      // Geometric
 		float polarRatio = 1.0f;
-		float rotationHours = 24.0f;
 		// The distance (AU) its lighting is made for (those as far share an atmosphere)
 		double lightingDistance = 1.0;
 	};

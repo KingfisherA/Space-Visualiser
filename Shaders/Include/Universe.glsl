@@ -36,6 +36,7 @@ layout(std140, set = 0, binding = 0) uniform UniverseUniforms
     // The globular cluster shown close up (xyz = its position's high part), and how much of its
     // sprite's stars is still drawn (w)
     vec4 hiddenCluster;
+    vec4 motion;         // x = Julian years since J2000.0, for the stars' motions
 } uUniverse;
 
 // Four channels of tileable fBm, each spread evenly over [0, 1] (shared with the galaxy and nebulae)

@@ -6,6 +6,7 @@
 #include <unordered_map>
 
 #include "Dahlia/Maths/Maths.h"
+#include "Coordinates.hpp"
 #include "MoonData.hpp"
 
 namespace SV::Universe
@@ -20,19 +21,27 @@ namespace SV::Universe
 		sRenderer(sRIn),
 		pRenderer(pRIn)
 	{
-		if (sRIn == nullptr || pRIn == nullptr)
-			throw std::invalid_argument("For a planetary system to be constructed, a valid StarRenderer and PlanetRenderer must be passed.");
 	}
 
 	void PlanetarySystem::ZeroMomentum(const sRef<SV::CelestrialBody>& body)
 	{
 		glm::dvec3 momentum(0.0);
+		double mass = 0.0;
 		for (const auto& other : gravitatingBodies)
 		{
+			mass += other->systemMass;
 			if (other != body)
 				momentum += other->systemMass * other->velocity;
 		}
-		body->velocity = -momentum / body->systemMass;
+		// The body's velocity, which the others' (relative to it) are then on top of
+		body->velocity = -momentum / mass;
+		for (const auto& other : gravitatingBodies)
+		{
+			if (other != body)
+				other->velocity += body->velocity;
+		}
+		// (The comets' velocities are on top of their sun's)
+		UpdateMoons();
 	}
 
 	void PlanetarySystem::Add(const sRef<SV::CelestrialBody>& body)
@@ -40,10 +49,12 @@ namespace SV::Universe
 		switch (body->GetType())
 		{
 		case CelestrialBodyType::Planet:
-			pRenderer->Add(std::static_pointer_cast<SV::Planet>(body));
+			if (pRenderer != nullptr)
+				pRenderer->Add(std::static_pointer_cast<SV::Planet>(body));
 			break;
 		case CelestrialBodyType::Star:
-			sRenderer->Add(std::static_pointer_cast<SV::Star>(body));
+			if (sRenderer != nullptr)
+				sRenderer->Add(std::static_pointer_cast<SV::Star>(body));
 			break;
 		case CelestrialBodyType::Moon:
 			throw std::invalid_argument("Moons are added with AddMoon");
@@ -62,7 +73,8 @@ namespace SV::Universe
 		if (std::find(gravitatingBodies.begin(), gravitatingBodies.end(), planet) == gravitatingBodies.end())
 			throw std::invalid_argument("A moon's planet must be added to the system first");
 
-		pRenderer->Add(moon);
+		if (pRenderer != nullptr)
+			pRenderer->Add(moon);
 		celestrialBodies.push_back(moon);
 		moons.push_back({ moon, planet });
 		planet->systemMass += moon->GetMass();
@@ -88,6 +100,13 @@ namespace SV::Universe
 
 	void PlanetarySystem::UpdateMoons()
 	{
+		// The planets' spins for the date (before the moons: Charon turns Pluto, which has none)
+		for (const auto& body : gravitatingBodies)
+		{
+			if (body->GetType() == CelestrialBodyType::Planet)
+				static_cast<SV::Planet&>(*body).Spin(days + TT_MINUS_UTC_DAYS);
+		}
+
 		// Each moon's offset from its planet, and the moons' pull on their planets (mass-weighted
 		// offsets, which put the planets' systems' barycentres where the integration has them)
 		std::unordered_map<CelestrialBody*, glm::dvec3> pull;

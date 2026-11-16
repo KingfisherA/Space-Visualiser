@@ -104,7 +104,7 @@ namespace SV
 		// The Moon's geocentric position (km, ecliptic J2000) from the main terms of ELP-2000/82, as
 		// abridged in J. Meeus, "Astronomical Algorithms" (2nd ed.), chapter 47: within 0.01 degrees
 		// of JPL's DE440 (the elements' fit is within 2.7, as the Sun perturbs the Moon strongly)
-		glm::dvec3 LunarPosition(const double daysTT)
+		glm::dvec3 LunarPositionKm(const double daysTT)
 		{
 			struct Term
 			{
@@ -208,6 +208,11 @@ namespace SV
 		}
 	}
 
+	glm::dvec3 Universe::GetGeocentricMoon(const double days)
+	{
+		return EclipticToWorld(LunarPositionKm(days + TT_MINUS_UTC_DAYS)) / KM_PER_UNIT;
+	}
+
 	Moon::Moon(const Universe::MoonData& dataIn, const sRef<SV::Atmosphere::IAtmosphere>& atmosphere) :
 		Planet(dataIn.massKg, atmosphere), data(dataIn), name(dataIn.name)
 	{
@@ -215,8 +220,7 @@ namespace SV
 		scaling = glm::vec3((float)(data.radiusKm / KM_PER_UNIT));
 		referenceFrame = ReferenceFrame(data.poleRightAscension, data.poleDeclination);
 
-		// Moons turn with their orbits (see Orient), not with the planets' animated spin
-		rotationSpeed = 0.0f;
+		// Moons turn with their orbits (see Orient), not by a spin of their own
 		litSurface = true;
 
 		const MoonMap* map = nullptr;
@@ -243,7 +247,7 @@ namespace SV
 	glm::dvec3 Moon::GetOrbitOffset(const double days) const
 	{
 		const double daysTT = days + TT_MINUS_UTC_DAYS;
-		const glm::dvec3 km = data.naifId == 301 ? LunarPosition(daysTT) : KeplerPosition(data, referenceFrame, daysTT);
+		const glm::dvec3 km = data.naifId == 301 ? LunarPositionKm(daysTT) : KeplerPosition(data, referenceFrame, daysTT);
 		return EclipticToWorld(km) / KM_PER_UNIT;
 	}
 

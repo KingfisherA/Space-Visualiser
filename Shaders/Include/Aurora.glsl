@@ -78,10 +78,10 @@ struct AuroraOval
 AuroraOval GetAuroraOval(vec3 sun)
 {
     AuroraOval oval;
-    // The magnetic pole turns with the surface (whose map scrolls by the rotation speed)
+    // The magnetic pole turns with the surface (planet space turns with the planet's spin)
     oval.time = uFrame.times.x;
     float tilt = uPlanetUniforms.auroraPole.x;
-    float longitude = uPlanetUniforms.auroraPole.y - 2.0 * PI * oval.time * uPlanetUniforms.shape.w;
+    float longitude = uPlanetUniforms.auroraPole.y;
     oval.pole = vec3(sin(tilt) * sin(longitude), cos(tilt), sin(tilt) * cos(longitude));
     oval.across = normalize(cross(oval.pole, abs(oval.pole.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
     oval.along = cross(oval.pole, oval.across);

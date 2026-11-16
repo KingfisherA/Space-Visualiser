@@ -15,7 +15,7 @@ layout(std140, set = 0, binding = 0) uniform FrameUniforms
     vec4 cameraPosition; // xyz = camera position in world space
     vec4 cameraCentre;   // xyz = the point the camera orbits
     vec4 sun;            // xyz = the Sun's position in world space, w = the Sun's radius
-    vec4 times;          // x = planet animation time, y = star animation time
+    vec4 times;          // x = planet animation time, y = star animation time, z = Earth's clouds' drift over its surface (turns)
     vec4 display;        // x = exposure, z = aurorae's brightness, w = tone map operator (TONE_MAP_*)
     vec4 occluderCount;  // x = the number of occluders
     // xyz = centre in world space, w = radius (negative for a body whose atmosphere bends reddened
