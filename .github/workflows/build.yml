@@ -1,0 +1,70 @@
+# Builds Space Visualiser (with Dahlia from source, beside it) on macOS in Debug and Release, runs
+# the tests, and keeps the Release app bundle (with its libraries, without the data) as an artifact.
+#
+# Works with GitHub Actions and with Forgejo/Gitea Actions on a macOS runner. Set the repository
+# variable DAHLIA_REPOSITORY to where Dahlia is hosted (owner/name on this server, or a full URL),
+# and the secret DAHLIA_TOKEN if it is private.
+
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: macOS ${{ matrix.config }}
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [Debug, Release]
+
+    steps:
+      - name: Check out Space Visualiser
+        uses: actions/checkout@v4
+        with:
+          path: Space-Visualiser
+
+      - name: Check out Dahlia
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.DAHLIA_REPOSITORY || 'KingfisherA/GraphicsEngine' }}
+          token: ${{ secrets.DAHLIA_TOKEN || github.token }}
+          path: Dahlia
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          brew install ninja shaderc boost glfw glm glew freetype vulkan-headers vulkan-loader
+          # metal-cpp, where Dahlia looks for it (DH_METAL_CPP_DIR)
+          curl -sSfL -o metal-cpp.zip https://developer.apple.com/metal/cpp/files/metal-cpp_macOS26_iOS26-beta.zip
+          unzip -q metal-cpp.zip -d metal-cpp
+          echo "METAL_CPP_DIR=$(find "$PWD/metal-cpp" -maxdepth 2 -name Metal -type d | head -1 | xargs dirname)" >> "$GITHUB_ENV"
+
+      - name: Configure
+        run: >
+          cmake -S Space-Visualiser -B Space-Visualiser/build -G Ninja
+          -DCMAKE_BUILD_TYPE=${{ matrix.config }}
+          -DDH_METAL_CPP_DIR="$METAL_CPP_DIR"
+
+      - name: Build
+        run: cmake --build Space-Visualiser/build
+
+      - name: Test
+        run: ctest --test-dir Space-Visualiser/build --output-on-failure
+
+      - name: Build the app bundle
+        if: matrix.config == 'Release'
+        run: |
+          cmake --build Space-Visualiser/build --target SVApp
+          cd Space-Visualiser/build/SV
+          ditto -c -k --keepParent "Space Visualiser.app" Space-Visualiser-macOS.zip
+
+      - name: Keep the app bundle
+        if: matrix.config == 'Release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Space-Visualiser-macOS
+          path: Space-Visualiser/build/SV/Space-Visualiser-macOS.zip

@@ -72,8 +72,12 @@ Vulkan and OpenGL 4.1 backends. Metal is the default on macOS, and OpenGL 4.1 el
 On macOS with Homebrew:
 
 ```sh
-brew install cmake ninja shaderc boost glfw glm glew freetype vulkan-loader
+brew install cmake ninja shaderc boost glfw glm glew freetype vulkan-headers vulkan-loader
 ```
+
+Dahlia's Metal backend looks for metal-cpp in `/opt/metal-cpp_macOS26_iOS26-beta` (from
+[Apple](https://developer.apple.com/metal/cpp/)); configure with `-DDH_METAL_CPP_DIR=...` if it is
+elsewhere.
 
 ## Getting the source
 
@@ -268,6 +272,14 @@ executable. Configure with `-DSV_BUNDLE_DATA=ON` to copy them into the app's `Co
 (about 90 MB), which the app then uses wherever it is moved to. `--data` and `--catalogues` still
 override either.
 
+### Continuous integration
+
+`.github/workflows/build.yml` builds Debug and Release on macOS, runs the tests, and keeps the
+Release app bundle (without the data) as an artifact. It runs on GitHub Actions or on Forgejo/Gitea
+Actions with a macOS runner. It checks Dahlia out beside Space Visualiser from the repository
+variable `DAHLIA_REPOSITORY` (or `KingfisherA/GraphicsEngine`), with the secret `DAHLIA_TOKEN` if
+that is private, and downloads metal-cpp from Apple.
+
 ### Icons
 
 Two files in `Icons/` are generated from `Icons/SpaceVisualiser Icon.svg`:
@@ -360,6 +372,7 @@ For example, `SV_START=Moon SV_DATE="2026-08-12 17:30" SV_PAUSE=1 ./build/SV/SV`
 
 ```
 CMakeLists.txt          Top level: build type, options, Dahlia subproject
+.github/workflows/      Continuous integration (macOS build and tests)
 cmake/                  CMake helpers (file embedding, app bundle Info.plist and libraries)
 src/SV/                 Space Visualiser sources and CMakeLists.txt
 src/SVTests/            The tests
