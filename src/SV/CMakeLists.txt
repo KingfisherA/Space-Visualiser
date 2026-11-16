@@ -23,6 +23,7 @@ function(sv_add_executable TARGET)
     Application/UI/Browse.cpp
     Application/UI/Developer.cpp
     Application/UI/Hud.cpp
+    Application/UI/Events.cpp
     Application/UI/InfoCard.cpp
     Application/UI/Labels.cpp
     Application/UI/Picking.cpp
@@ -57,6 +58,8 @@ function(sv_add_executable TARGET)
     Universe/CompactObject.cpp
     Universe/CompactObject.hpp
     Universe/Coordinates.hpp
+    Universe/Events.cpp
+    Universe/Events.hpp
     Universe/Exoplanets.cpp
     Universe/Exoplanets.hpp
     Universe/Galaxy.cpp

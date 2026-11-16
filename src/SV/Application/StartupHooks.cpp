@@ -53,7 +53,9 @@ void Application::ApplyStartupHooks() {
   if (hooks.ui) {
     showSettings = hooks.HasUi("settings");
     showHelp = hooks.HasUi("help");
-    showBrowse = hooks.HasUi("browse");
+    showBrowse = hooks.HasUi("browse") || hooks.HasUi("events");
+    if (hooks.HasUi("events"))
+      browseTabRequest = BROWSE_TAB_EVENTS;
     showDeveloper |= hooks.HasUi("developer");
     hudHidden = hooks.HasUi("hidden");
     if (const std::optional<std::string> search = hooks.GetUiSearch()) {

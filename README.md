@@ -39,8 +39,12 @@ The scene fills the window, with a heads-up display over it:
 - a time bar to pause, reverse, speed up or slow down time, or go to a date;
 - an info card for the selected body or landmark, with its physical data and a button to go there
   (for a spacecraft, its launch and its place now);
-- a Browse window: the solar system's bodies, places in the universe and your bookmarks;
+- a Browse window: the solar system's bodies, places in the universe, your bookmarks and events;
 - a settings drawer, and the controls (F1).
+
+The Events tab finds the solar and lunar eclipses, transits of Mercury and Venus, oppositions,
+conjunctions and comets' perihelia within three years of the date shown; clicking one goes to that
+moment, with the camera placed to see it.
 
 The scene is drawn at the display's full resolution (two pixels to the point on a Retina display),
 but for the ray-marched scenes (galaxies, nebulae, black holes, pulsars, star systems), which stay
@@ -325,7 +329,7 @@ through the interface (`src/SV/Application/DebugHooks.hpp` has the details):
 | `SV_LANDMARK=<name>`               | At a landmark of the catalogues                               |
 | `SV_GALAXY`, `SV_COMPACT`, `SV_STARS=<index>` | In a test scene                                    |
 | `SV_STAR_VIEW`, `SV_SKY_GRID=<index>` | With a star surface view, or the constellations and a sky grid |
-| `SV_UI=<list>`                     | With windows open (settings, help, browse, developer, hidden, search=<text>) |
+| `SV_UI=<list>`                     | With windows open (settings, help, browse, developer, events, hidden, search=<text>) |
 | `SV_SCREENSHOT=<seconds>`          | Saving a screenshot this long after loading                   |
 
 For example, `SV_START=Moon SV_DATE="2026-08-12 17:30" SV_PAUSE=1 ./build/SV/SV`.

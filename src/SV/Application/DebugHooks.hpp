@@ -20,7 +20,7 @@ namespace SV
 	//   SV_STAR_VIEW=<index>     Show the stars' surfaces this way (StarSurfaceView)
 	//   SV_SKY_GRID=<index>      Show the constellations and this sky grid (SkyGrid)
 	//   SV_UI=<list>             Open windows: a comma separated list of settings, help, browse,
-	//                            developer, hidden, or search=<text>
+	//                            developer, events, hidden, or search=<text>
 	//   SV_SCREENSHOT=<seconds>  Save a screenshot this long after loading
 	struct DebugHooks
 	{

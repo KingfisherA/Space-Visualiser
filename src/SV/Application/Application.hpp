@@ -2,6 +2,7 @@
 #include <array>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <future>
 #include <optional>
 #include <string>
@@ -19,6 +20,7 @@
 #include "SV/Graphics/SceneContext.hpp"
 #include "SV/Universe/Catalogue.hpp"
 #include "SV/Universe/Comet.hpp"
+#include "SV/Universe/Events.hpp"
 #include "SV/Universe/OrbitLines.hpp"
 #include "SV/Universe/SkyLines.hpp"
 #include "SV/Universe/SmallBodies.hpp"
@@ -241,6 +243,14 @@ namespace SV
 		void RenderBodyTree();
 		void RenderPlaces();
 		void RenderBookmarks();
+		// The events tab: eclipses, transits, oppositions, conjunctions and comets' perihelia around
+		// the simulation's date (Application/UI/Events.cpp)
+		void RenderEvents();
+		// Goes to where (and when) an event is best seen, paused at its greatest
+		void GoToEvent(const Universe::SkyEvent& event);
+		// Following a body (by name) from a direction (unit, world axes) at a zoom (of its radii), at a
+		// time (or now, if NaN)
+		void GoToView(const std::string& body, const glm::dvec3& toCamera, float zoomRadii, double days);
 		void RenderSettingsDrawer();
 		void RenderHelpWindow();
 		void RenderDeveloperWindow();
@@ -499,6 +509,13 @@ namespace SV
 		bool screenshotRequested = false;
 		// Each setting's value before the settings file was applied (see ResetSettings)
 		SettingsEntries defaultSettings;
+
+		// The events around the simulation's date (found on a worker thread), the date they were
+		// searched around, and the kinds shown
+		std::future<std::vector<Universe::SkyEvent>> pendingEvents;
+		std::vector<Universe::SkyEvent> events;
+		double eventsCentre = std::numeric_limits<double>::quiet_NaN();
+		std::array<bool, (size_t)Universe::EventKind::Count> eventKindsShown{ true, true, true, true, true, true };
 
 		// The interface's state
 		std::vector<Action> actions;
