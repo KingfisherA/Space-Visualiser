@@ -44,6 +44,9 @@ constexpr double IDLE_SECONDS = 3.0;
 constexpr float IDLE_ALPHA = 0.12f;
 // How long the hint to show the display again shows after hiding it (s)
 constexpr double HIDDEN_HINT_SECONDS = 2.5;
+// How long the window has to go to or from fullscreen when asked (s): macOS
+// animates it
+constexpr double DISPLAY_MODE_SECONDS = 3.0;
 
 // The time scale's presets (days per second)
 struct RatePreset {
@@ -222,6 +225,20 @@ void Application::CreateActions() {
   actions.back().tooltip =
       "Saves the view (without the interface) as a PNG in Pictures/Space "
       "Visualiser";
+  Command("fullscreen", "Fullscreen", nullptr, DH::KeyCode::K_F11, false,
+          "F11", [] {
+            DisplaySettings &display = GetDisplaySettings();
+            display.windowMode = display.windowMode == WindowMode::Fullscreen
+                                     ? WindowMode::Windowed
+                                     : WindowMode::Fullscreen;
+          });
+  actions.back().isOn = [] {
+    return GetDisplaySettings().windowMode == WindowMode::Fullscreen;
+  };
+#ifdef __APPLE__
+  actions.back().tooltip = "Covers the screen, as the window's green button "
+                           "(also Cmd+Ctrl+F)";
+#endif
   Command("hideInterface", "Hide the interface", ICON_EYE_OFF,
           DH::KeyCode::K_H, false, nullptr, [this] {
             hudHidden = !hudHidden;
@@ -403,11 +420,21 @@ void Application::RenderViewportWindow() {
   // point if rendering at full resolution (it is resized to this before the
   // next frame, when OnViewportResize takes up the new scale)
   const ImVec2 available = ImGui::GetContentRegionAvail();
-  pendingPixelScale = GetDisplaySettings().nativeResolution
-                          ? std::max(ImGui::GetIO().DisplayFramebufferScale.y, 1.0f)
-                          : 1.0f;
-  mViewPortPanelSize = ImVec2(std::floor(available.x * pendingPixelScale),
-                              std::floor(available.y * pendingPixelScale));
+  // The display's resolution, or fullscreen, the one chosen (the image is
+  // scaled up to fill the screen)
+  DisplaySettings &display = GetDisplaySettings();
+  const float displayScale =
+      std::max(ImGui::GetIO().DisplayFramebufferScale.y, 1.0f);
+  display.displayScale = displayScale;
+  pendingPixelScale = displayScale;
+  if (mWindow->GetDisplayMode() == DH::DisplayMode::Fullscreen &&
+      display.fullscreenHeight > 0 && available.y > 0.0f)
+    pendingPixelScale =
+        std::min((float)display.fullscreenHeight / available.y, displayScale);
+  // (A little over, so the chosen height isn't floored to a pixel less)
+  mViewPortPanelSize =
+      ImVec2(std::floor(available.x * pendingPixelScale + 0.01f),
+             std::floor(available.y * pendingPixelScale + 0.01f));
   // (Not over the popups opened from it, such as a body's menu)
   isViewportHovered = ImGui::IsWindowHovered(
       ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_NoPopupHierarchy);
@@ -452,7 +479,87 @@ void Application::RenderViewportWindow() {
   ImGui::End();
 }
 
+void Application::UpdateWindowMode() {
+  // Once the settings have been read (in CreateScene)
+  if (loadStage < LoadStage::Precompute)
+    return;
+  DisplaySettings &display = GetDisplaySettings();
+  const DH::DisplayMode actual = mWindow->GetDisplayMode();
+  if (!windowModeStarted) {
+    windowModeStarted = true;
+    windowResizeRequested = display.windowedHeight > 0;
+    requestedDisplayMode = actual;
+  }
+
+  // The setting changed: ask the window
+  const DH::DisplayMode mode = display.windowMode == WindowMode::Fullscreen
+                                   ? DH::DisplayMode::Fullscreen
+                                   : DH::DisplayMode::Windowed;
+  if (mode != requestedDisplayMode) {
+    mWindow->SetDisplayMode(mode);
+    requestedDisplayMode = mode;
+    displayModeRequestTime = ImGui::GetTime();
+    lastWindowSize = {0, 0};
+    return;
+  }
+  // The window changed by itself (macOS's green button or Cmd+Ctrl+F), or
+  // didn't change as asked (in the middle of another change): the setting
+  // follows it
+  if (actual != requestedDisplayMode) {
+    if (ImGui::GetTime() - displayModeRequestTime < DISPLAY_MODE_SECONDS)
+      return;
+    requestedDisplayMode = actual;
+    display.windowMode = actual == DH::DisplayMode::Fullscreen
+                             ? WindowMode::Fullscreen
+                             : WindowMode::Windowed;
+    lastWindowSize = {0, 0};
+    return;
+  }
+  if (mode != DH::DisplayMode::Windowed)
+    return;
+
+  const DH::Dimension2D size = mWindow->GetFramebufferSize();
+  if (windowResizeRequested) {
+    windowResizeRequested = false;
+    for (const Resolution &resolution : GetResolutions(true)) {
+      if ((int)resolution.height != display.windowedHeight)
+        continue;
+      requestedWindowSize = {resolution.width, resolution.height};
+      mWindow->SetFramebufferSize(requestedWindowSize);
+      lastWindowSize = size;
+      return;
+    }
+    // (It no longer fits, as on a smaller display)
+    display.windowedHeight = 0;
+  }
+
+  // Resized by hand (or by the system), to none of the resolutions
+  auto Near = [](const DH::Dimension2D a, const DH::Dimension2D b) {
+    return std::abs((long)a.x - (long)b.x) <= 2 &&
+           std::abs((long)a.y - (long)b.y) <= 2;
+  };
+  if (display.windowedHeight > 0 && lastWindowSize != DH::Dimension2D{0, 0} &&
+      size != lastWindowSize && !Near(size, requestedWindowSize))
+    display.windowedHeight = 0;
+  lastWindowSize = size;
+}
+
+std::vector<Resolution> Application::GetResolutions(const bool windowed) const {
+  // Fullscreen, the window's own size (on macOS, the screen less its notch)
+  const DH::Dimension2D native =
+      !windowed && mWindow->GetDisplayMode() == DH::DisplayMode::Fullscreen
+          ? mWindow->GetFramebufferSize()
+          : mWindow->GetMonitorPixelSize();
+  const DH::Dimension2D largest =
+      windowed ? mWindow->GetMaxWindowedFramebufferSize() : native;
+  return ResolutionsFor((uint32_t)native.x, (uint32_t)native.y,
+                        mWindow->GetContentScaling().y, (uint32_t)largest.x,
+                        (uint32_t)largest.y);
+}
+
 void Application::OnImGuiRender() {
+  UpdateWindowMode();
+
   // The scene's interface, once the scene has been rendered
   if (loadStage >= LoadStage::LoadTextures) {
     RenderViewportWindow();
@@ -700,6 +807,7 @@ void Application::RenderMainMenu() {
       ImGui::EndMenu();
     }
     ImGui::Separator();
+    ActionMenuItem("fullscreen");
     ActionMenuItem("hideInterface");
     ImGui::MenuItem("      Fade the interface when idle", nullptr, &idleFade);
     ImGui::Separator();

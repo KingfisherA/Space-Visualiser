@@ -233,6 +233,10 @@ cmake --build build
 In VS Code, the CMake Tools extension uses `./build` automatically (see `.vscode/settings.json`).
 `cmake.sh` is a wrapper around `cmake` that turns on ccache when it is installed.
 
+Dahlia's build options apply here too, e.g. `-DDH_NATIVE_CPU=ON` to tune a Release build for this
+Mac's CPU (see Dahlia's README). Space Visualiser is GPU-bound, so measured gains from compiler
+options are within noise.
+
 Outputs:
 
 | Path                                | Contents                                |

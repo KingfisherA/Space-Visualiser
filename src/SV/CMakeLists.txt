@@ -45,6 +45,8 @@ add_library(SVLib STATIC
   Graphics/ModalPipeline.hpp
   Graphics/NoiseVolume.cpp
   Graphics/NoiseVolume.hpp
+  Graphics/Resolutions.cpp
+  Graphics/Resolutions.hpp
   Graphics/SceneContext.hpp
   Graphics/ShaderSources.cpp
   Graphics/ShaderSources.hpp

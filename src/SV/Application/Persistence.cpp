@@ -66,6 +66,13 @@ std::vector<Application::Setting> Application::GetSettings() {
                             *value = std::clamp(number, min, max);
                         }});
   };
+  auto Int = [&settings](const char *key, int *value, const int min,
+                         const int max) {
+    settings.push_back({key, [value] { return std::to_string(*value); },
+                        [value, min, max](const std::string &text) {
+                          *value = std::clamp(std::atoi(text.c_str()), min, max);
+                        }});
+  };
   auto Enum = [&settings](const char *key, auto *value, const int count) {
     settings.push_back(
         {key, [value] { return std::to_string((int)*value); },
@@ -78,7 +85,11 @@ std::vector<Application::Setting> Application::GetSettings() {
   DisplaySettings &display = GetDisplaySettings();
   Enum("toneMap", &display.toneMap, (int)ToneMapOperator::Count);
   Bool("autoExposure", &display.autoExposure);
-  Bool("nativeResolution", &display.nativeResolution);
+  Enum("display.windowMode", &display.windowMode, (int)WindowMode::Count);
+  Int("display.fullscreenHeight", &display.fullscreenHeight, 0, 8640);
+  Int("display.windowedHeight", &display.windowedHeight, 0, 8640);
+  Enum("display.volumetricQuality", &display.volumetricQuality,
+       (int)VolumetricQuality::Count);
   Float("exposure", &exposure, 0.0f, 100.0f);
   Float("auroraBrightness", &auroraBrightness, 0.0f, 5.0f);
   Bool("showGrid", &showGrid);

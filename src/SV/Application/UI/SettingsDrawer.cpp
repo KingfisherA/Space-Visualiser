@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <string>
+#include <vector>
 
 #include <imgui.h>
 
@@ -98,19 +99,78 @@ void Application::RenderSettingsDrawer() {
     UI::SliderRow("Exposure", &exposure, 0.1f, 100.0f, "%.2f",
                   ImGuiSliderFlags_Logarithmic,
                   "The solar system's exposure (- and = step it)");
-    UI::ToggleRow("Full resolution", &display.nativeResolution,
-                  "Renders the scene at your display's full resolution, for "
-                  "sharper planets, rings and stars. Off, a high resolution "
-                  "(Retina) display shows it at half the resolution each way, "
-                  "which is faster. Black holes, nebulae and galaxies' glow "
-                  "are always ray-marched at the lower resolution.");
+    UI::SectionLabel("WINDOW");
+    int windowMode = (int)display.windowMode;
+    const char *windowModes[] = {"Windowed", "Fullscreen"};
+    if (UI::ComboRow("Display mode", &windowMode, windowModes, 2,
+                     "Fullscreen covers the screen, at its own resolution "
+                     "(F11, or Cmd+Ctrl+F on a Mac, switches)"))
+      display.windowMode = (WindowMode)windowMode;
+    {
+      // The resolutions at the display's aspect ratio: fullscreen, the scene's
+      // (scaled to the screen); windowed, the window's
+      const bool windowed = display.windowMode == WindowMode::Windowed;
+      const std::vector<Resolution> resolutions = GetResolutions(windowed);
+      int &height = windowed ? display.windowedHeight : display.fullscreenHeight;
+      std::vector<std::string> labels;
+      int selected = -1;
+      for (size_t i = 0; i < resolutions.size(); i++) {
+        labels.push_back(resolutions[i].label);
+        // (Fullscreen, 0 is the display's own: the first)
+        if ((int)resolutions[i].height == height || (!windowed && height == 0 && i == 0))
+          selected = (int)i;
+      }
+      // A window sized by hand, or a resolution this display doesn't offer
+      if (selected < 0) {
+        const DH::Dimension2D size = mWindow->GetFramebufferSize();
+        labels.insert(labels.begin(),
+                      windowed ? "Custom (" + std::to_string(size.x) +
+                                     " \xC3\x97 " + std::to_string(size.y) + ")"
+                               : std::to_string(height) + " lines");
+      }
+      std::vector<const char *> items;
+      for (const std::string &label : labels)
+        items.push_back(label.c_str());
+      const int offset = selected < 0 ? 1 : 0;
+      int item = selected < 0 ? 0 : selected;
+      if (UI::ComboRow("Resolution", &item, items.data(), (int)items.size(),
+                       windowed
+                           ? "Resizes the window to this many pixels, at your "
+                             "display's aspect ratio. The scene is rendered at "
+                             "the window's full resolution."
+                           : "The resolution the scene is rendered at, scaled "
+                             "up to fill the screen (the interface stays "
+                             "sharp). Lower resolutions are faster, black "
+                             "holes, nebulae and galaxies' glow too (see "
+                             "Volumetric quality).") &&
+          item - offset >= 0) {
+        const Resolution &resolution = resolutions[item - offset];
+        height = !windowed && item - offset == 0 ? 0 : (int)resolution.height;
+        if (windowed)
+          windowResizeRequested = true;
+      }
+    }
+    int volumetricQuality = (int)display.volumetricQuality;
+    const char *volumetricQualities[] = {"Low", "Medium", "High", "Ultra",
+                                         "Maximum"};
+    if (UI::ComboRow(
+            "Volumetric quality", &volumetricQuality, volumetricQualities,
+            (int)VolumetricQuality::Count,
+            "How finely black holes, pulsars, nebulae and galaxies' glow are "
+            "ray-marched, in proportion to the resolution. High: as many "
+            "pixels as your display has points (half each way on a Retina "
+            "display). Low and Medium are faster and softer; Ultra and "
+            "Maximum are sharper but much slower (Maximum ray-marches every "
+            "pixel, four times High's work on a Retina display)."))
+      display.volumetricQuality = (VolumetricQuality)volumetricQuality;
     UI::SectionLabel("INTERFACE");
     UI::ToggleRow("Fade when idle", &idleFade,
                   "Fades the interface while the mouse is still, to see the "
                   "scene (H hides it altogether)");
     if (ResetButton())
-      ResetSettings({"toneMap", "autoExposure", "nativeResolution", "exposure",
-                     "ui.idleFade"});
+      ResetSettings({"toneMap", "autoExposure", "display.windowMode",
+                     "display.fullscreenHeight", "display.volumetricQuality",
+                     "exposure", "ui.idleFade"});
     ImGui::EndChild();
     ImGui::EndTabItem();
   }

@@ -13,6 +13,7 @@ add_executable(SVTests
   DateTests.cpp
   EventTests.cpp
   OrbitTests.cpp
+  ResolutionTests.cpp
   SearchTests.cpp
   SettingsTests.cpp
   SolarSystemTests.cpp

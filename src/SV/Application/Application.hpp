@@ -17,6 +17,7 @@
 #include "Dahlia/Scene/Camera3D.h"
 #include "Dahlia/Utilities/Memory.h"
 #include "SV/Application/Settings.hpp"
+#include "SV/Graphics/Resolutions.hpp"
 #include "SV/Graphics/SceneContext.hpp"
 #include "SV/Universe/Catalogue.hpp"
 #include "SV/Universe/Comet.hpp"
@@ -490,6 +491,22 @@ namespace SV
 
 		// The pixel scale the framebuffer is being resized to (see DisplaySettings::pixelScale)
 		float pendingPixelScale = 1.0f;
+
+		// ---- The window (Application/UI/Hud.cpp) ----
+		// Puts the window in the display mode, and at the resolution, that the display settings
+		// ask for (between the frames' interfaces)
+		void UpdateWindowMode();
+		// The resolutions to offer: for the window (those that fit on its monitor) or fullscreen
+		[[nodiscard]] std::vector<Resolution> GetResolutions(bool windowed) const;
+		// The window is to be resized to DisplaySettings::windowedHeight
+		bool windowResizeRequested = false;
+		bool windowModeStarted = false; // The saved display mode has been applied
+		// The display mode last asked of the window, and when, to tell the window changing by itself
+		// (macOS's green button) from it still getting there (macOS animates it)
+		DH::DisplayMode requestedDisplayMode = DH::DisplayMode::Windowed;
+		double displayModeRequestTime = -1.0e9;
+		DH::Dimension2D requestedWindowSize{0, 0}; // The back buffer size last asked for
+		DH::Dimension2D lastWindowSize{0, 0};      // The back buffer size last frame
 
 		// Whether the cursor is over the viewport window (updated each ImGui frame)
 		bool isViewportHovered = false;
