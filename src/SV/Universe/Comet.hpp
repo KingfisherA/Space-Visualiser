@@ -52,7 +52,7 @@ namespace SV
 
 		// Position from the Sun (world units, world axes) and velocity (m/s) at a time (days since
 		// J2000.0, UTC)
-		void GetHeliocentricState(double days, glm::dvec3& position, glm::dvec3& velocity) const;
+		void GetHeliocentricState(double days, glm::dvec3& outPosition, glm::dvec3& outVelocity) const;
 
 		// Its orbit's period (days), and the perihelion passage nearest before or after a time (days
 		// since J2000.0, UTC)

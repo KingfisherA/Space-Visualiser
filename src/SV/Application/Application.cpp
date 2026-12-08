@@ -276,6 +276,9 @@ void Application::OnDestroy() {
   nebulaRenderer.reset();
   starSystemRenderer.reset();
   namedBodies.clear();
+  // The bodies the camera follows or travels to keep their meshes and textures alive
+  followBody.reset();
+  travelBody.reset();
   lightSource.reset();
   solarSystem.reset();
   planetRenderer.reset();
@@ -283,6 +286,7 @@ void Application::OnDestroy() {
   orbitRenderer.reset();
   smallBodyRenderer.reset();
   cometRenderer.reset();
+  spacecraftRenderer.reset();
   skyLines.reset();
   gridPipeline.reset();
   gridMesh.reset();
@@ -749,14 +753,14 @@ void Application::OnRender(DH::CommandList &cmd) {
   if (showOrbits)
     orbitRenderer->Render(cmd, orbitLines, cameraOrigin);
   if (showSmallBodies && smallBodyRenderer != nullptr) {
-    SmallBodyRenderer::View view;
-    view.sun = lightSource->GetTranslation();
-    view.days = solarSystem->GetTime();
-    view.auInUnits = (float)Universe::AU_IN_UNITS;
-    view.zoom = (float)(camera.GetZoom() / Universe::AU_IN_UNITS);
-    view.viewport = GetViewportSize();
-    view.opacity = GetSolarSystemPresence();
-    smallBodyRenderer->Render(cmd, view);
+    SmallBodyRenderer::View smallBodyView;
+    smallBodyView.sun = lightSource->GetTranslation();
+    smallBodyView.days = solarSystem->GetTime();
+    smallBodyView.auInUnits = (float)Universe::AU_IN_UNITS;
+    smallBodyView.zoom = (float)(camera.GetZoom() / Universe::AU_IN_UNITS);
+    smallBodyView.viewport = GetViewportSize();
+    smallBodyView.opacity = GetSolarSystemPresence();
+    smallBodyRenderer->Render(cmd, smallBodyView);
   }
   {
     // The comets' nuclei, and (if shown) their comae and tails
@@ -765,13 +769,13 @@ void Application::OnRender(DH::CommandList &cmd) {
       if (namedBody.body->GetType() == CelestrialBodyType::Comet)
         comets.push_back(static_cast<const Comet *>(namedBody.body.get()));
     }
-    CometRenderer::View view;
-    view.sun = lightSource->GetTranslation();
-    view.camera = cameraPosition;
-    view.pixelAngle = pixelAngle;
-    view.opacity = GetSolarSystemPresence();
-    view.showTails = showCometTails;
-    cometRenderer->Render(cmd, comets, view);
+    CometRenderer::View cometView;
+    cometView.sun = lightSource->GetTranslation();
+    cometView.camera = cameraPosition;
+    cometView.pixelAngle = pixelAngle;
+    cometView.opacity = GetSolarSystemPresence();
+    cometView.showTails = showCometTails;
+    cometRenderer->Render(cmd, comets, cometView);
   }
   if (showSpacecraft) {
     // The spacecraft's paths
@@ -780,12 +784,12 @@ void Application::OnRender(DH::CommandList &cmd) {
       if (namedBody.body->GetType() == CelestrialBodyType::Spacecraft)
         spacecraft.push_back(static_cast<const Spacecraft *>(namedBody.body.get()));
     }
-    SpacecraftRenderer::View view;
-    view.sun = lightSource->GetPosition() - cameraOrigin;
-    view.camera = glm::dvec3(cameraPosition);
-    view.days = solarSystem->GetTime();
-    view.opacity = GetSolarSystemPresence();
-    spacecraftRenderer->Render(cmd, spacecraft, view);
+    SpacecraftRenderer::View spacecraftView;
+    spacecraftView.sun = lightSource->GetPosition() - cameraOrigin;
+    spacecraftView.camera = glm::dvec3(cameraPosition);
+    spacecraftView.days = solarSystem->GetTime();
+    spacecraftView.opacity = GetSolarSystemPresence();
+    spacecraftRenderer->Render(cmd, spacecraft, spacecraftView);
   }
 
   // The Sun's glare when it is far away, over everything (fading out as the

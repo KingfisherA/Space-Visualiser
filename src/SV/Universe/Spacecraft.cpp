@@ -96,15 +96,15 @@ namespace SV
 		return data.sampleCount > 0 ? data.samples[data.sampleCount - 1].days : 0.0;
 	}
 
-	bool Spacecraft::GetHeliocentricState(const double days, glm::dvec3& position, glm::dvec3& velocity) const
+	bool Spacecraft::GetHeliocentricState(const double days, glm::dvec3& outPosition, glm::dvec3& outVelocity) const
 	{
 		if (data.sampleCount < 2)
 			return false;
 		const double t = std::clamp(days, GetFirstDay(), GetLastDay());
 		const Universe::SpacecraftSample* span = FindSpan(data, t);
 		glm::dvec3 auPerDay;
-		position = ToWorld(Hermite(span[0], span[1], t, &auPerDay));
-		velocity = Universe::EclipticToWorld(auPerDay) * (METRES_PER_AU / SECONDS_PER_DAY);
+		outPosition = ToWorld(Hermite(span[0], span[1], t, &auPerDay));
+		outVelocity = Universe::EclipticToWorld(auPerDay) * (METRES_PER_AU / SECONDS_PER_DAY);
 		return days >= GetFirstDay() && days <= GetLastDay();
 	}
 

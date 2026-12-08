@@ -1771,11 +1771,11 @@ namespace SV
 								return;
 							}
 							system.position = Universe::EquatorialDirectionToWorld(Number("ra"), Number("dec")) * distance;
-							CatalogueStar added;
-							added.position = system.position;
-							added.luminosity = system.starLuminosity;
-							added.temperature = system.starTemperature;
-							catalogue.stars.push_back(added);
+							CatalogueStar hostStar;
+							hostStar.position = system.position;
+							hostStar.luminosity = system.starLuminosity;
+							hostStar.temperature = system.starTemperature;
+							catalogue.stars.push_back(hostStar);
 						}
 						hostInCatalogue.push_back(star != nullptr);
 						catalogue.planetarySystems.push_back(std::move(system));
@@ -2011,7 +2011,7 @@ namespace SV
 			milkyWay.radius = 15000.0f;
 			milkyWay.majorAxis = glm::vec3(model[0]);
 			milkyWay.normal = glm::vec3(model[1]);
-			milkyWay.luminosity = MILKY_WAY_LUMINOSITY;
+			milkyWay.luminosity = static_cast<float>(MILKY_WAY_LUMINOSITY);
 			milkyWay.temperature = GalaxyTemperature(4.0, milkyWay.shape);
 			milkyWay.typeCode = 4.0f;
 			milkyWay.seed = 0.3f;

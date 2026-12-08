@@ -964,8 +964,8 @@ namespace SV
 		featuredNebulaFrame = CreateLocalFrame();
 		compactFrame = CreateLocalFrame();
 		exoplanetFrame = CreateLocalFrame();
-		for (LocalFrame& frame : starFrames)
-			frame = CreateLocalFrame();
+		for (LocalFrame& starFrame : starFrames)
+			starFrame = CreateLocalFrame();
 	}
 
 	UniverseRenderer::LocalFrame UniverseRenderer::CreateLocalFrame() const

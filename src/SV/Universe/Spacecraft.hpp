@@ -36,7 +36,7 @@ namespace SV
 
 		// Its position from the Sun (world units, world axes) and velocity (m/s) at a time, by cubic
 		// Hermite interpolation of its samples (clamped to its path's ends); whether the path covers it
-		bool GetHeliocentricState(double days, glm::dvec3& position, glm::dvec3& velocity) const;
+		bool GetHeliocentricState(double days, glm::dvec3& outPosition, glm::dvec3& outVelocity) const;
 
 	private:
 		friend class Universe::PlanetarySystem;

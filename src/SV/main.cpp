@@ -6,8 +6,10 @@
 #include <string>
 #include <string_view>
 
-#ifdef __APPLE__
+#if defined(__APPLE__)
 #include <mach-o/dyld.h>
+#elif defined(_WIN32)
+#include <windows.h>
 #endif
 
 #include "Dahlia/Platform/GPUContext.h"
@@ -34,6 +36,20 @@ namespace
 		{
 			path.resize(std::char_traits<char>::length(path.c_str()));
 			return std::filesystem::canonical(path, error).parent_path();
+		}
+#elif defined(_WIN32)
+		std::wstring path(MAX_PATH, L'\0');
+		for (;;)
+		{
+			const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+			if (length == 0)
+				break;
+			if (length < path.size())
+			{
+				path.resize(length);
+				return std::filesystem::path(path).parent_path();
+			}
+			path.resize(path.size() * 2); // Truncated: try a larger buffer
 		}
 #elif defined(__linux__)
 		const std::filesystem::path self = std::filesystem::read_symlink("/proc/self/exe", error);

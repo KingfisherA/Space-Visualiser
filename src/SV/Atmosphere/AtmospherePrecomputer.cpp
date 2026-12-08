@@ -286,17 +286,17 @@ namespace SV::Atmosphere
 
 		ProcessedAtmoData pAtmoData;
 		pAtmoData.solarIrradiance = InterpolateScatteringSpectrum(solarIrradiance, 1.0);
-		pAtmoData.bottomRadius = scatteringData.kBottomRadius / lengthUnit;
-		pAtmoData.topRadius = scatteringData.kTopRadius / lengthUnit;
+		pAtmoData.bottomRadius = (float)(scatteringData.kBottomRadius / lengthUnit);
+		pAtmoData.topRadius = (float)(scatteringData.kTopRadius / lengthUnit);
 		pAtmoData.rayleighScattering = InterpolateScatteringSpectrum(rayleighScattering, lengthUnit);
 		pAtmoData.mieScattering = InterpolateScatteringSpectrum(mieScattering, lengthUnit);
 		pAtmoData.mieExtinction = InterpolateScatteringSpectrum(mieExtinction, lengthUnit);
-		pAtmoData.miePhaseFunctionG = scatteringData.kMiePhaseFunctionG;
+		pAtmoData.miePhaseFunctionG = (float)scatteringData.kMiePhaseFunctionG;
 		pAtmoData.absorptionExtinction = InterpolateScatteringSpectrum(absorptionExtinction, lengthUnit);
 		pAtmoData.groundAlbdeo = InterpolateScatteringSpectrum(groundAlbedo, 1.0);
 		pAtmoData.sunAngularRadius = (float)SUN_ANGULAR_RADIUS;
 		const double maxSunZenith = scatteringData.kMaxSunZenithAngle > 0.0 ? scatteringData.kMaxSunZenithAngle : (halfPrecision ? 102.0 : 120.0);
-		pAtmoData.muSMin = cos(maxSunZenith / 180.0 * kPi);
+		pAtmoData.muSMin = (float)cos(maxSunZenith / 180.0 * kPi);
 		pAtmoData.sunSpectralRadianceToLuminance = sunK;
 		pAtmoData.skySpectralRadianceToLuminance = skyK;
 

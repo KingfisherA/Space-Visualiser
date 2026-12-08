@@ -170,7 +170,7 @@ namespace SV
 		meanMotion = GAUSSIAN_CONSTANT / (semiMajorAxis * std::sqrt(semiMajorAxis));
 	}
 
-	void Comet::GetHeliocentricState(const double days, glm::dvec3& position, glm::dvec3& velocity) const
+	void Comet::GetHeliocentricState(const double days, glm::dvec3& outPosition, glm::dvec3& outVelocity) const
 	{
 		const double e = data.eccentricity, a = semiMajorAxis;
 		const double daysTT = days + Universe::TT_MINUS_UTC_DAYS;
@@ -181,10 +181,10 @@ namespace SV
 		const double x = data.perihelionDistance - 2.0 * a * s * s;
 		const double b = a * std::sqrt((1.0 - e) * (1.0 + e));
 		const double y = b * std::sin(E);
-		position = (periapsisAxis * x + motionAxis * y) * Universe::AU_IN_UNITS;
+		outPosition = (periapsisAxis * x + motionAxis * y) * Universe::AU_IN_UNITS;
 
 		const double rate = meanMotion / ((1.0 - e) + 2.0 * e * s * s); // dE/dt (radians per day)
-		velocity = (periapsisAxis * (-a * std::sin(E)) + motionAxis * (b * std::cos(E))) * rate * METRES_PER_AU / SECONDS_PER_DAY;
+		outVelocity = (periapsisAxis * (-a * std::sin(E)) + motionAxis * (b * std::cos(E))) * rate * METRES_PER_AU / SECONDS_PER_DAY;
 	}
 
 	double Comet::GetPeriod() const noexcept
