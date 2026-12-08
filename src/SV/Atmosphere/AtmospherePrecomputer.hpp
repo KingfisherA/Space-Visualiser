@@ -338,7 +338,15 @@ namespace SV::Atmosphere
 		// Records the precomputation into cmd, which must not be inside a render pass. The textures
 		// can be sampled by commands recorded after this.
 		void PrecomputeTextures(DH::CommandList& cmd, const SceneContext& context, unsigned int numScatteringOrders = 4);
+		// Records what a vacuum's precomputation gives, without running it: a transmittance of 1,
+		// and no scattering or light from the sky. Used for vacuums when rendering on the CPU, where
+		// the precomputation is slow. The same contract as PrecomputeTextures.
+		void ClearAsVacuum(DH::CommandList& cmd);
 		[[nodiscard]] bool IsPrecomputed() const { return precomputed; }
+
+		// A vacuum: an atmosphere so thin it neither scatters nor absorbs (airless bodies)
+		void SetVacuum(const bool isVacuum) { vacuum = isVacuum; }
+		[[nodiscard]] bool IsVacuum() const { return vacuum; }
 		// Frees the temporary textures and pipelines used by PrecomputeTextures once the GPU has
 		// finished with them. Call it outside of a frame (it waits for the GPU to be idle).
 		void ReleasePrecomputeResources();
@@ -378,6 +386,7 @@ namespace SV::Atmosphere
 		ProcessedAtmoData processedData;
 		double lengthUnitInMetres = kLengthUnitInMeters;
 		bool precomputed = false;
+		bool vacuum = false;
 
 		// Makes the uniform buffer and the (empty) precomputed textures, if not yet made
 		void EnsureTargets() const;

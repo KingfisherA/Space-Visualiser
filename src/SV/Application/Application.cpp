@@ -153,7 +153,7 @@ bool Application::OnInit() {
   UI::ApplyTheme(interfaceScale);
 
   std::cout << "Space Visualiser running on " << mVersionStr << " ("
-            << mVendorStr << ")\n";
+            << mDeviceStr << ", " << mVendorStr << ")\n";
   std::cout << "Textures are loaded from \"" << GetTextureDirectory().string()
             << "\"\n";
 
@@ -592,9 +592,13 @@ void Application::OnRender(DH::CommandList &cmd) {
   }
 
   // Take a screenshot this many seconds after loading (a debug hook)
+  // Timed from the end of loading, which on a slow (software) renderer takes minutes
   if (const std::optional<double> after = GetDebugHooks().screenshotAfter) {
     static bool taken = false;
-    if (!taken && loadStage == LoadStage::Loaded && ImGui::GetTime() > *after) {
+    static double loadedAt = -1.0;
+    if (loadStage == LoadStage::Loaded && loadedAt < 0.0)
+      loadedAt = ImGui::GetTime();
+    if (!taken && loadedAt >= 0.0 && ImGui::GetTime() - loadedAt > *after) {
       taken = true;
       screenshotRequested = true;
     }

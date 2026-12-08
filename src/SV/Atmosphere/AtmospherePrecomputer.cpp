@@ -600,6 +600,43 @@ namespace SV::Atmosphere
 		precomputed = true;
 	}
 
+	void AtmospherePrecomputer::ClearAsVacuum(DH::CommandList& cmd)
+	{
+		EnsureTargets();
+		precomputeResources = umake<PrecomputeResources>();
+		PrecomputeResources& res = *precomputeResources;
+
+		auto CreateTarget = [](std::vector<DH::FramebufferAttachment> attachments)
+		{
+			DH::FramebufferSpecification spec;
+			spec.attachments = std::move(attachments);
+			return DH::Framebuffer::Create(spec);
+		};
+		auto Clear = [&](const sRef<DH::Framebuffer>& target, const glm::vec4& colour)
+		{
+			DH::RenderPassDesc pass;
+			pass.target = target.get();
+			pass.colourLoadOp = DH::LoadOp::Clear;
+			pass.clearColour = colour;
+			pass.depthLoadOp = DH::LoadOp::DontCare;
+			cmd.BeginRenderPass(pass);
+			cmd.EndRenderPass();
+		};
+
+		// The targets are kept in the precompute resources until the GPU has used them
+		res.transmittanceTarget = CreateTarget({ transmittanceTexture });
+		Clear(res.transmittanceTarget, glm::vec4(1.0f));
+		res.irradianceTarget = CreateTarget({ irradianceTexture });
+		Clear(res.irradianceTarget, glm::vec4(0.0f));
+		for (uint32_t layer = 0; layer < (uint32_t)SCATTERING_TEXTURE_DEPTH; layer++)
+		{
+			res.singleScatteringTargets.push_back(CreateTarget({ { scatteringTexture, 0, layer } }));
+			Clear(res.singleScatteringTargets.back(), glm::vec4(0.0f));
+		}
+
+		precomputed = true;
+	}
+
 	void AtmospherePrecomputer::ReleasePrecomputeResources()
 	{
 		if (precomputeResources == nullptr)

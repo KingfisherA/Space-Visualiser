@@ -196,7 +196,9 @@ namespace SV::Atmosphere
 			scatData.rayleighDensity[0] = DensityProfileLayer(0.0, 1.0, -1.0 / kScaleHeight, 0.0, 0.0);
 			scatData.mieDensity[0] = DensityProfileLayer(0.0, 1.0, -1.0 / kScaleHeight, 0.0, 0.0);
 
-			return make<AtmospherePrecomputer>(scatData, kLengthUnitInMeters);
+			sRef<AtmospherePrecomputer> vacuum = make<AtmospherePrecomputer>(scatData, kLengthUnitInMeters);
+			vacuum->SetVacuum(true);
+			return vacuum;
 		}
 	}
 	//

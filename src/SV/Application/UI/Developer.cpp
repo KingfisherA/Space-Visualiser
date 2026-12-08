@@ -730,6 +730,7 @@ void Application::RenderDeveloperWindow() {
   if (ImGui::CollapsingHeader("Renderer")) {
     ImGui::Text("API: %s", mVersionStr.c_str());
     ImGui::Text("Vendor: %s", mVendorStr.c_str());
+    ImGui::Text("Device: %s", mDeviceStr.c_str());
     ImGui::Text("Frame rate: %.0f fps (%.1f ms)", ImGui::GetIO().Framerate,
                 ImGui::GetIO().DeltaTime * 1000.0f);
     ImGui::Text("Viewport: %zu x %zu", mViewportFramebuffer->GetWidth(),

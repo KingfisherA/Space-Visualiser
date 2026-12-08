@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iostream>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -19,6 +20,7 @@
 #include "SV/Universe/Rings.hpp"
 #include "SV/Graphics/SceneContext.hpp"
 #include "SV/Graphics/ShaderSources.hpp"
+#include "Dahlia/Platform/GPUContext.h"
 
 namespace SV
 {
@@ -583,6 +585,37 @@ namespace SV
 		}
 	}
 
+	namespace
+	{
+		// Rendering on the CPU (llvmpipe, lavapipe), precomputing the atmospheres in full takes many
+		// minutes, all in one frame. There, the atmospheres are precomputed with single scattering
+		// only (the sky a little darker, without the light scattered more than once), and the vacuums
+		// of airless bodies are not precomputed at all: their textures are set to what a vacuum gives.
+		bool CheapAtmospheres()
+		{
+			static const bool cheap = []
+			{
+				DH::GPUContext* gpu = DH::GPUContext::Get();
+				if (gpu == nullptr || !gpu->IsSoftwareRenderer())
+					return false;
+				std::cout << "[SV::PlanetRenderer] Rendering on the CPU (" << gpu->GetDeviceName()
+						  << "): precomputing the atmospheres with single scattering only\n";
+				return true;
+			}();
+			return cheap;
+		}
+
+		void Precompute(SV::Atmosphere::AtmospherePrecomputer& precomputer, DH::CommandList& cmd, const SceneContext& context)
+		{
+			if (!CheapAtmospheres())
+				precomputer.PrecomputeTextures(cmd, context);
+			else if (precomputer.IsVacuum())
+				precomputer.ClearAsVacuum(cmd);
+			else
+				precomputer.PrecomputeTextures(cmd, context, 1);
+		}
+	}
+
 	void PlanetRenderer::Prepare(DH::CommandList& cmd)
 	{
 		// Precomputations recorded in an earlier frame have been submitted, so their temporary
@@ -603,7 +636,7 @@ namespace SV
 			const sRef<SV::Atmosphere::AtmospherePrecomputer>& precomputer = atmosphere->GetPrecomputer();
 			if (!precomputer->IsPrecomputed())
 			{
-				precomputer->PrecomputeTextures(cmd, context);
+				Precompute(*precomputer, cmd, context);
 				finishedPrecomputers.push_back(precomputer);
 			}
 
