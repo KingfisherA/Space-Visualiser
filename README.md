@@ -338,6 +338,11 @@ Two files in `Icons/` are generated from `Icons/SpaceVisualiser Icon.svg`:
 image, embedded in the executable). If you edit the SVG, run `Scripts/MakeIcons.sh` (needs
 Inkscape) to regenerate them.
 
+`SpaceVisualiser.ico`, the Windows icon, is made from `SpaceVisualiser Icon.png` by
+`Scripts/MakeIco.ps1` (PowerShell and .NET only), at sizes from 16 to 256 pixels. `src/SV/Platform/SV.rc`
+embeds it in `SV.exe` as the executable's icon, under the name `GLFW_ICON`, which GLFW also uses
+for the window's title bar and taskbar button. Run the script again after regenerating the PNG.
+
 ### Fonts
 
 The interface uses [Inter](https://rsms.me/inter/) (SIL Open Font License) with the
@@ -430,7 +435,7 @@ cmake/                  CMake helpers (file embedding, app bundle Info.plist and
 src/SV/                 Space Visualiser sources and CMakeLists.txt
 src/SVTests/            The tests
 Shaders/                Shaders (Vulkan GLSL, compiled to SPIR-V and embedded at build time)
-Icons/                  Space Visualiser icon (SVG source, generated .icns and .png)
+Icons/                  Space Visualiser icon (SVG source, generated .icns, .png and .ico)
 Fonts/                  The interface's fonts (subsets of Inter and Lucide, with their licences)
 Scripts/                Helper scripts (icon and font generation)
 Tools/Textures/         Texture preparation scripts (maps, larger maps, relief maps)

@@ -1,0 +1,7 @@
+// Windows resources of SV.exe (see src/SV/CMakeLists.txt)
+//
+// The icon is made from Icons/SpaceVisualiser Icon.png by Scripts/MakeIco.ps1; its folder is an
+// include directory of this file. Explorer shows the executable's first icon resource, and GLFW
+// loads the one named GLFW_ICON for its windows' title bar and taskbar button.
+
+GLFW_ICON ICON "SpaceVisualiser.ico"

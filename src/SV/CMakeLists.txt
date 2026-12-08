@@ -1,7 +1,7 @@
 # Space Visualiser, built into build/SV
 #
 #   SVLib   everything but main(): what the executables below and the tests (src/SVTests) link
-#   SV      plain executable (default build)
+#   SV      plain executable (default build; on Windows with the Space Visualiser icon)
 #   SVApp   macOS only: "Space Visualiser.app" with the Space Visualiser icon and libDahlia embedded
 #           (cmake --build build --target SVApp)
 
@@ -284,6 +284,16 @@ endfunction()
 # ---- SV -------------------------------------------------------------------------------------------
 sv_add_executable(SV)
 sv_copy_runtime_dlls(SV MESA)
+
+if(WIN32)
+  # The executable's icon, also used by GLFW for the window (Platform/SV.rc; Scripts/MakeIco.ps1
+  # makes Icons/SpaceVisualiser.ico)
+  target_sources(SV PRIVATE Platform/SV.rc)
+  set_source_files_properties(Platform/SV.rc PROPERTIES
+    INCLUDE_DIRECTORIES ${SV_ICON_DIR}
+    OBJECT_DEPENDS ${SV_ICON_DIR}/SpaceVisualiser.ico
+  )
+endif()
 
 # ---- Space Visualiser.app -------------------------------------------------------------------------
 if(APPLE)
