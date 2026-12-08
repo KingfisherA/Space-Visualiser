@@ -1,11 +1,13 @@
 # Build script for Space Visualiser
 #
-#   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
-#   cmake --build build                  # build/SV/SV
-#   cmake --build build --target SVApp   # build/SV/Space Visualiser.app (macOS)
-#   ctest --test-dir build               # build/SVTests/SVTests
+#   ./cmake.sh -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+#   ./cmake.sh --build build                  # build/SV/SV
+#   ./cmake.sh --build build --target SVApp   # build/SV/Space Visualiser.app (macOS)
+#   ctest --test-dir build                    # build/SVTests/SVTests
 #
-# The Dahlia graphics engine is built from source alongside Space Visualiser, into build/Dahlia.
+# Space Visualiser builds against an installed Dahlia graphics engine (cmake --install of Dahlia):
+# SV_DAHLIA_INSTALL_DIR, from the DAHLIA_INSTALL_DIR environment variable (cmake.sh sets it), or
+# ../Dahlia/install.
 
 # 3.24 for $<LINK_LIBRARY:FRAMEWORK,...>, as Dahlia
 cmake_minimum_required(VERSION 3.24...4.0)
@@ -34,7 +36,7 @@ endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # ---- Options --------------------------------------------------------------------------------------
-set(SV_DAHLIA_DIR "${PROJECT_SOURCE_DIR}/../Dahlia" CACHE PATH "Path to the Dahlia graphics engine source")
+set(SV_DAHLIA_INSTALL_DIR "$ENV{DAHLIA_INSTALL_DIR}" CACHE PATH "Path to the installed Dahlia graphics engine")
 # Planet textures. Overridable at runtime with --data <dir>
 set(SV_DATA_DIR "${PROJECT_SOURCE_DIR}/Data Files/Textures" CACHE PATH "Directory containing the planet textures")
 # Star, galaxy, nebula and pulsar catalogues (Tools/Catalogues/download_catalogues.py). Overridable
@@ -45,12 +47,18 @@ set(SV_CATALOGUE_DIR "${PROJECT_SOURCE_DIR}/Data Files/Catalogues" CACHE PATH "D
 option(SV_BUNDLE_DATA "Copy the textures and catalogues into Space Visualiser.app" OFF)
 
 # ---- Dahlia ---------------------------------------------------------------------------------------
-get_filename_component(SV_DAHLIA_DIR "${SV_DAHLIA_DIR}" REALPATH)
-if(NOT EXISTS "${SV_DAHLIA_DIR}/CMakeLists.txt")
-  message(FATAL_ERROR "Cannot find Dahlia at \"${SV_DAHLIA_DIR}\". Please specify it with -DSV_DAHLIA_DIR=...")
+if(NOT SV_DAHLIA_INSTALL_DIR)
+  set(SV_DAHLIA_INSTALL_DIR "${PROJECT_SOURCE_DIR}/../Dahlia/install" CACHE PATH
+      "Path to the installed Dahlia graphics engine" FORCE)
 endif()
-message(STATUS "Using Dahlia from \"${SV_DAHLIA_DIR}\"")
-add_subdirectory("${SV_DAHLIA_DIR}" Dahlia)
+get_filename_component(SV_DAHLIA_INSTALL_DIR "${SV_DAHLIA_INSTALL_DIR}" ABSOLUTE)
+find_package(Dahlia CONFIG PATHS "${SV_DAHLIA_INSTALL_DIR}" NO_DEFAULT_PATH)
+if(NOT Dahlia_FOUND)
+  message(FATAL_ERROR "Cannot find an installed Dahlia in \"${SV_DAHLIA_INSTALL_DIR}\". Install "
+                      "Dahlia (cmake --install of its build), "
+                      "and set DAHLIA_INSTALL_DIR or -DSV_DAHLIA_INSTALL_DIR=... to where it is.")
+endif()
+message(STATUS "Using Dahlia ${Dahlia_VERSION} from \"${Dahlia_DIR}\"")
 
 # ---- Space Visualiser -----------------------------------------------------------------------------
 list(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake)

@@ -1,4 +1,4 @@
-# Builds Space Visualiser (with Dahlia from source, beside it) on macOS in Debug and Release, runs
+# Builds Space Visualiser (against Dahlia, built from source beside it and installed) on macOS in Debug and Release, runs
 # the tests, and keeps the Release app bundle (with its libraries, without the data) as an artifact.
 #
 # Works with GitHub Actions and with Forgejo/Gitea Actions on a macOS runner. Set the repository
@@ -43,11 +43,18 @@ jobs:
           unzip -q metal-cpp.zip -d metal-cpp
           echo "METAL_CPP_DIR=$(find "$PWD/metal-cpp" -maxdepth 2 -name Metal -type d | head -1 | xargs dirname)" >> "$GITHUB_ENV"
 
+      - name: Build and install Dahlia
+        run: |
+          cmake -S Dahlia -B Dahlia/build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.config }} \
+            -DDH_METAL_CPP_DIR="$METAL_CPP_DIR" -DCMAKE_INSTALL_PREFIX="$PWD/Dahlia/install"
+          cmake --build Dahlia/build
+          cmake --install Dahlia/build
+
       - name: Configure
         run: >
           cmake -S Space-Visualiser -B Space-Visualiser/build -G Ninja
           -DCMAKE_BUILD_TYPE=${{ matrix.config }}
-          -DDH_METAL_CPP_DIR="$METAL_CPP_DIR"
+          -DSV_DAHLIA_INSTALL_DIR="$PWD/Dahlia/install"
 
       - name: Build
         run: cmake --build Space-Visualiser/build

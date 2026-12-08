@@ -64,8 +64,8 @@ Vulkan and OpenGL 4.1 backends. Metal is the default on macOS, and OpenGL 4.1 el
 
 - CMake 3.24 or newer, and Ninja
 - A C++20 compiler (Clang/AppleClang, GCC or MSVC)
-- The Dahlia graphics engine source, checked out next to this repository (`../Dahlia`) with its
-  submodules
+- The Dahlia graphics engine, built and installed (`cmake --install`), by default in
+  `../Dahlia/install` (Dahlia checked out next to this repository, with its submodules)
 - Dahlia's dependencies: `glslc` (Vulkan SDK or shaderc), Boost (filesystem), GLFW 3, GLM, GLEW
   and FreeType. Optional: the Vulkan SDK and metal-cpp. See Dahlia's README for details.
 
@@ -86,7 +86,18 @@ git clone https://github.com/KingfisherA/Space-Visualiser.git
 git clone --recursive https://github.com/KingfisherA/GraphicsEngine.git Dahlia
 ```
 
-To use a Dahlia checkout somewhere else, configure with `-DSV_DAHLIA_DIR=/path/to/Dahlia`.
+Build and install Dahlia first (see its README). It installs to `Dahlia/install` by default:
+
+```sh
+cd Dahlia
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug   # or Release
+cmake --build build
+cmake --install build
+```
+
+Space Visualiser finds it through the `DAHLIA_INSTALL_DIR` environment variable, or
+`-DSV_DAHLIA_INSTALL_DIR=...` when configuring, and otherwise in `../Dahlia/install`. Reinstall
+Dahlia after changing it; Space Visualiser's next build picks it up.
 
 ### Planet textures
 
@@ -226,16 +237,17 @@ of the app's planet there, so a flyby passes the planet as it really did.
 The build is always configured in `./build`:
 
 ```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug   # or Release
-cmake --build build
+./cmake.sh -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug   # or Release
+./cmake.sh --build build
 ```
 
 In VS Code, the CMake Tools extension uses `./build` automatically (see `.vscode/settings.json`).
-`cmake.sh` is a wrapper around `cmake` that turns on ccache when it is installed.
+`cmake.sh` is a wrapper around `cmake` that sets `DAHLIA_INSTALL_DIR` (if it is not set) and turns
+on ccache when it is installed.
 
-Dahlia's build options apply here too, e.g. `-DDH_NATIVE_CPU=ON` to tune a Release build for this
-Mac's CPU (see Dahlia's README). Space Visualiser is GPU-bound, so measured gains from compiler
-options are within noise.
+Dahlia's build options, e.g. `-DDH_NATIVE_CPU=ON` to tune a Release build for this Mac's CPU, go on
+Dahlia's own configure (see Dahlia's README). Space Visualiser is GPU-bound, so measured gains from
+compiler options are within noise.
 
 Outputs:
 
@@ -245,7 +257,6 @@ Outputs:
 | `build/SV/Space Visualiser.app`     | macOS app bundle (see below)            |
 | `build/SV/libSVLib.a`               | Everything but `main`, linked by the above and the tests |
 | `build/SVTests/SVTests`             | The tests (see below)                   |
-| `build/Dahlia/`                     | `libDahlia` (shared), `libDahliaTools`  |
 
 ### Tests
 
@@ -282,7 +293,8 @@ override either.
 Release app bundle (without the data) as an artifact. It runs on GitHub Actions or on Forgejo/Gitea
 Actions with a macOS runner. It checks Dahlia out beside Space Visualiser from the repository
 variable `DAHLIA_REPOSITORY` (or `KingfisherA/GraphicsEngine`), with the secret `DAHLIA_TOKEN` if
-that is private, and downloads metal-cpp from Apple.
+that is private, downloads metal-cpp from Apple, and builds and installs Dahlia before Space
+Visualiser.
 
 ### Icons
 
@@ -375,7 +387,7 @@ For example, `SV_START=Moon SV_DATE="2026-08-12 17:30" SV_PAUSE=1 ./build/SV/SV`
 ## Repository layout
 
 ```
-CMakeLists.txt          Top level: build type, options, Dahlia subproject
+CMakeLists.txt          Top level: build type, options, the installed Dahlia
 .github/workflows/      Continuous integration (macOS build and tests)
 cmake/                  CMake helpers (file embedding, app bundle Info.plist and libraries)
 src/SV/                 Space Visualiser sources and CMakeLists.txt

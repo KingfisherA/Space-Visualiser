@@ -187,22 +187,56 @@ target_compile_definitions(SVLib PRIVATE
   SV_DEFAULT_CATALOGUE_DIR="${SV_CATALOGUE_DIR}"
 )
 
-#   sv_target_defaults(<target>): the warnings and language settings of Space Visualiser's targets
+#   sv_target_defaults(<target>): the warnings and language settings of Space Visualiser's targets.
+#   The language, runtime and MSVC settings are those Dahlia builds with (its
+#   dahlia_target_defaults, which the installed package does not provide).
 function(sv_target_defaults TARGET)
+  set_target_properties(${TARGET} PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+    # The same C++ runtime as Dahlia.dll
+    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL"
+  )
+  if(APPLE)
+    set_target_properties(${TARGET} PROPERTIES
+      OBJCXX_STANDARD 20
+      OBJCXX_STANDARD_REQUIRED ON
+      OBJCXX_EXTENSIONS OFF
+    )
+  endif()
+  target_compile_definitions(${TARGET} PRIVATE
+    $<$<CONFIG:Debug>:CONFIG_DEBUG>
+    $<$<CONFIG:Release>:CONFIG_RELEASE>
+  )
   target_compile_options(${TARGET} PRIVATE
     $<$<CXX_COMPILER_ID:Clang,AppleClang,GNU>:-Wall -Wextra>
-    $<$<CXX_COMPILER_ID:MSVC>:/W4 /utf-8>
+    $<$<CXX_COMPILER_ID:MSVC>:/W4>
   )
-  dahlia_target_defaults(${TARGET})
+  if(MSVC)
+    # UTF-8 sources, a correct __cplusplus and the standard conforming preprocessor
+    target_compile_options(${TARGET} PRIVATE
+      $<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>
+      "$<$<COMPILE_LANGUAGE:CXX>:/Zc:__cplusplus;/Zc:preprocessor;/permissive->"
+      # C4251/C4275: Dahlia's exported classes have STL members and bases. Space Visualiser and
+      # Dahlia use the same compiler and runtime, so this is safe.
+      "$<$<COMPILE_LANGUAGE:CXX>:/wd4251;/wd4275>"
+    )
+    target_compile_definitions(${TARGET} PRIVATE
+      NOMINMAX
+      WIN32_LEAN_AND_MEAN
+      _CRT_SECURE_NO_WARNINGS
+    )
+  endif()
 endfunction()
 sv_target_defaults(SVLib)
 
 # Dahlia's public headers bring in glm and ImGui. ImGui is linked here too as the app calls it
 # directly (the context is shared with Dahlia, see GRAPHICS_APP_INIT_IMGUI_CTX).
 target_link_libraries(SVLib PUBLIC
-  Dahlia
-  ImGui
-  DahliaTools
+  Dahlia::Dahlia
+  Dahlia::ImGui
+  Dahlia::DahliaTools
 )
 
 #   sv_add_executable(<target> [add_executable options and extra sources...])
@@ -253,7 +287,7 @@ if(APPLE)
   endif()
   add_custom_command(TARGET SVApp POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory ${SV_BUNDLE_FRAMEWORKS}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Dahlia> ${SV_BUNDLE_FRAMEWORKS}
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Dahlia::Dahlia> ${SV_BUNDLE_FRAMEWORKS}
     # The libraries libDahlia and SV load from Homebrew, into Frameworks too
     COMMAND ${CMAKE_COMMAND} -DBUNDLE=$<TARGET_BUNDLE_DIR:SVApp> -P ${PROJECT_SOURCE_DIR}/cmake/BundleDylibs.cmake
     ${SV_BUNDLE_DATA_COMMANDS}
