@@ -21,5 +21,6 @@ add_executable(SVTests
 )
 target_link_libraries(SVTests PRIVATE SVLib)
 sv_target_defaults(SVTests)
+sv_copy_runtime_dlls(SVTests)
 
 add_test(NAME SVTests COMMAND SVTests)

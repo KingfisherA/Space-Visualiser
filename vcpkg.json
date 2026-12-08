@@ -1,0 +1,11 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "space-visualiser",
+  "version": "1.0.0",
+  "description": "Windows dependencies of Space Visualiser: those the installed Dahlia package asks for (glm and Boost.Filesystem, used by its public headers). Used by cmake.ps1 with Dahlia's vcpkg; macOS uses Homebrew. Keep builtin-baseline the same as Dahlia's vcpkg.json, so these match the versions Dahlia was built with.",
+  "builtin-baseline": "5cad5d02c2d9e42995c440b56e9a99a9e164fe05",
+  "dependencies": [
+    { "name": "boost-filesystem", "platform": "windows" },
+    { "name": "glm", "platform": "windows" }
+  ]
+}

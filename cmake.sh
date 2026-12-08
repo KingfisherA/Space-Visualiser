@@ -1,5 +1,5 @@
 #!/bin/sh
-# CMake wrapper for macOS; every argument is passed through to cmake.
+# CMake wrapper for macOS (./cmake.ps1 on Windows); every argument is passed through to cmake.
 #
 # Space Visualiser builds against an installed Dahlia (cmake --install of Dahlia), found through
 # DAHLIA_INSTALL_DIR: ../Dahlia/install unless it is already set.

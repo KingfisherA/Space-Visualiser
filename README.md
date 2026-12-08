@@ -69,6 +69,8 @@ Vulkan and OpenGL 4.1 backends. Metal is the default on macOS, and OpenGL 4.1 el
 - Dahlia's dependencies: `glslc` (Vulkan SDK or shaderc), Boost (filesystem), GLFW 3, GLM, GLEW
   and FreeType. Optional: the Vulkan SDK and metal-cpp. See Dahlia's README for details.
 
+On Windows, see [Windows](#windows) below.
+
 On macOS with Homebrew:
 
 ```sh
@@ -249,6 +251,39 @@ Dahlia's build options, e.g. `-DDH_NATIVE_CPU=ON` to tune a Release build for th
 Dahlia's own configure (see Dahlia's README). Space Visualiser is GPU-bound, so measured gains from
 compiler options are within noise.
 
+### Windows
+
+Windows ARM64 is built as Dahlia is (see Dahlia's `WindowsPort.md`): Visual Studio 2026 with the
+MSVC ARM64 build tools, Ninja, vcpkg and the LunarG Vulkan SDK. Every CMake command goes through
+`./cmake.ps1`, which enters the developer shell and sets the environment up:
+
+- `DAHLIA_INSTALL_DIR`: the installed Dahlia, `..\Dahlia\install` unless already set (install it
+  with Dahlia's `./cmake.ps1 --install ./build`; Debug and Release can share it);
+- `VCPKG_ROOT`: Dahlia's vcpkg (`Libraries\vcpkg`) unless already set. `vcpkg.json` asks for glm
+  and Boost.Filesystem at the same baseline as Dahlia's, so they match the ones Dahlia was built
+  with;
+- `VULKAN_SDK`: the version Dahlia pins (Dahlia's `Scripts\Install-VulkanSDK.ps1`);
+- `DH_MESA_DIR`: Mesa's software renderers (Dahlia's `Scripts\Install-Mesa.ps1`).
+
+`DAHLIA_SOURCE_DIR` names Dahlia's source checkout, if it is not the install's parent folder.
+
+```powershell
+./cmake.ps1 -S . -B build                                  # Debug
+./cmake.ps1 -S . -B build-release "-DCMAKE_BUILD_TYPE=Release"
+./cmake.ps1 --build ./build
+./cmake.ps1 -E chdir build ctest --output-on-failure
+./build/SV/SV.exe
+```
+
+On a machine without a GPU driver (e.g. a VM), configure with `-DSV_USE_MESA=ON` to copy Mesa's
+DLLs next to `SV.exe`: OpenGL then runs on llvmpipe, and Vulkan on lavapipe (registered by
+`Install-Mesa.ps1`). Dahlia's DLL (`Dahlia.dll`, or `Dahliad.dll` in Debug) is copied next to
+`SV.exe` and `SVTests.exe` on every build.
+
+Rendering on the CPU is slow. On llvmpipe or lavapipe, the atmospheres are precomputed with single
+scattering only (the console says so), and airless bodies' vacuums aren't precomputed, so loading
+takes about 20 seconds instead of many minutes.
+
 Outputs:
 
 | Path                                | Contents                                |
@@ -388,6 +423,8 @@ For example, `SV_START=Moon SV_DATE="2026-08-12 17:30" SV_PAUSE=1 ./build/SV/SV`
 
 ```
 CMakeLists.txt          Top level: build type, options, the installed Dahlia
+cmake.sh, cmake.ps1     CMake wrappers for macOS and Windows
+vcpkg.json              Windows dependencies (vcpkg)
 .github/workflows/      Continuous integration (macOS build and tests)
 cmake/                  CMake helpers (file embedding, app bundle Info.plist and libraries)
 src/SV/                 Space Visualiser sources and CMakeLists.txt

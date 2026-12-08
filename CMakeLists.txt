@@ -1,13 +1,13 @@
 # Build script for Space Visualiser
 #
-#   ./cmake.sh -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+#   ./cmake.sh -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug     # macOS (./cmake.ps1 on Windows)
 #   ./cmake.sh --build build                  # build/SV/SV
 #   ./cmake.sh --build build --target SVApp   # build/SV/Space Visualiser.app (macOS)
 #   ctest --test-dir build                    # build/SVTests/SVTests
 #
 # Space Visualiser builds against an installed Dahlia graphics engine (cmake --install of Dahlia):
-# SV_DAHLIA_INSTALL_DIR, from the DAHLIA_INSTALL_DIR environment variable (cmake.sh sets it), or
-# ../Dahlia/install.
+# SV_DAHLIA_INSTALL_DIR, from the DAHLIA_INSTALL_DIR environment variable (cmake.sh and cmake.ps1
+# set it), or ../Dahlia/install.
 
 # 3.24 for $<LINK_LIBRARY:FRAMEWORK,...>, as Dahlia
 cmake_minimum_required(VERSION 3.24...4.0)
@@ -45,6 +45,16 @@ set(SV_CATALOGUE_DIR "${PROJECT_SOURCE_DIR}/Data Files/Catalogues" CACHE PATH "D
 # macOS: copy the textures and catalogues into Space Visualiser.app (Contents/Resources), so the app
 # runs from anywhere without the data folders
 option(SV_BUNDLE_DATA "Copy the textures and catalogues into Space Visualiser.app" OFF)
+if(WIN32)
+  # Software rendering on a machine without a GPU driver (e.g. a VM): Dahlia's
+  # Scripts/Install-Mesa.ps1 installs Mesa, and cmake.ps1 sets DH_MESA_DIR to it
+  option(SV_USE_MESA "Run Space Visualiser's OpenGL backend on Mesa llvmpipe (copies Mesa's opengl32.dll)" OFF)
+  set(SV_MESA_DIR "$ENV{DH_MESA_DIR}" CACHE PATH "Mesa installation (Dahlia's Scripts/Install-Mesa.ps1)")
+  if(SV_USE_MESA AND NOT EXISTS ${SV_MESA_DIR}/bin/opengl32.dll)
+    message(FATAL_ERROR "SV_USE_MESA is ON but Mesa was not found in '${SV_MESA_DIR}'. "
+                        "Run Dahlia's Scripts/Install-Mesa.ps1 or set SV_MESA_DIR.")
+  endif()
+endif()
 
 # ---- Dahlia ---------------------------------------------------------------------------------------
 if(NOT SV_DAHLIA_INSTALL_DIR)
@@ -55,7 +65,7 @@ get_filename_component(SV_DAHLIA_INSTALL_DIR "${SV_DAHLIA_INSTALL_DIR}" ABSOLUTE
 find_package(Dahlia CONFIG PATHS "${SV_DAHLIA_INSTALL_DIR}" NO_DEFAULT_PATH)
 if(NOT Dahlia_FOUND)
   message(FATAL_ERROR "Cannot find an installed Dahlia in \"${SV_DAHLIA_INSTALL_DIR}\". Install "
-                      "Dahlia (cmake --install of its build), "
+                      "Dahlia (cmake --install of its build, or ./cmake.ps1 --install on Windows), "
                       "and set DAHLIA_INSTALL_DIR or -DSV_DAHLIA_INSTALL_DIR=... to where it is.")
 endif()
 message(STATUS "Using Dahlia ${Dahlia_VERSION} from \"${Dahlia_DIR}\"")

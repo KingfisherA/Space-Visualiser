@@ -239,6 +239,41 @@ target_link_libraries(SVLib PUBLIC
   Dahlia::DahliaTools
 )
 
+#   sv_copy_runtime_dlls(<target> [MESA])
+#
+#   Windows has no rpath: copies <target>'s runtime DLLs (Dahlia.dll) next to it. With MESA and
+#   SV_USE_MESA, Mesa's DLLs are copied too; its opengl32.dll then replaces the system one, so
+#   OpenGL runs on llvmpipe. Without SV_USE_MESA, a previously copied opengl32.dll is removed.
+#
+#   This is an always-run target rather than a POST_BUILD step: Ninja doesn't relink the executable
+#   when only Dahlia.dll changes (a reinstalled Dahlia), so a POST_BUILD copy would keep the old one.
+function(sv_copy_runtime_dlls TARGET)
+  if(NOT WIN32)
+    return()
+  endif()
+  cmake_parse_arguments(PARSE_ARGV 1 ARG "MESA" "" "")
+  set(MESA_DLLS)
+  set(REMOVE_MESA_GL ${CMAKE_COMMAND} -E true)
+  if(ARG_MESA)
+    if(SV_USE_MESA)
+      file(GLOB MESA_DLLS ${SV_MESA_DIR}/bin/*.dll)
+      # Keep the system Vulkan loader; lavapipe is found through VK_ADD_DRIVER_FILES
+      list(FILTER MESA_DLLS EXCLUDE REGEX "/vulkan-1\\.dll$")
+    else()
+      set(REMOVE_MESA_GL ${CMAKE_COMMAND} -E rm -f $<TARGET_FILE_DIR:${TARGET}>/opengl32.dll)
+    endif()
+  endif()
+  add_custom_target(${TARGET}RuntimeDlls ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:${TARGET}> ${MESA_DLLS} $<TARGET_FILE_DIR:${TARGET}>
+    COMMAND ${REMOVE_MESA_GL}
+    COMMENT "Copying ${TARGET}'s runtime DLLs"
+    COMMAND_EXPAND_LISTS
+    VERBATIM
+  )
+  add_dependencies(${TARGET}RuntimeDlls ${TARGET})
+endfunction()
+
 #   sv_add_executable(<target> [add_executable options and extra sources...])
 function(sv_add_executable TARGET)
   add_executable(${TARGET} ${ARGN} main.cpp)
@@ -248,14 +283,7 @@ endfunction()
 
 # ---- SV -------------------------------------------------------------------------------------------
 sv_add_executable(SV)
-
-if(WIN32)
-  # Windows has no rpath: put Dahlia.dll (and any other runtime DLLs) next to the executable
-  add_custom_command(TARGET SV POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:SV> $<TARGET_FILE_DIR:SV>
-    COMMAND_EXPAND_LISTS
-  )
-endif()
+sv_copy_runtime_dlls(SV MESA)
 
 # ---- Space Visualiser.app -------------------------------------------------------------------------
 if(APPLE)

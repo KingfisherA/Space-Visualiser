@@ -1,5 +1,6 @@
 # Build output (always configured in ./build)
 /build/
+/build-*/
 /cmake-build-*/
 
 # Planet textures (see the README)
