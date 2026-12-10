@@ -254,7 +254,9 @@ compiler options are within noise.
 ### Windows
 
 Windows ARM64 is built as Dahlia is (see Dahlia's `WindowsPort.md`): Visual Studio 2026 with the
-MSVC ARM64 build tools, Ninja, vcpkg and the LunarG Vulkan SDK. Every CMake command goes through
+MSVC ARM64 build tools and the C++ Clang Compiler for Windows component, Ninja, vcpkg and the
+LunarG Vulkan SDK. Space Visualiser and its vcpkg libraries are compiled with clang-cl (the
+`arm64-windows-clangcl` triplet in `cmake/triplets`), as Dahlia is. Every CMake command goes through
 `./cmake.ps1`, which enters the developer shell and sets the environment up:
 
 - `DAHLIA_INSTALL_DIR`: the installed Dahlia, `..\Dahlia\install` unless already set (install it

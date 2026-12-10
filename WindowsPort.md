@@ -9,10 +9,10 @@ The same as Dahlia's:
 
 | Piece | How |
 |---|---|
-| Compiler | VS 2026 (MSVC 14.52), ARM64 tools hosted on ARM64 |
+| Compiler | **clang-cl** (VS 2026's "C++ Clang Compiler for Windows" component) and `lld-link`, with MSVC 14.52's ARM64 headers, C++ library and `/MD` runtime, as Dahlia |
 | Generator | Ninja (the copy that ships with VS) |
 | Dahlia | The installed package (`cmake --install` of Dahlia, Debug and Release side by side), found through `DAHLIA_INSTALL_DIR` |
-| Libraries | vcpkg in manifest mode with Dahlia's checkout (`Dahlia/Libraries/vcpkg`). `vcpkg.json` asks for glm and Boost.Filesystem, which Dahlia's package needs (`find_dependency`), at the same baseline as Dahlia's, so they match `Dahlia.dll`. Triplet `arm64-windows-static-md` |
+| Libraries | vcpkg in manifest mode with Dahlia's checkout (`Dahlia/Libraries/vcpkg`). `vcpkg.json` asks for glm and Boost.Filesystem, which Dahlia's package needs (`find_dependency`), at the same baseline as Dahlia's, so they match `Dahlia.dll`. Triplet `arm64-windows-clangcl` (`cmake/triplets`, a copy of Dahlia's: static libraries, the DLL C runtime, compiled with clang-cl) |
 | Vulkan SDK | The version Dahlia pins (Dahlia's `Scripts/VulkanSDKVersion.txt`), for glslc |
 | Software rendering | Mesa from Dahlia's `Scripts/Install-Mesa.ps1` (`C:\Mesa\ARM64`) |
 
@@ -27,8 +27,8 @@ CMake. First it:
 2. Sets `VCPKG_ROOT` to Dahlia's vcpkg unless it is set, and bootstraps it if needed.
 3. Enters the ARM64 developer shell, sets `VULKAN_SDK` and puts its `Bin` on PATH.
 4. Sets the vcpkg triplets and `DH_MESA_DIR`.
-5. When configuring, adds `-G Ninja`, the vcpkg toolchain and triplets, and
-   `-DSV_DAHLIA_INSTALL_DIR`.
+5. When configuring, adds `-G Ninja`, clang-cl as the C and C++ compiler, the vcpkg toolchain,
+   triplets and `VCPKG_OVERLAY_TRIPLETS=cmake/triplets`, and `-DSV_DAHLIA_INSTALL_DIR`.
 
 It restores the caller's environment afterwards and returns CMake's exit code.
 
@@ -47,9 +47,14 @@ It restores the caller's environment afterwards and returns CMake's exit code.
   and installs Dahlia before Space Visualiser.
 - **`sv_target_defaults`** has the settings of Dahlia's `dahlia_target_defaults`, which the
   installed package doesn't provide: C++20 (and Objective-C++20 on Apple), the
-  `MultiThreaded[Debug]DLL` runtime, `CONFIG_DEBUG`/`CONFIG_RELEASE`, and on MSVC
-  `/utf-8 /Zc:__cplusplus /Zc:preprocessor /permissive- /wd4251 /wd4275`, `NOMINMAX`,
-  `WIN32_LEAN_AND_MEAN` and `_CRT_SECURE_NO_WARNINGS`.
+  `MultiThreaded[Debug]DLL` runtime, `CONFIG_DEBUG`/`CONFIG_RELEASE`, and on Windows
+  `/utf-8 /Zc:__cplusplus /permissive- /wd4251 /wd4275`, `NOMINMAX`, `WIN32_LEAN_AND_MEAN` and
+  `_CRT_SECURE_NO_WARNINGS`.
+  - `/Zc:preprocessor` is passed to `cl` only. clang-cl's preprocessor already conforms, and
+    clang-cl warns that the option is unused.
+  - Warnings depend on the command line style (`CMAKE_CXX_COMPILER_FRONTEND_VARIANT`), not on the
+    compiler: `-Wall -Wextra` for GCC-style compilers and `/W4` for `cl` and clang-cl. clang-cl
+    reads `-Wall` as `-Weverything`, which gave about 30,000 warnings.
 - **Runtime DLLs** (`sv_copy_runtime_dlls`): an always-run target copies `Dahlia.dll`
   (`Dahliad.dll` in Debug) next to `SV.exe` and `SVTests.exe`, so a reinstalled Dahlia is picked up
   even when the executable isn't relinked.

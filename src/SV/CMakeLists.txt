@@ -210,14 +210,18 @@ function(sv_target_defaults TARGET)
     $<$<CONFIG:Release>:CONFIG_RELEASE>
   )
   target_compile_options(${TARGET} PRIVATE
-    $<$<CXX_COMPILER_ID:Clang,AppleClang,GNU>:-Wall -Wextra>
-    $<$<CXX_COMPILER_ID:MSVC>:/W4>
+    # By command line style rather than compiler: clang-cl (Clang with MSVC style options) reads
+    # -Wall as -Weverything, and takes /W4 (its -Wall -Wextra) as cl does
+    $<$<STREQUAL:${CMAKE_CXX_COMPILER_FRONTEND_VARIANT},GNU>:-Wall -Wextra>
+    $<$<STREQUAL:${CMAKE_CXX_COMPILER_FRONTEND_VARIANT},MSVC>:/W4>
   )
   if(MSVC)
     # UTF-8 sources, a correct __cplusplus and the standard conforming preprocessor
     target_compile_options(${TARGET} PRIVATE
       $<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>
-      "$<$<COMPILE_LANGUAGE:CXX>:/Zc:__cplusplus;/Zc:preprocessor;/permissive->"
+      "$<$<COMPILE_LANGUAGE:CXX>:/Zc:__cplusplus;/permissive->"
+      # clang-cl's preprocessor already conforms, and it ignores this option with a warning
+      $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:preprocessor>
       # C4251/C4275: Dahlia's exported classes have STL members and bases. Space Visualiser and
       # Dahlia use the same compiler and runtime, so this is safe.
       "$<$<COMPILE_LANGUAGE:CXX>:/wd4251;/wd4275>"

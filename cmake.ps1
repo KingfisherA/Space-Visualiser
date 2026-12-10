@@ -11,7 +11,7 @@
 # checked out beside this repository and installed with its own ./cmake.ps1 --install ./build).
 #
 # Before running cmake it:
-#   - enters the VS developer environment for ARM64 (cl, link, ninja on PATH)
+#   - enters the VS developer environment for ARM64 (clang-cl, lld-link, ninja on PATH)
 #   - sets VULKAN_SDK to the LunarG SDK whose version Dahlia pins
 #     (Dahlia's Scripts/VulkanSDKVersion.txt and Scripts/Install-VulkanSDK.ps1) and puts its Bin
 #     (glslc) on PATH
@@ -20,8 +20,9 @@
 #     match the ones Dahlia was built with.
 #   - sets DH_MESA_DIR to Mesa's software renderers (Dahlia's Scripts/Install-Mesa.ps1), for
 #     -DSV_USE_MESA=ON
-#   - when configuring, adds -G Ninja, the vcpkg toolchain/triplets and
-#     -DSV_DAHLIA_INSTALL_DIR unless they were given
+#   - when configuring, adds -G Ninja, clang-cl as the compiler, the vcpkg toolchain/triplets
+#     (cmake/triplets/arm64-windows-clangcl.cmake, as Dahlia's) and -DSV_DAHLIA_INSTALL_DIR unless
+#     they were given
 #
 # Environment variables it reads:
 #   DAHLIA_INSTALL_DIR  the installed Dahlia (default: ..\Dahlia\install)
@@ -39,8 +40,11 @@ $ErrorActionPreference = 'Stop'
 
 # Only ARM64 for now, as Dahlia. x64 will use x64 / x64-windows-static-md / the -X64 Vulkan SDK.
 $Arch = 'arm64'
-$VcpkgTriplet = 'arm64-windows-static-md'
-$VcpkgHostTriplet = 'arm64-windows'
+# Everything is compiled with clang-cl (Visual Studio's "C++ Clang Compiler for Windows" component),
+# as Dahlia is: Space Visualiser itself and, through the arm64-windows-clangcl triplet in
+# cmake/triplets (static libraries, the DLL C runtime), its vcpkg dependencies.
+$VcpkgTriplet = 'arm64-windows-clangcl'
+$VcpkgHostTriplet = 'arm64-windows-clangcl'
 $VulkanSdkArch = 'ARM64'
 
 $Root = $PSScriptRoot
@@ -169,6 +173,9 @@ try {
         }
         if (-not (Test-HasArg '^-DVCPKG_TARGET_TRIPLET[:=]')) { $extra += "-DVCPKG_TARGET_TRIPLET=$VcpkgTriplet" }
         if (-not (Test-HasArg '^-DVCPKG_HOST_TRIPLET[:=]')) { $extra += "-DVCPKG_HOST_TRIPLET=$VcpkgHostTriplet" }
+        if (-not (Test-HasArg '^-DVCPKG_OVERLAY_TRIPLETS[:=]')) { $extra += "-DVCPKG_OVERLAY_TRIPLETS=$Root\cmake\triplets" }
+        if (-not (Test-HasArg '^-DCMAKE_C_COMPILER[:=]')) { $extra += '-DCMAKE_C_COMPILER=clang-cl' }
+        if (-not (Test-HasArg '^-DCMAKE_CXX_COMPILER[:=]')) { $extra += '-DCMAKE_CXX_COMPILER=clang-cl' }
         if (-not (Test-HasArg '^-DSV_DAHLIA_INSTALL_DIR[:=]')) {
             $extra += "-DSV_DAHLIA_INSTALL_DIR=$($dahliaInstall -replace '\\', '/')"
         }
