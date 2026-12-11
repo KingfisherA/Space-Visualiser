@@ -386,6 +386,29 @@ executable. Configure with `-DSV_BUNDLE_DATA=ON` to copy them into the app's `Co
 (about 90 MB), which the app then uses wherever it is moved to. `--data` and `--catalogues` still
 override either.
 
+#### Disk image
+
+`--target package` makes a disk image to install Space Visualiser from, from a Release build:
+
+```sh
+./cmake.sh -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release
+./cmake.sh --build build-release --target package    # build-release/SpaceVisualiser-1.0.0-arm64.dmg
+```
+
+It opens on a window showing `Space Visualiser.app` and a link to `Applications` to drag it onto,
+on a night sky background, with the app's icon as the disk's icon. The app always carries the
+textures and catalogues (whatever `SV_BUNDLE_DATA` is), so it is about 60 MB. The image is made by
+[dmgbuild](https://github.com/dmgbuild/dmgbuild), which needs no Finder, so it works over SSH and
+in CI too. A `dmgbuild` on `PATH` is used (or set `SV_DMGBUILD`). Otherwise the first `package`
+installs it into a Python virtual environment in `build-release/dmgbuild-venv`, which needs Python
+3.11 or later (`brew install python`) and the network. See `cmake/SVDmg.cmake` and
+`cmake/SVMakeDmg.cmake`. The window's layout is in `src/SV/Platform/macOS/DMG/dmg_settings.py`,
+and its background is made by `Scripts/MakeDmgBackground.sh` (needs Inkscape).
+
+The app is signed ad hoc, not with a Developer ID, and is not notarized. So macOS will not open it
+the first time it is opened from a downloaded image: allow it in System Settings > Privacy &
+Security ("Open Anyway"), or run `xattr -dr com.apple.quarantine "/Applications/Space Visualiser.app"`.
+
 ### Continuous integration
 
 `.github/workflows/build.yml` builds Debug and Release on macOS, runs the tests, and keeps the
@@ -495,13 +518,13 @@ CMakeLists.txt          Top level: build type, options, the installed Dahlia
 cmake.sh, cmake.ps1     CMake wrappers for macOS/Linux and Windows
 vcpkg.json              Windows dependencies (vcpkg)
 .github/workflows/      Continuous integration (macOS build and tests)
-cmake/                  CMake helpers (file embedding, app bundle Info.plist and libraries)
+cmake/                  CMake helpers (file embedding, app bundle Info.plist and libraries, packages)
 src/SV/                 Space Visualiser sources and CMakeLists.txt
 src/SVTests/            The tests
 Shaders/                Shaders (Vulkan GLSL, compiled to SPIR-V and embedded at build time)
 Icons/                  Space Visualiser icon (SVG source, generated .icns, .png and .ico)
 Fonts/                  The interface's fonts (subsets of Inter and Lucide, with their licences)
-Scripts/                Helper scripts (icon and font generation)
+Scripts/                Helper scripts (icon, font and installer image generation)
 Tools/Textures/         Texture preparation scripts (maps, larger maps, relief maps)
 Tools/Catalogues/       Catalogue download script
 Tools/Moons/            Moon orbit generator (src/SV/Universe/MoonData.cpp)

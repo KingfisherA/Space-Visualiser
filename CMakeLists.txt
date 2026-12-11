@@ -3,6 +3,7 @@
 #   ./cmake.sh -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug     # macOS (./cmake.ps1 on Windows)
 #   ./cmake.sh --build build                  # build/SV/SV
 #   ./cmake.sh --build build --target SVApp   # build/SV/Space Visualiser.app (macOS)
+#   ./cmake.sh --build build --target package # Release: build/SpaceVisualiser-<version>-arm64.dmg (macOS)
 #   ctest --test-dir build                    # build/SVTests/SVTests
 #
 # Space Visualiser builds against an installed Dahlia graphics engine (cmake --install of Dahlia):
@@ -105,9 +106,11 @@ add_subdirectory(src/SV SV)
 
 # ---- Packaging ------------------------------------------------------------------------------------
 # Install rules, and cmake --build <build> --target package: Debian packages on Linux (CPack),
-# installers on Windows (Inno Setup)
+# installers on Windows (Inno Setup), a disk image on macOS (dmgbuild)
 if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32) AND PROJECT_IS_TOP_LEVEL)
   include(SVPackaging)
+elseif(APPLE AND PROJECT_IS_TOP_LEVEL)
+  include(SVDmg)
 endif()
 
 # ---- Tests ----------------------------------------------------------------------------------------
