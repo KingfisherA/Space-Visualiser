@@ -253,7 +253,8 @@ inline std::string FormatDate(const double days) {
   const long month = m + 3 - 12 * (m / 10);
   const long year = 100 * b + d - 4800 + m / 10;
   const long minutes = (long)std::floor(fraction * 1440.0);
-  char text[64];
+  // Room for five longs at their widest, so GCC's -Wformat-truncation sees it can't be truncated
+  char text[128];
   std::snprintf(text, sizeof(text), "%04ld-%02ld-%02ld %02ld:%02ld UTC", year,
                 month, day, minutes / 60, minutes % 60);
   return text;

@@ -12,11 +12,38 @@
 # 3.24 for $<LINK_LIBRARY:FRAMEWORK,...>, as Dahlia
 cmake_minimum_required(VERSION 3.24...4.0)
 
+# ---- Compiler: Clang only -------------------------------------------------------------------------
+# Space Visualiser is compiled with Clang on every platform: AppleClang on macOS, clang-cl on Windows (cmake.ps1
+# selects it) and clang on Linux. On Linux clang is selected here, before project(), unless a compiler
+# is given with -DCMAKE_<LANG>_COMPILER; CC and CXX in the environment are ignored. Any other
+# compiler is an error (below).
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_TOOLCHAIN_FILE)
+  if(NOT DEFINED CMAKE_C_COMPILER)
+    find_program(SV_CLANG clang REQUIRED)
+    set(CMAKE_C_COMPILER ${SV_CLANG})
+  endif()
+  if(NOT DEFINED CMAKE_CXX_COMPILER)
+    find_program(SV_CLANGXX clang++ REQUIRED)
+    set(CMAKE_CXX_COMPILER ${SV_CLANGXX})
+  endif()
+endif()
+
 project(SpaceVisualiser VERSION 1.0.0 LANGUAGES C CXX)
 if(APPLE)
   # Trackpad support (src/SV/Platform/Trackpad.mm) and Dahlia's Metal backend are Objective-C++
   enable_language(OBJCXX)
 endif()
+
+# Clang (Clang, AppleClang or clang-cl) for every language
+foreach(LANG C CXX)
+  if(NOT CMAKE_${LANG}_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "Space Visualiser must be compiled with Clang, but the ${LANG} compiler is "
+                        "${CMAKE_${LANG}_COMPILER_ID} (${CMAKE_${LANG}_COMPILER}). Use ./cmake.sh (macOS, Linux) or "
+                        "./cmake.ps1 (Windows), or pass -DCMAKE_C_COMPILER=clang "
+                        "-DCMAKE_CXX_COMPILER=clang++. "
+                        "If this build directory was configured with another compiler, delete it first.")
+  endif()
+endforeach()
 
 # ---- Build type -----------------------------------------------------------------------------------
 get_property(SV_MULTI_CONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
