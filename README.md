@@ -63,13 +63,14 @@ Vulkan and OpenGL 4.1 backends. Metal is the default on macOS, and OpenGL 4.1 el
 ## Requirements
 
 - CMake 3.24 or newer, and Ninja
-- A C++20 compiler (Clang/AppleClang, GCC or MSVC)
+- Clang with C++20, as Dahlia: AppleClang on macOS, clang-cl on Windows, clang on Linux. Other
+  compilers (GCC, MSVC's `cl`) are rejected when configuring
 - The Dahlia graphics engine, built and installed (`cmake --install`), by default in
   `../Dahlia/install` (Dahlia checked out next to this repository, with its submodules)
 - Dahlia's dependencies: `glslc` (Vulkan SDK or shaderc), Boost (filesystem), GLFW 3, GLM, GLEW
   and FreeType. Optional: the Vulkan SDK and metal-cpp. See Dahlia's README for details.
 
-On Windows, see [Windows](#windows) below.
+On Windows, see [Windows](#windows) below. On Linux, see [Linux](#linux).
 
 On macOS with Homebrew:
 
@@ -244,12 +245,39 @@ The build is always configured in `./build`:
 ```
 
 In VS Code, the CMake Tools extension uses `./build` automatically (see `.vscode/settings.json`).
-`cmake.sh` is a wrapper around `cmake` that sets `DAHLIA_INSTALL_DIR` (if it is not set) and turns
-on ccache when it is installed.
+`cmake.sh` is a wrapper around `cmake` for macOS and Linux. It sets `DAHLIA_INSTALL_DIR` (if it is
+not set), turns on ccache when it is installed, and tells macOS from Linux: on Linux it selects
+`clang` and `clang++`, and on macOS it adds Homebrew's paths.
 
 Dahlia's build options, e.g. `-DDH_NATIVE_CPU=ON` to tune a Release build for this Mac's CPU, go on
 Dahlia's own configure (see Dahlia's README). Space Visualiser is GPU-bound, so measured gains from
 compiler options are within noise.
+
+### Linux
+
+Ubuntu (tested on 26.04, ARM64) is built as Dahlia is (see Dahlia's `UbuntuPort.md`). Space
+Visualiser needs nothing beyond Dahlia's packages:
+
+```sh
+sudo apt install cmake ninja-build clang lld glslc libboost-filesystem-dev libglfw3-dev libglm-dev \
+  libglew-dev libfreetype-dev libvulkan-dev mesa-vulkan-drivers
+```
+
+Install Dahlia with its `./cmake.sh --install build`, then build with `./cmake.sh` as above (Debug
+and Release can share Dahlia's install). The executables find `libDahlia.so` through their RPATH,
+so nothing is copied. Plain `cmake` also gets clang on Linux: `CMakeLists.txt` selects it unless a
+compiler is given with `-DCMAKE_<LANG>_COMPILER`, and stops if the compiler isn't Clang. A build
+directory configured with another compiler has to be deleted first.
+
+Mesa's software renderers need no build option. Vulkan uses lavapipe when there is no GPU Vulkan
+driver (as in a VM), and `LIBGL_ALWAYS_SOFTWARE=1 ./build/SV/SV --opengl` puts OpenGL on llvmpipe.
+On a CPU renderer, the atmospheres are precomputed with single scattering only, as on Windows.
+
+Debian packages: from a Release build, `cmake --build build-release --target package` (CPack,
+`cmake/SVPackaging.cmake`) makes `space-visualiser` (`/usr/bin/SV`, a desktop entry and the icon)
+and `space-visualiser-data` (the textures and catalogues, in `/usr/share/space-visualiser`, where
+the installed `SV` finds them). They need Dahlia's `libdahlia` package. `-DSV_PACKAGE_DATA=OFF`
+leaves the data out.
 
 ### Windows
 
@@ -430,7 +458,7 @@ For example, `SV_START=Moon SV_DATE="2026-08-12 17:30" SV_PAUSE=1 ./build/SV/SV`
 
 ```
 CMakeLists.txt          Top level: build type, options, the installed Dahlia
-cmake.sh, cmake.ps1     CMake wrappers for macOS and Windows
+cmake.sh, cmake.ps1     CMake wrappers for macOS/Linux and Windows
 vcpkg.json              Windows dependencies (vcpkg)
 .github/workflows/      Continuous integration (macOS build and tests)
 cmake/                  CMake helpers (file embedding, app bundle Info.plist and libraries)
