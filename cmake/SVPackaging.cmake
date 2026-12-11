@@ -1,5 +1,8 @@
-# Install rules and Debian packages for Linux, made by CPack. Included from the top level
-# CMakeLists.txt on Linux only.
+# Install rules, and the packages made from them: Debian packages on Linux (CPack, below) and
+# installers on Windows (Inno Setup, cmake/SVInstaller.cmake). Included from the top level
+# CMakeLists.txt on Linux and Windows.
+#
+# Linux:
 #
 #   ./cmake.sh -B build-release -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build-release --target package     # or: cd build-release && cpack
@@ -14,17 +17,35 @@
 # main.cpp), so it works from any prefix. space-visualiser depends on Dahlia's libdahlia package
 # (Dahlia's cmake/DahliaPackaging.cmake); the other library dependencies are worked out from the
 # binary by dpkg-shlibdeps. Package from a Release build, against a Release install of Dahlia.
+#
+# Windows: the same layout (bin\SV.exe with Dahlia.dll, share\space-visualiser\Textures and
+# Catalogues) in the install folder; cmake/SVInstaller.cmake makes the installers from it.
 
 include(GNUInstallDirs)
 
-option(SV_PACKAGE_DATA "Install the textures and catalogues (the space-visualiser-data package)" ON)
+# On Windows the data is optional (the installer then has no data component), and defaults to
+# whether both folders are there. The Debian packages include it unless it is turned off.
+if(WIN32 AND NOT (IS_DIRECTORY "${SV_DATA_DIR}" AND IS_DIRECTORY "${SV_CATALOGUE_DIR}"))
+  set(SV_PACKAGE_DATA_DEFAULT OFF)
+else()
+  set(SV_PACKAGE_DATA_DEFAULT ON)
+endif()
+option(SV_PACKAGE_DATA
+  "Install the textures and catalogues (the space-visualiser-data package, the installer's data component)"
+  ${SV_PACKAGE_DATA_DEFAULT})
 
 if(NOT CMAKE_BUILD_TYPE STREQUAL "Release")
-  message(STATUS "Debian packages: this is a ${CMAKE_BUILD_TYPE} build; package from a Release build")
+  message(STATUS "Packages: this is a ${CMAKE_BUILD_TYPE} build; package from a Release build")
 endif()
 
 # ---- Install rules --------------------------------------------------------------------------------
 install(TARGETS SV RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Application)
+if(WIN32)
+  # Windows has no rpath: Dahlia.dll goes next to SV.exe. Only SV's own runtime DLLs are
+  # installed, never Mesa's (SV_USE_MESA copies those into the build folder only), so the
+  # installed program renders with the machine's own GPU driver.
+  install(FILES $<TARGET_RUNTIME_DLLS:SV> DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Application)
+else()
 install(FILES ${PROJECT_SOURCE_DIR}/src/SV/Platform/Linux/space-visualiser.desktop
   DESTINATION ${CMAKE_INSTALL_DATADIR}/applications COMPONENT Application)
 install(FILES "${PROJECT_SOURCE_DIR}/Icons/SpaceVisualiser Icon.png"
@@ -33,6 +54,7 @@ install(FILES "${PROJECT_SOURCE_DIR}/Icons/SpaceVisualiser Icon.png"
 install(FILES "${PROJECT_SOURCE_DIR}/Icons/SpaceVisualiser Icon.svg"
   DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
   RENAME space-visualiser.svg COMPONENT Application)
+endif()
 
 if(SV_PACKAGE_DATA)
   foreach(dir IN ITEMS SV_DATA_DIR SV_CATALOGUE_DIR)
@@ -41,13 +63,22 @@ if(SV_PACKAGE_DATA)
                           "configure with -DSV_PACKAGE_DATA=OFF to leave the data out.")
     endif()
   endforeach()
+  # Leave out the folder metadata macOS and Windows Explorer leave behind
+  set(SV_DATA_EXCLUDE
+    PATTERN ".DS_Store" EXCLUDE PATTERN "._*" EXCLUDE
+    PATTERN "Thumbs.db" EXCLUDE PATTERN "desktop.ini" EXCLUDE)
   install(DIRECTORY "${SV_DATA_DIR}/"
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/space-visualiser/Textures COMPONENT Data)
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/space-visualiser/Textures COMPONENT Data ${SV_DATA_EXCLUDE})
   install(DIRECTORY "${SV_CATALOGUE_DIR}/"
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/space-visualiser/Catalogues COMPONENT Data)
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/space-visualiser/Catalogues COMPONENT Data ${SV_DATA_EXCLUDE})
 endif()
 
 # ---- Packages -------------------------------------------------------------------------------------
+if(WIN32)
+  include(SVInstaller)
+  return()
+endif()
+
 set(SV_PACKAGE_MAINTAINER "Kingfishera" CACHE STRING
   "Maintainer field of the Debian packages, e.g. \"Name <email>\"")
 

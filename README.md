@@ -314,6 +314,40 @@ Rendering on the CPU is slow. On llvmpipe or lavapipe, the atmospheres are preco
 scattering only (the console says so), and airless bodies' vacuums aren't precomputed, so loading
 takes about 20 seconds instead of many minutes.
 
+#### Installers
+
+`--target package` makes an installer with [Inno Setup](https://jrsoftware.org/isinfo.php) 6.7 or
+later (`winget install JRSoftware.InnoSetup`), from a Release build, for the build's architecture:
+
+```powershell
+./cmake.ps1 -S . -B build-release "-DCMAKE_BUILD_TYPE=Release"     # ARM64
+./cmake.ps1 --build ./build-release --target package               # build-release/SpaceVisualiser-1.0.0-arm64-Setup.exe
+./cmake.ps1 -Arch x64 -S . -B build-x64 "-DCMAKE_BUILD_TYPE=Release"
+./cmake.ps1 --build ./build-x64 --target package                   # build-x64/SpaceVisualiser-1.0.0-x64-Setup.exe
+```
+
+The installer puts `bin\SV.exe` and `Dahlia.dll` in Program Files, with the textures and
+catalogues in `share\space-visualiser` as an optional component (included when `SV_PACKAGE_DATA` is
+on, by default when both data folders exist). It installs the Microsoft Visual C++ Redistributable
+it carries (`vc_redist.<arch>.exe`, from Visual Studio) when the computer's runtime is missing or
+older than the one Space Visualiser was built with. It never installs Mesa, even from a build
+configured with `SV_USE_MESA`: the installed program renders with the computer's own graphics driver,
+and the installer warns when there is no Vulkan driver. The x64 installer also warns on a processor
+without AVX2. Its wizard follows Windows' light or dark mode, with images that
+`Scripts/MakeInstallerImages.ps1` makes from the icon. See `cmake/SVInstaller.cmake` and
+`src/SV/Platform/Windows/Installer/SpaceVisualiser.iss`.
+
+When the data is somewhere other than `Data Files`, give its folders, and turn `SV_PACKAGE_DATA` on
+(it is cached, so a build folder first configured without the data keeps it off until you do):
+
+```powershell
+./cmake.ps1 -S . -B build-release "-DSV_DATA_DIR=C:/dev/Space-Visualiser-Data-Files/Textures" `
+  "-DSV_CATALOGUE_DIR=C:/dev/Space-Visualiser-Data-Files/Catalogues" -DSV_PACKAGE_DATA=ON
+```
+
+macOS and Explorer metadata (`.DS_Store`, `._*`, `Thumbs.db`, `desktop.ini`) in the data folders is
+left out.
+
 Outputs:
 
 | Path                                | Contents                                |

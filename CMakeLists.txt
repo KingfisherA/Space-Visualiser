@@ -104,8 +104,9 @@ include(SVEmbedFile)
 add_subdirectory(src/SV SV)
 
 # ---- Packaging ------------------------------------------------------------------------------------
-# Linux: install rules and Debian packages (cmake --build <build> --target package)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND PROJECT_IS_TOP_LEVEL)
+# Install rules, and cmake --build <build> --target package: Debian packages on Linux (CPack),
+# installers on Windows (Inno Setup)
+if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32) AND PROJECT_IS_TOP_LEVEL)
   include(SVPackaging)
 endif()
 
