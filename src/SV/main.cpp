@@ -59,16 +59,21 @@ namespace
 		return std::filesystem::canonical(argv0, error).parent_path();
 	}
 
-	// Data copied into the app bundle (SV_BUNDLE_DATA): its Resources folder's Textures and
-	// Catalogues, used in place of the compiled-in folders (and overridden by --data and --catalogues)
+	// Installed data, used in place of the compiled-in folders (and overridden by --data and
+	// --catalogues): the Textures and Catalogues folders in the app bundle's Resources folder
+	// (macOS, SV_BUNDLE_DATA) or in <prefix>/share/space-visualiser (Linux packages, see
+	// cmake/SVPackaging.cmake)
 	void UseBundledData(const char* argv0)
 	{
-		const std::filesystem::path resources = GetExecutableDirectory(argv0) / ".." / "Resources";
-		std::error_code error;
-		if (std::filesystem::is_directory(resources / "Textures", error))
-			SV::SetTextureDirectory(resources / "Textures");
-		if (std::filesystem::is_directory(resources / "Catalogues", error))
-			SV::SetCatalogueDirectory(resources / "Catalogues");
+		const std::filesystem::path exeDir = GetExecutableDirectory(argv0);
+		for (const std::filesystem::path& resources : {exeDir / ".." / "Resources", exeDir / ".." / "share" / "space-visualiser"})
+		{
+			std::error_code error;
+			if (std::filesystem::is_directory(resources / "Textures", error))
+				SV::SetTextureDirectory(resources / "Textures");
+			if (std::filesystem::is_directory(resources / "Catalogues", error))
+				SV::SetCatalogueDirectory(resources / "Catalogues");
+		}
 	}
 }
 

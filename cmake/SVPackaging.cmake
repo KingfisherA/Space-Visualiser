@@ -1,0 +1,99 @@
+# Install rules and Debian packages for Linux, made by CPack. Included from the top level
+# CMakeLists.txt on Linux only.
+#
+#   ./cmake.sh -B build-release -DCMAKE_BUILD_TYPE=Release
+#   cmake --build build-release --target package     # or: cd build-release && cpack
+#
+# makes, in build-release:
+#
+#   space-visualiser_<version>_<arch>.deb      /usr/bin/SV, a desktop entry and the icon
+#   space-visualiser-data_<version>_all.deb    the textures and catalogues (SV_DATA_DIR and
+#                                              SV_CATALOGUE_DIR), in /usr/share/space-visualiser
+#
+# SV finds the installed data from its own location (<prefix>/bin/../share/space-visualiser, see
+# main.cpp), so it works from any prefix. space-visualiser depends on Dahlia's libdahlia package
+# (Dahlia's cmake/DahliaPackaging.cmake); the other library dependencies are worked out from the
+# binary by dpkg-shlibdeps. Package from a Release build, against a Release install of Dahlia.
+
+include(GNUInstallDirs)
+
+option(SV_PACKAGE_DATA "Install the textures and catalogues (the space-visualiser-data package)" ON)
+
+if(NOT CMAKE_BUILD_TYPE STREQUAL "Release")
+  message(STATUS "Debian packages: this is a ${CMAKE_BUILD_TYPE} build; package from a Release build")
+endif()
+
+# ---- Install rules --------------------------------------------------------------------------------
+install(TARGETS SV RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Application)
+install(FILES ${PROJECT_SOURCE_DIR}/src/SV/Platform/Linux/space-visualiser.desktop
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/applications COMPONENT Application)
+install(FILES "${PROJECT_SOURCE_DIR}/Icons/SpaceVisualiser Icon.png"
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/512x512/apps
+  RENAME space-visualiser.png COMPONENT Application)
+install(FILES "${PROJECT_SOURCE_DIR}/Icons/SpaceVisualiser Icon.svg"
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+  RENAME space-visualiser.svg COMPONENT Application)
+
+if(SV_PACKAGE_DATA)
+  foreach(dir IN ITEMS SV_DATA_DIR SV_CATALOGUE_DIR)
+    if(NOT IS_DIRECTORY "${${dir}}")
+      message(FATAL_ERROR "SV_PACKAGE_DATA: ${dir} (\"${${dir}}\") is not a folder. Set it, or "
+                          "configure with -DSV_PACKAGE_DATA=OFF to leave the data out.")
+    endif()
+  endforeach()
+  install(DIRECTORY "${SV_DATA_DIR}/"
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/space-visualiser/Textures COMPONENT Data)
+  install(DIRECTORY "${SV_CATALOGUE_DIR}/"
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/space-visualiser/Catalogues COMPONENT Data)
+endif()
+
+# ---- Packages -------------------------------------------------------------------------------------
+set(SV_PACKAGE_MAINTAINER "Kingfishera" CACHE STRING
+  "Maintainer field of the Debian packages, e.g. \"Name <email>\"")
+
+set(CPACK_GENERATOR DEB)
+set(CPACK_PACKAGE_NAME space-visualiser)
+set(CPACK_PACKAGE_VENDOR Kingfishera)
+set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+set(CPACK_PACKAGE_CONTACT "${SV_PACKAGE_MAINTAINER}")
+set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
+set(CPACK_STRIP_FILES ON)
+set(CPACK_PACKAGE_DIRECTORY ${PROJECT_BINARY_DIR})
+set(CPACK_INSTALL_DEFAULT_DIRECTORY_PERMISSIONS
+  OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+
+set(CPACK_DEB_COMPONENT_INSTALL ON)
+set(CPACK_COMPONENTS_ALL Application)
+if(SV_PACKAGE_DATA)
+  list(APPEND CPACK_COMPONENTS_ALL Data)
+endif()
+
+set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+set(CPACK_DEBIAN_PACKAGE_RELEASE 1)
+set(CPACK_DEBIAN_PACKAGE_MAINTAINER "${SV_PACKAGE_MAINTAINER}")
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+# libDahlia is not part of these packages: let dpkg-shlibdeps find it in the Dahlia install. It
+# belongs to no installed package there, so the libdahlia dependency is given below.
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS_PRIVATE_DIRS "${SV_DAHLIA_INSTALL_DIR}/${CMAKE_INSTALL_LIBDIR}")
+
+# libDahlia's SONAME changes with the minor version (0.x minors may break compatibility)
+string(REGEX MATCH "^([0-9]+)\\.([0-9]+)" _ "${Dahlia_VERSION}")
+math(EXPR SV_DAHLIA_NEXT_MINOR "${CMAKE_MATCH_2} + 1")
+set(SV_DAHLIA_DEPENDS
+  "libdahlia (>= ${Dahlia_VERSION}), libdahlia (<< ${CMAKE_MATCH_1}.${SV_DAHLIA_NEXT_MINOR}~)")
+
+set(CPACK_DEBIAN_APPLICATION_PACKAGE_NAME space-visualiser)
+set(CPACK_DEBIAN_APPLICATION_PACKAGE_SECTION science)
+set(CPACK_DEBIAN_APPLICATION_PACKAGE_DEPENDS "${SV_DAHLIA_DEPENDS}")
+if(SV_PACKAGE_DATA)
+  string(APPEND CPACK_DEBIAN_APPLICATION_PACKAGE_DEPENDS
+    ", space-visualiser-data (= ${PROJECT_VERSION}-${CPACK_DEBIAN_PACKAGE_RELEASE})")
+endif()
+set(CPACK_DEBIAN_APPLICATION_DESCRIPTION "Interactive 3D visualiser of the Solar System and the universe\nFly around the Sun, planets, moons, comets and asteroids, the nearby stars and\nthe galaxies, rendered with OpenGL or Vulkan by the Dahlia graphics engine.")
+
+set(CPACK_DEBIAN_DATA_PACKAGE_NAME space-visualiser-data)
+set(CPACK_DEBIAN_DATA_PACKAGE_SECTION science)
+set(CPACK_DEBIAN_DATA_PACKAGE_ARCHITECTURE all)
+set(CPACK_DEBIAN_DATA_DESCRIPTION "Space Visualiser: textures and catalogues\nThe planet textures and the star, galaxy, nebula and pulsar catalogues used by\nSpace Visualiser.")
+
+include(CPack)

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Space Visualiser
+Comment=Explore the Solar System, the stars and the galaxies
+Exec=SV
+Icon=space-visualiser
+Terminal=false
+Categories=Education;Science;Astronomy;

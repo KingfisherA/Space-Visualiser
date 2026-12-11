@@ -103,6 +103,12 @@ include(SVEmbedFile)
 
 add_subdirectory(src/SV SV)
 
+# ---- Packaging ------------------------------------------------------------------------------------
+# Linux: install rules and Debian packages (cmake --build <build> --target package)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND PROJECT_IS_TOP_LEVEL)
+  include(SVPackaging)
+endif()
+
 # ---- Tests ----------------------------------------------------------------------------------------
 #   cmake --build build --target SVTests && ctest --test-dir build
 option(SV_BUILD_TESTS "Build Space Visualiser's tests" ${PROJECT_IS_TOP_LEVEL})
