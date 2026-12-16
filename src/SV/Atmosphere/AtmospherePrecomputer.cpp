@@ -1,12 +1,18 @@
 #include "AtmospherePrecomputer.hpp"
 
+#include <array>
 #include <cassert>
 #include <cmath>
+#include <cstring>
+#include <fstream>
 #include <string>
+#include <string_view>
+#include <system_error>
 
 #include "Dahlia/Graphics/BindGroup.h"
 #include "Dahlia/Graphics/Buffer.h"
 #include "Dahlia/Graphics/CommandList.h"
+#include "Dahlia/Graphics/FormatConversion.h"
 #include "Dahlia/Graphics/Framebuffer.h"
 #include "Dahlia/Graphics/GraphicsPipeline.h"
 #include "Dahlia/Graphics/Texture.h"
@@ -636,6 +642,177 @@ namespace SV::Atmosphere
 
 		precomputed = true;
 	}
+
+#pragma region Cache
+
+	namespace
+	{
+		std::filesystem::path& CacheDirectory()
+		{
+			static std::filesystem::path directory;
+			return directory;
+		}
+
+		// The cache file's layout: this header, then the transmittance, scattering and irradiance
+		// textures' texels, as Texture::ReadData gives them (in the order UpdateData takes them)
+		struct CacheHeader
+		{
+			char magic[8] = { 'S', 'V', 'A', 'T', 'M', 'O', 'S', '\0' };
+			uint32_t version = 1; // Of this layout
+			uint32_t texelSize = 0;
+			uint64_t key = 0;
+		};
+
+		// The shaders PrecomputeTextures runs
+		constexpr std::array<std::string_view, 7> PRECOMPUTE_SHADERS = {
+			"Fullscreen.vert", "Transmittance.frag", "DirectIrradiance.frag", "SingleScattering.frag",
+			"ScatteringDensity.frag", "IndirectIrradiance.frag", "MultipleScattering.frag" };
+
+		// 64 bit FNV-1a
+		class Hash
+		{
+		public:
+			void Add(const void* data, const size_t size)
+			{
+				const auto* bytes = static_cast<const unsigned char*>(data);
+				for (size_t i = 0; i < size; i++)
+				{
+					value ^= bytes[i];
+					value *= 0x100000001b3ull;
+				}
+			}
+			template <typename T>
+			void Add(const T& value) { Add(&value, sizeof(T)); }
+			[[nodiscard]] uint64_t Get() const { return value; }
+
+		private:
+			uint64_t value = 0xcbf29ce484222325ull;
+		};
+
+		size_t TexelSize() { return DH::FormatByteSize(DH::TextureStorageFormat(PRECOMPUTE_FORMAT)); }
+		size_t TexelCount2D(const int width, const int height) { return (size_t)width * (size_t)height; }
+		const size_t TRANSMITTANCE_TEXELS = TexelCount2D(TRANSMITTANCE_TEXTURE_WIDTH, TRANSMITTANCE_TEXTURE_HEIGHT);
+		const size_t SCATTERING_TEXELS = (size_t)SCATTERING_TEXTURE_WIDTH * SCATTERING_TEXTURE_HEIGHT * SCATTERING_TEXTURE_DEPTH;
+		const size_t IRRADIANCE_TEXELS = TexelCount2D(IRRADIANCE_TEXTURE_WIDTH, IRRADIANCE_TEXTURE_HEIGHT);
+
+		// Texture2D::ReadData gives a render target's rows as rendered, top row first, which on
+		// OpenGL (whose images start at the bottom) is the reverse of the order UpdateData takes
+		// them in: put them back in that order
+		void ReadInUploadOrder(DH::Texture2D& texture, unsigned char* destination)
+		{
+			texture.ReadData(destination);
+			if (DH::GPUContext::GetAPI() != DH::GraphicsAPI::OpenGL || texture.GetUsage() == DH::TextureUsage::Sampled)
+				return;
+			const size_t rowSize = texture.GetWidth() * TexelSize();
+			std::vector<unsigned char> row(rowSize);
+			for (size_t y = 0; y < texture.GetHeight() / 2; y++)
+			{
+				unsigned char* top = destination + y * rowSize;
+				unsigned char* bottom = destination + (texture.GetHeight() - 1 - y) * rowSize;
+				std::memcpy(row.data(), top, rowSize);
+				std::memcpy(top, bottom, rowSize);
+				std::memcpy(bottom, row.data(), rowSize);
+			}
+		}
+	}
+
+	void SetCacheDirectory(const std::filesystem::path& directory) { CacheDirectory() = directory; }
+	const std::filesystem::path& GetCacheDirectory() { return CacheDirectory(); }
+
+	uint64_t AtmospherePrecomputer::GetCacheKey(const unsigned int numScatteringOrders) const
+	{
+		Hash hash;
+		hash.Add(CacheHeader{}.version);
+		const AtmosphereUniforms uniforms = PackUniforms(processedData);
+		hash.Add(uniforms);
+		hash.Add(numScatteringOrders);
+		hash.Add(PRECOMPUTE_FORMAT);
+		for (const int size : { TRANSMITTANCE_TEXTURE_WIDTH, TRANSMITTANCE_TEXTURE_HEIGHT, SCATTERING_TEXTURE_R_SIZE,
+								SCATTERING_TEXTURE_MU_SIZE, SCATTERING_TEXTURE_MU_S_SIZE, SCATTERING_TEXTURE_NU_SIZE,
+								IRRADIANCE_TEXTURE_WIDTH, IRRADIANCE_TEXTURE_HEIGHT })
+			hash.Add(size);
+		for (const std::string_view shader : PRECOMPUTE_SHADERS)
+		{
+			const std::span<const uint32_t> spirv = Shaders::GetSpirv(shader);
+			hash.Add(spirv.data(), spirv.size_bytes());
+		}
+		return hash.Get();
+	}
+
+	bool AtmospherePrecomputer::LoadTextures(const std::filesystem::path& file, const uint64_t key)
+	{
+		std::ifstream stream(file, std::ios::binary);
+		if (!stream)
+			return false;
+		CacheHeader header;
+		const CacheHeader expected{ .texelSize = (uint32_t)TexelSize(), .key = key };
+		if (!stream.read(reinterpret_cast<char*>(&header), sizeof(header)) ||
+			std::memcmp(header.magic, expected.magic, sizeof(header.magic)) != 0 || header.version != expected.version ||
+			header.texelSize != expected.texelSize || header.key != key)
+			return false;
+
+		std::vector<unsigned char> texels((TRANSMITTANCE_TEXELS + SCATTERING_TEXELS + IRRADIANCE_TEXELS) * TexelSize());
+		if (!stream.read(reinterpret_cast<char*>(texels.data()), (std::streamsize)texels.size()) || stream.peek() != EOF)
+			return false;
+
+		const unsigned char* transmittance = texels.data();
+		const unsigned char* scattering = transmittance + TRANSMITTANCE_TEXELS * TexelSize();
+		const unsigned char* irradiance = scattering + SCATTERING_TEXELS * TexelSize();
+		if (uniformBuffer == nullptr)
+		{
+			const AtmosphereUniforms uniforms = PackUniforms(processedData);
+			uniformBuffer = DH::Buffer::Create({ sizeof(AtmosphereUniforms), DH::BufferUsage::Uniform, DH::BufferMemory::Static }, &uniforms);
+		}
+		// Only sampled from now on: they are never rendered into again
+		transmittanceTexture = DH::Texture2D::Create({ (size_t)TRANSMITTANCE_TEXTURE_WIDTH, (size_t)TRANSMITTANCE_TEXTURE_HEIGHT },
+													 transmittance, PRECOMPUTE_FORMAT);
+		scatteringTexture = DH::Texture3D::Create({ (size_t)SCATTERING_TEXTURE_WIDTH, (size_t)SCATTERING_TEXTURE_HEIGHT,
+													(size_t)SCATTERING_TEXTURE_DEPTH }, scattering, PRECOMPUTE_FORMAT);
+		irradianceTexture = DH::Texture2D::Create({ (size_t)IRRADIANCE_TEXTURE_WIDTH, (size_t)IRRADIANCE_TEXTURE_HEIGHT },
+												  irradiance, PRECOMPUTE_FORMAT);
+		precomputed = true;
+		return true;
+	}
+
+	bool AtmospherePrecomputer::SaveTextures(const std::filesystem::path& file, const uint64_t key) const
+	{
+		if (!precomputed)
+			return false;
+		EnsureTargets();
+		std::vector<unsigned char> texels((TRANSMITTANCE_TEXELS + SCATTERING_TEXELS + IRRADIANCE_TEXELS) * TexelSize());
+		unsigned char* transmittance = texels.data();
+		unsigned char* scattering = transmittance + TRANSMITTANCE_TEXELS * TexelSize();
+		unsigned char* irradiance = scattering + SCATTERING_TEXELS * TexelSize();
+		ReadInUploadOrder(*transmittanceTexture, transmittance);
+		scatteringTexture->ReadData(scattering);
+		ReadInUploadOrder(*irradianceTexture, irradiance);
+
+		// Written beside it, then moved into place
+		std::error_code error;
+		std::filesystem::create_directories(file.parent_path(), error);
+		std::filesystem::path temporary = file;
+		temporary += ".part";
+		{
+			std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
+			const CacheHeader header{ .texelSize = (uint32_t)TexelSize(), .key = key };
+			if (!stream.write(reinterpret_cast<const char*>(&header), sizeof(header)) ||
+				!stream.write(reinterpret_cast<const char*>(texels.data()), (std::streamsize)texels.size()))
+			{
+				stream.close();
+				std::filesystem::remove(temporary, error);
+				return false;
+			}
+		}
+		std::filesystem::rename(temporary, file, error);
+		if (error)
+		{
+			std::filesystem::remove(temporary, error);
+			return false;
+		}
+		return true;
+	}
+
+#pragma endregion
 
 	void AtmospherePrecomputer::ReleasePrecomputeResources()
 	{

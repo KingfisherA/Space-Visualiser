@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <limits>
@@ -522,6 +523,12 @@ namespace SV
 
 		LoadStage loadStage = LoadStage::Start;
 		uRef<SplashScreen> splashScreen;
+		// When loading started, and the frames until the atmospheres are ready (precomputed in, or
+		// loaded from the cache in, the Precompute frame; the next frame's PlanetRenderer::Prepare
+		// waits for the GPU to finish a precomputation), when that is logged
+		std::chrono::steady_clock::time_point loadStartTime = std::chrono::steady_clock::now();
+		int framesUntilAtmospheresReady = 0;
+		void LogLoadTime(const char* what) const;
 
 		// ImGui keeps a pointer to the path of its settings file
 		std::string imguiIniPath;

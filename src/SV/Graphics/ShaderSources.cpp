@@ -228,13 +228,17 @@ namespace
 
 namespace SV::Shaders
 {
-	sRef<DH::ShaderModule> Create(const std::string_view name)
+	std::span<const uint32_t> GetSpirv(const std::string_view name)
 	{
 		const auto it = kShaders.find(name);
 		if (it == kShaders.end())
 			throw std::invalid_argument("Unknown shader: " + std::string(name));
+		return it->second;
+	}
 
+	sRef<DH::ShaderModule> Create(const std::string_view name)
+	{
 		const DH::ShaderStage stage = name.ends_with(".vert") ? DH::ShaderStage::Vertex : DH::ShaderStage::Fragment;
-		return DH::ShaderModule::Create(stage, it->second);
+		return DH::ShaderModule::Create(stage, GetSpirv(name));
 	}
 }

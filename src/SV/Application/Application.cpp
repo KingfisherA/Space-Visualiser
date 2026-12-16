@@ -580,12 +580,14 @@ void Application::OnRender(DH::CommandList &cmd) {
     return;
   case LoadStage::CreateScene:
     CreateScene();
+    LogLoadTime("Created the scene");
     loadStage = LoadStage::Precompute;
     ClearViewport(cmd);
     return;
   case LoadStage::Precompute:
     // PlanetRenderer::Prepare precomputes the atmospheres in this frame
     loadStage = LoadStage::LoadTextures;
+    framesUntilAtmospheresReady = 2;
     break;
   default:
     break;
@@ -668,12 +670,15 @@ void Application::OnRender(DH::CommandList &cmd) {
 
   // Atmosphere precomputation and texture uploads happen outside the scene pass
   planetRenderer->Prepare(cmd);
+  if (framesUntilAtmospheresReady > 0 && --framesUntilAtmospheresReady == 0)
+    LogLoadTime("Prepared the atmospheres");
 
   // The universe behind the solar system (once its catalogues have loaded)
   if (catalogue == nullptr && pendingCatalogue.valid() &&
       pendingCatalogue.wait_for(std::chrono::seconds(0)) ==
           std::future_status::ready) {
     catalogue = umake<Catalogue>(pendingCatalogue.get());
+    LogLoadTime("Loaded the catalogues");
     for (const std::string &line : catalogue->report)
       std::cout << "Catalogue: " << line << '\n';
     universeRenderer = umake<UniverseRenderer>(sceneContext, *catalogue);
@@ -998,6 +1003,13 @@ void Application::SetDate(const double daysSinceJ2000) {
   Universe::SetSolarSystemDate(*solarSystem, bodies, days);
 }
 
+void Application::LogLoadTime(const char *what) const {
+  const double seconds = std::chrono::duration<double>(
+                             std::chrono::steady_clock::now() - loadStartTime)
+                             .count();
+  std::printf("[SV] %s: %.2f s after starting\n", what, seconds);
+}
+
 void Application::DrawSplashScreen() {
   // Progress through the loading steps, the textures taking the most time
   float progress = 0.0f;
@@ -1024,6 +1036,7 @@ void Application::DrawSplashScreen() {
         splashScreen->GetAge() >= MAX_SPLASH_SECONDS) {
       splashScreen->Dismiss();
       loadStage = LoadStage::Loaded;
+      LogLoadTime(maps.loaded == maps.total ? "Loaded the textures" : "Stopped waiting for the textures");
     }
     break;
   }

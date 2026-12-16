@@ -57,6 +57,12 @@ The test scenes (a galaxy, black hole, pulsar, nebula or star system alone) and 
 renderer details are in the Developer window (Menu > Developer, or `` ` ``). A splash screen shows
 loading progress while the atmospheres are precomputed and the textures load.
 
+The atmospheres are precomputed the first time Space Visualiser runs, and kept in the system's cache
+folder (`~/Library/Caches/Space Visualiser` on macOS, `%LOCALAPPDATA%\Space Visualiser\Cache` on
+Windows, `~/.cache/space-visualiser` on Linux, about 85 MB), so later starts load them instead.
+They are precomputed again whenever an atmosphere or the shaders that precompute it change. Run with
+`--no-cache` to precompute them every time, or empty the cache from Developer > Renderer.
+
 Rendering is done by [Dahlia](https://github.com/KingfisherA/GraphicsEngine), which provides Metal,
 Vulkan and OpenGL 4.1 backends. Metal is the default on macOS, and OpenGL 4.1 elsewhere.
 
@@ -311,8 +317,8 @@ DLLs next to `SV.exe`: OpenGL then runs on llvmpipe, and Vulkan on lavapipe (reg
 `SV.exe` and `SVTests.exe` on every build.
 
 Rendering on the CPU is slow. On llvmpipe or lavapipe, the atmospheres are precomputed with single
-scattering only (the console says so), and airless bodies' vacuums aren't precomputed, so loading
-takes about 20 seconds instead of many minutes.
+scattering only (the console says so), so loading takes about 20 seconds instead of many minutes
+(and the next start, with the atmospheres cached, much less).
 
 #### Installers
 
@@ -366,8 +372,8 @@ ctest --test-dir build            # or build/SVTests/SVTests [part of a test's n
 The tests cover what needs no window or graphics device: the planets' orbits and rotation against
 known dates (equinoxes, solstices, JPL Horizons positions), the gravity simulation, the stars'
 proper motions, the spacecraft's paths (Voyager 2 at Neptune), the event finder (eclipses and
-transits on their dates), the calendar, the settings file, the search and the choice of texture
-files. Configure with `-DSV_BUILD_TESTS=OFF` to leave them out.
+transits on their dates), the calendar, the settings file, the search, the choice of texture
+files and the atmosphere cache's keys. Configure with `-DSV_BUILD_TESTS=OFF` to leave them out.
 
 ### macOS app bundle
 

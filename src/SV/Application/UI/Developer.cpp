@@ -33,6 +33,7 @@
 #include "Dahlia/Maths/Maths.h"
 #include "Dahlia/Platform/GPUContext.h"
 #include "SV/Application/SplashScreen.hpp"
+#include "SV/Atmosphere/AtmospherePrecomputer.hpp"
 #include "SV/Graphics/AsyncTexture.hpp"
 #include "SV/Graphics/DisplaySettings.hpp"
 #include "SV/Graphics/ShaderSources.hpp"
@@ -736,6 +737,22 @@ void Application::RenderDeveloperWindow() {
     ImGui::Text("Viewport: %zu x %zu", mViewportFramebuffer->GetWidth(),
                 mViewportFramebuffer->GetHeight());
     ImGui::Checkbox("ImGui metrics", &showImGuiMetrics);
+
+    // The precomputed atmospheres, kept between runs: emptied, they are
+    // precomputed again at the next start
+    const std::filesystem::path &cache = Atmosphere::GetCacheDirectory();
+    if (cache.empty()) {
+      ImGui::TextDisabled("Atmosphere cache: off");
+    } else {
+      ImGui::TextWrapped("Atmosphere cache: %s", cache.string().c_str());
+      if (ImGui::Button("Clear the cache")) {
+        std::error_code error;
+        std::filesystem::remove_all(cache, error);
+        ShowToast(error ? "Couldn't clear the cache: " + error.message()
+                        : "Cleared the cache: the atmospheres will be "
+                          "precomputed at the next start");
+      }
+    }
   }
   ImGui::End();
 }

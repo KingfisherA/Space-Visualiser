@@ -4,11 +4,12 @@
 #             them (build/SVTests/SVTests Orbit)
 #
 # They test what needs no window or graphics device: the orbits, the dates, the settings file,
-# the search and the choice of texture files.
+# the search, the choice of texture files and the atmosphere cache's keys.
 
 add_executable(SVTests
   Test.hpp
   main.cpp
+  AtmosphereTests.cpp
   CatalogueTests.cpp
   DateTests.cpp
   EventTests.cpp

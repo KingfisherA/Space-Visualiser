@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <cstdint>
 #include <map>
 #include <unordered_map>
 #include <vector>
@@ -315,7 +316,14 @@ namespace SV
 			sRef<DH::BindGroup> group;
 		};
 		std::map<std::vector<float>, PlanetGroup> planetGroups;
-		// Precomputers whose temporary resources can be freed once their commands have run
-		std::vector<sRef<SV::Atmosphere::AtmospherePrecomputer>> finishedPrecomputers;
+		// Precomputers whose temporary resources can be freed once their commands have run, and
+		// whether to cache what they precomputed (under `cacheKey`) once it has
+		struct FinishedPrecomputer
+		{
+			sRef<SV::Atmosphere::AtmospherePrecomputer> precomputer;
+			bool cache = false;
+			uint64_t cacheKey = 0;
+		};
+		std::vector<FinishedPrecomputer> finishedPrecomputers;
 	};
 }
