@@ -67,6 +67,10 @@ The test scenes (a galaxy, black hole, pulsar, nebula or star system alone) and 
 renderer details are in the Developer window (Menu > Developer, or `` ` ``). A splash screen shows
 loading progress while the atmospheres are precomputed and the textures load.
 
+Developer > Performance times each part of a frame on the GPU (on Metal, Vulkan and OpenGL) and on
+the CPU, with the frame time and its 1% low, and copies the figures as CSV. On Apple GPUs, passes
+overlap, so each pass is given the time from when the one before it finished.
+
 The atmospheres are precomputed the first time Space Visualiser runs, and kept in the system's cache
 folder (`~/Library/Caches/Space Visualiser` on macOS, `%LOCALAPPDATA%\Space Visualiser\Cache` on
 Windows, `~/.cache/space-visualiser` on Linux, about 85 MB), so later starts load them instead.
@@ -529,6 +533,7 @@ through the interface (`src/SV/Application/DebugHooks.hpp` has the details):
 | `SV_UI=<list>`                     | With windows open (settings, help, browse, developer, events, tonight, hidden, search=<text>) |
 | `SV_TOUR=<index>`                  | Playing a tour                                                |
 | `SV_SCREENSHOT=<seconds>`          | Saving a screenshot this long after loading                   |
+| `SV_PROFILE=<seconds>`             | Profiling, printing the frame's times as CSV after this long  |
 
 For example, `SV_START=Moon SV_DATE="2026-08-12 17:30" SV_PAUSE=1 ./build/SV/SV`.
 

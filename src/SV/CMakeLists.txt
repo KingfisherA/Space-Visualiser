@@ -48,6 +48,8 @@ add_library(SVLib STATIC
   Graphics/DisplaySettings.hpp
   Graphics/ModalPipeline.cpp
   Graphics/ModalPipeline.hpp
+  Graphics/Profiler.cpp
+  Graphics/Profiler.hpp
   Graphics/NoiseVolume.cpp
   Graphics/NoiseVolume.hpp
   Graphics/Resolutions.cpp
@@ -147,8 +149,11 @@ dahlia_compile_shaders(SVLib
     ${SV_SHADER_DIR}/Planet.frag
     ${SV_SHADER_DIR}/GalaxyGlow.vert
     ${SV_SHADER_DIR}/GalaxyGlow.frag
+    ${SV_SHADER_DIR}/GalaxyGlowSky.frag
+    ${SV_SHADER_DIR}/GalaxyGlowCached.frag
     ${SV_SHADER_DIR}/GalaxyStars.vert
     ${SV_SHADER_DIR}/GalaxyStars.frag
+    ${SV_SHADER_DIR}/GalaxyStarsExtinction.frag
     ${SV_SHADER_DIR}/GalaxyComposite.frag
     ${SV_SHADER_DIR}/CompactObject.frag
     ${SV_SHADER_DIR}/SkyBake.frag

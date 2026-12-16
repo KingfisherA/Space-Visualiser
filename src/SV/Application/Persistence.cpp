@@ -166,6 +166,7 @@ namespace SV
 			UniverseRenderer& universe = *universeRenderer;
 			Bool("universe.stars", &universe.showStars);
 			Bool("universe.milkyWay", &universe.showMilkyWay);
+			Bool("universe.cacheMilkyWay", &universe.cacheMilkyWay);
 			Bool("universe.galaxies", &universe.showGalaxies);
 			Bool("universe.nebulae", &universe.showNebulae);
 			Bool("universe.neutronStars", &universe.showNeutronStars);

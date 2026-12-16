@@ -40,6 +40,7 @@
 #include "SV/Application/SplashScreen.hpp"
 #include "SV/Graphics/AsyncTexture.hpp"
 #include "SV/Graphics/DisplaySettings.hpp"
+#include "SV/Graphics/Profiler.hpp"
 #include "SV/Graphics/ShaderSources.hpp"
 #include "SV/Platform/Trackpad.hpp"
 #include "SV/Universe/CompactObject.hpp"
@@ -616,6 +617,7 @@ namespace SV
 
 	void Application::OnRender(DH::CommandList& cmd)
 	{
+		GetProfiler().BeginFrame(mDeltaTime * 1000.0);
 		if (splashScreen != nullptr)
 		{
 			splashScreen->Update(mDeltaTime);
@@ -664,6 +666,26 @@ namespace SV
 				screenshotRequested = true;
 			}
 		}
+		// Profile for this many seconds after loading (and one to settle), then print it (a debug
+		// hook)
+		if (const std::optional<double> seconds = GetDebugHooks().profileFor)
+		{
+			static double loadedAt = -1.0;
+			static bool printed = false;
+			if (loadStage == LoadStage::Loaded && loadedAt < 0.0)
+				loadedAt = ImGui::GetTime();
+			if (loadedAt >= 0.0 && !printed)
+			{
+				const double since = ImGui::GetTime() - loadedAt;
+				if (since > 1.0 && !GetProfiler().IsEnabled())
+					GetProfiler().SetEnabled(true);
+				if (since > 1.0 + *seconds)
+				{
+					printed = true;
+					std::cout << "[SV] Profile:\n" << GetProfiler().ToCsv() << std::flush;
+				}
+			}
+		}
 		if (screenshotRequested)
 		{
 			screenshotRequested = false;
@@ -679,8 +701,11 @@ namespace SV
 		// The simulation first, so the camera follows a body to where it is this
 		// frame
 		if (!paused)
+		{
+			const CpuScope scope("Simulation");
 			solarSystem->Update(frameTime * timeDirection * daysPerSecond *
 								SECONDS_PER_DAY);
+		}
 		if (sceneMode == SceneMode::Stars)
 			starSystemRenderer->Update(frameTime);
 		UpdateCamera(deltaTime);
@@ -688,6 +713,7 @@ namespace SV
 		if (sceneMode == SceneMode::SolarSystem)
 		{
 			solarSystem->SetRenderOrigin(cameraOrigin);
+			const CpuScope scope("Orbit lines");
 			UpdateOrbitLines();
 		}
 		UpdateProjectionMatrix();
@@ -712,21 +738,25 @@ namespace SV
 								  (float)GetDisplaySettings().toneMap);
 		if (sceneMode == SceneMode::Galaxy)
 		{
+			const GpuScope scope(cmd, "Galaxy test");
 			RenderGalaxyTest(cmd, frame);
 			return;
 		}
 		if (sceneMode == SceneMode::BlackHole || sceneMode == SceneMode::Pulsar)
 		{
+			const GpuScope scope(cmd, "Compact object test");
 			RenderCompactObjectTest(cmd, frame, frameTime);
 			return;
 		}
 		if (sceneMode == SceneMode::Nebula)
 		{
+			const GpuScope scope(cmd, "Nebula test");
 			RenderNebulaTest(cmd, frame, frameTime);
 			return;
 		}
 		if (sceneMode == SceneMode::Stars)
 		{
+			const GpuScope scope(cmd, "Star test");
 			RenderStarTest(cmd, frame);
 			return;
 		}
@@ -734,7 +764,10 @@ namespace SV
 		frameUniformBuffer->Update(&frame, sizeof(frame));
 
 		// Atmosphere precomputation and texture uploads happen outside the scene pass
-		planetRenderer->Prepare(cmd);
+		{
+			const GpuScope scope(cmd, "Atmospheres and uploads");
+			planetRenderer->Prepare(cmd);
+		}
 		if (framesUntilAtmospheresReady > 0 && --framesUntilAtmospheresReady == 0)
 			LogLoadTime("Prepared the atmospheres");
 
@@ -784,6 +817,7 @@ namespace SV
 				DH::RenderPassDesc linesPass;
 				linesPass.target = mViewportFramebuffer.get();
 				linesPass.colourLoadOp = DH::LoadOp::Load;
+				const GpuScope scope(cmd, "Sky lines");
 				cmd.BeginRenderPass(linesPass);
 				RenderSkyLines(cmd);
 				cmd.EndRenderPass();
@@ -800,6 +834,25 @@ namespace SV
 		pass.clearColour = { 0.0f, 0.0f, 0.0f, 1.0f };
 		// Over the universe
 		pass.colourLoadOp = drawUniverse ? DH::LoadOp::Load : DH::LoadOp::Clear;
+		// Profiling, the pass may be split where its parts are drawn, so each is timed (each part
+		// loading what the last stored: not with a multisampled viewport, whose depth isn't kept)
+		const bool split = GetProfiler().IsEnabled() && profileSceneParts &&
+						   !mViewportFramebuffer->IsMultisampled();
+		std::optional<GpuScope> part;
+		part.emplace(cmd, split ? "Sky lines and grid" : "Solar system");
+		auto Part = [&](const char* name)
+		{
+			if (!split)
+				return;
+			cmd.EndRenderPass();
+			part.reset();
+			part.emplace(cmd, name);
+			DH::RenderPassDesc next = pass;
+			next.colourLoadOp = DH::LoadOp::Load;
+			next.depthLoadOp = DH::LoadOp::Load;
+			cmd.BeginRenderPass(next);
+			cmd.BindGroup(0, *sceneContext.frameGroup);
+		};
 		cmd.BeginRenderPass(pass);
 
 		// (Before the frame uniforms are bound: the sky's lines need none)
@@ -813,6 +866,7 @@ namespace SV
 		// composites correctly
 		// (In points: the smallest discs drawn look the same at any pixel scale)
 		const float pixelAngle = GetPointAngle(glm::radians(FOV));
+		Part("Planets, moons and the Sun");
 		auto RenderPlanets = [&]()
 		{
 			planetRenderer->Render(cmd, polygonMode, cameraPosition, pixelAngle);
@@ -832,6 +886,7 @@ namespace SV
 		}
 
 		// Over the bodies, so those in front of them hide them
+		Part("Orbits, asteroids, comets and spacecraft");
 		if (showOrbits)
 			orbitRenderer->Render(cmd, orbitLines, cameraOrigin);
 		if (showSmallBodies && smallBodyRenderer != nullptr)
@@ -884,6 +939,7 @@ namespace SV
 		const float flareIntensity = starRenderer->flareIntensity;
 		if (drawUniverse)
 			starRenderer->flareIntensity *= 1.0f - universeView.sunVisibility;
+		Part("The Sun's glare");
 		starRenderer->RenderFlares(cmd,
 								   FlareView{ viewProjection, cameraPosition,
 											  projectionMatrix[1][1], viewportSize },
@@ -891,6 +947,7 @@ namespace SV
 		starRenderer->flareIntensity = flareIntensity;
 
 		cmd.EndRenderPass();
+		part.reset();
 	}
 
 	void Application::UpdateExposureAdaptation(const float deltaTime)

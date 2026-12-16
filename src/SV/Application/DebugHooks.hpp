@@ -20,9 +20,11 @@ namespace SV
 	//   SV_STAR_VIEW=<index>     Show the stars' surfaces this way (StarSurfaceView)
 	//   SV_SKY_GRID=<index>      Show the constellations and this sky grid (SkyGrid)
 	//   SV_UI=<list>             Open windows: a comma separated list of settings, help, browse,
-	//                            developer, events, hidden, or search=<text>
+	//                            developer, events, tonight, hidden, or search=<text>
 	//   SV_TOUR=<index>          Start playing this tour
 	//   SV_SCREENSHOT=<seconds>  Save a screenshot this long after loading
+	//   SV_PROFILE=<seconds>     Profile for this long after loading (and a second to settle), then
+	//                            print the timings as CSV
 	struct DebugHooks
 	{
 		std::optional<std::string> start;
@@ -34,6 +36,7 @@ namespace SV
 		std::optional<int> galaxy, compact, stars, starView, skyGrid, tour;
 		std::optional<std::string> ui;
 		std::optional<double> screenshotAfter;
+		std::optional<double> profileFor;
 
 		// Whether the interface list (SV_UI) has an entry
 		[[nodiscard]] bool HasUi(const char* entry) const;

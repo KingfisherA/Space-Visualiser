@@ -21,6 +21,7 @@
 #include "SV/Application/UI/HudInternal.hpp"
 #include "SV/Application/SplashScreen.hpp"
 #include "SV/Graphics/DisplaySettings.hpp"
+#include "SV/Graphics/Profiler.hpp"
 #include "SV/UI/Icons.hpp"
 #include "SV/UI/Theme.hpp"
 #include "SV/UI/Widgets.hpp"
@@ -554,6 +555,7 @@ namespace SV
 
 	void Application::OnImGuiRender()
 	{
+		const CpuScope scope("Interface");
 		UpdateWindowMode();
 
 		// The scene's interface, once the scene has been rendered

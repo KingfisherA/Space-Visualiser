@@ -48,6 +48,7 @@
 #include "SV/Universe/StarSystem.hpp"
 
 #include "SV/Application/ApplicationInternal.hpp"
+#include "SV/Graphics/Profiler.hpp"
 #include "SV/UI/Icons.hpp"
 #include "SV/UI/Theme.hpp"
 #include "SV/UI/Widgets.hpp"
@@ -763,6 +764,9 @@ namespace SV
 		if (sceneMode == SceneMode::Stars)
 			RenderStarControls();
 
+		if (ImGui::CollapsingHeader("Performance"))
+			RenderPerformance();
+
 		if (ImGui::CollapsingHeader("Camera"))
 			RenderCameraReadout();
 
@@ -866,5 +870,90 @@ namespace SV
 				GoToOverview();
 			}
 		}
+	}
+	void Application::RenderPerformance()
+	{
+		Profiler& profiler = GetProfiler();
+		bool profiling = profiler.IsEnabled();
+		const bool supported = DH::GPUContext::Get()->SupportsGPUTiming();
+		if (ImGui::Checkbox("Profile", &profiling))
+			profiler.SetEnabled(profiling);
+		ImGui::SetItemTooltip("Times each part of the frame on the CPU and%s the GPU",
+							  supported ? "" : " (not on this device)");
+		ImGui::SameLine();
+		ImGui::Checkbox("The solar system in parts", &profileSceneParts);
+		if (universeRenderer != nullptr)
+		{
+			ImGui::Checkbox("Keep the Milky Way's glow", &universeRenderer->cacheMilkyWay);
+			ImGui::SetItemTooltip("Draws the Milky Way's glow into a map of the sky while the camera "
+								  "stays put in the galaxy, and looks it up rather than marching "
+								  "its rays every frame");
+		}
+		ImGui::SetItemTooltip("Splits the solar system's render pass where its parts are drawn, so "
+							  "each is timed on the GPU (costing a little itself)");
+		if (!profiling)
+			return;
+		ImGui::SameLine();
+		if (ImGui::SmallButton("Reset"))
+			profiler.Reset();
+		ImGui::SameLine();
+		if (ImGui::SmallButton("Copy CSV"))
+			ImGui::SetClipboardText(profiler.ToCsv().c_str());
+
+		const std::vector<float> times = profiler.GetFrameTimes();
+		const Profiler::Stat& frame = profiler.GetCpuFrame();
+		const Profiler::Stat& gpuFrame = profiler.GetGpuFrame();
+		ImGui::Text("Frame %.2f ms (%.0f fps), 1%% low %.0f fps, worst %.1f ms", frame.average,
+					frame.average > 0.0 ? 1000.0 / frame.average : 0.0, profiler.GetOnePercentLow(),
+					frame.worst);
+		if (!times.empty())
+		{
+			char overlay[32];
+			std::snprintf(overlay, sizeof(overlay), "%.1f ms", times.back());
+			ImGui::PlotLines("##FrameTimes", times.data(), (int)times.size(), 0, overlay, 0.0f,
+							 std::max(33.4f, (float)frame.worst * 1.1f),
+							 ImVec2(ImGui::GetContentRegionAvail().x, 4.0f * ImGui::GetFontSize()));
+		}
+
+		auto Table = [](const char* id, const Profiler::Stat& total,
+						const std::vector<Profiler::Stat>& stats)
+		{
+			if (!ImGui::BeginTable(id, 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
+				return;
+			ImGui::TableSetupColumn("Part", ImGuiTableColumnFlags_WidthStretch, 3.0f);
+			ImGui::TableSetupColumn("Average", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+			ImGui::TableSetupColumn("Worst", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+			ImGui::TableHeadersRow();
+			auto Row = [](const Profiler::Stat& stat, const bool bold)
+			{
+				ImGui::TableNextRow();
+				ImGui::TableNextColumn();
+				if (bold)
+					ImGui::TextUnformatted(stat.name.c_str());
+				else
+					ImGui::Text("  %s", stat.name.c_str());
+				ImGui::TableNextColumn();
+				ImGui::Text("%.2f ms", stat.average);
+				ImGui::TableNextColumn();
+				ImGui::TextDisabled("%.2f ms", stat.worst);
+			};
+			Row(total, true);
+			double timed = 0.0;
+			for (const Profiler::Stat& stat : stats)
+			{
+				Row(stat, false);
+				timed += stat.average;
+			}
+			ImGui::TableNextRow();
+			ImGui::TableNextColumn();
+			ImGui::TextDisabled("  Other");
+			ImGui::TableNextColumn();
+			ImGui::TextDisabled("%.2f ms", std::max(total.average - timed, 0.0));
+			ImGui::EndTable();
+		};
+		if (supported)
+			Table("##Gpu", gpuFrame, profiler.GetGpu());
+		ImGui::Spacing();
+		Table("##Cpu", frame, profiler.GetCpu());
 	}
 } // namespace SV

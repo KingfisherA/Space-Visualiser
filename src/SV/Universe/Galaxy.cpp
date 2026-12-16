@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <numbers>
 #include <random>
 #include <thread>
@@ -73,6 +74,16 @@ namespace SV
 
 		// The glow is smooth, so it is raymarched at this fraction of the viewport's resolution
 		constexpr float GLOW_RESOLUTION = 0.5f;
+		// The glow's map of the sky (GalaxyView::cacheGlow): about as many texels per radian as the
+		// glow's own pixels (an octahedral map's texels vary in size by about this much), within these
+		// sizes; drawn this many strips a frame; and kept while the camera stays this close (pc) to where
+		// it was drawn from
+		constexpr float SKY_TEXEL_DENSITY = 1.25f;
+		constexpr uint32_t MIN_SKY_SIZE = 512, MAX_SKY_SIZE = 2048;
+		constexpr uint32_t SKY_STRIPS = 32;
+		constexpr float SKY_CAMERA_TOLERANCE = 0.1f;
+		// The stars' texel rows (mirrored in Shaders/GalaxyStars.vert)
+		constexpr uint32_t STAR_TEXTURE_WIDTH = 1024;
 		constexpr DH::Format HDR_FORMAT = DH::Format::RGBA16F;
 
 		// The nebulae's colour: H-alpha red with a little H-beta and [O III]
@@ -365,6 +376,28 @@ namespace SV
 		glowDesc.bindGroupLayouts = { context.frameLayout, galaxyLayout };
 		glowPipeline = DH::GraphicsPipeline::Create(glowDesc);
 
+		// The glow's map of the sky: drawn as the glow is, a strip at a time, then looked up
+		DH::GraphicsPipelineDesc skyDesc = glowDesc;
+		skyDesc.fragmentShader = Shaders::Create("GalaxyGlowSky.frag");
+		skyDesc.pushConstantSize = sizeof(glm::vec4);
+		skyPipeline = DH::GraphicsPipeline::Create(skyDesc);
+		skyLayout = DH::BindGroupLayout::Create({ { 0, DH::ShaderResourceType::CombinedTextureSampler, DH::ShaderStage::Fragment } });
+		DH::GraphicsPipelineDesc lookupDesc = glowDesc;
+		lookupDesc.fragmentShader = Shaders::Create("GalaxyGlowCached.frag");
+		lookupDesc.bindGroupLayouts = { context.frameLayout, skyLayout };
+		skyLookupPipeline = DH::GraphicsPipeline::Create(lookupDesc);
+
+		// The stars' light through the dust: a texel each, from a texture of their positions
+		starDataLayout = DH::BindGroupLayout::Create({ { 0, DH::ShaderResourceType::CombinedTextureSampler, DH::ShaderStage::AllGraphics } });
+		DH::SamplerDesc pointDesc;
+		pointDesc.minFilter = DH::Filter::Nearest;
+		pointDesc.magFilter = DH::Filter::Nearest;
+		pointSampler = DH::Sampler::Create(pointDesc);
+		DH::GraphicsPipelineDesc extinctionDesc = glowDesc;
+		extinctionDesc.fragmentShader = Shaders::Create("GalaxyStarsExtinction.frag");
+		extinctionDesc.bindGroupLayouts = { context.frameLayout, galaxyLayout, starDataLayout };
+		extinctionPipeline = DH::GraphicsPipeline::Create(extinctionDesc);
+
 		// Stars: quads (binding 0) per star (binding 1), adding up their light
 		DH::GraphicsPipelineDesc starDesc;
 		starDesc.vertexShader = Shaders::Create("GalaxyStars.vert");
@@ -378,7 +411,7 @@ namespace SV
 		starDesc.depth = { false, false, DH::CompareOp::Always };
 		starDesc.blend = DH::BlendPreset::AdditiveOne;
 		starDesc.targetLayout = hdrLayout;
-		starDesc.bindGroupLayouts = { context.frameLayout, galaxyLayout };
+		starDesc.bindGroupLayouts = { context.frameLayout, galaxyLayout, starDataLayout };
 		starPipeline = DH::GraphicsPipeline::Create(starDesc);
 
 		// The composite: tone maps the two into the viewport
@@ -657,6 +690,36 @@ namespace SV
 		starCount = stars.size();
 		starBuffer = starCount > 0 ? DH::Buffer::Create({ starCount * sizeof(GalaxyStar), DH::BufferUsage::Vertex, DH::BufferMemory::Static }, stars.data())
 								   : nullptr;
+		extinctionKey.clear();
+		if (starCount == 0)
+			return;
+		const size_t rows = (starCount + STAR_TEXTURE_WIDTH - 1) / STAR_TEXTURE_WIDTH;
+		std::vector<glm::vec4> positions(rows * STAR_TEXTURE_WIDTH, glm::vec4(0.0f));
+		for (size_t i = 0; i < starCount; i++)
+			positions[i] = stars[i].star;
+		starPositions = DH::Texture2D::Create(DH::Dimension2D(STAR_TEXTURE_WIDTH, rows), reinterpret_cast<const unsigned char*>(positions.data()),
+											  DH::Format::RGBA32F);
+		extinctionTarget = DH::Framebuffer::Create(DH::FramebufferSpecification{ STAR_TEXTURE_WIDTH, rows, 1, { DH::FramebufferAttachment(HDR_FORMAT) } });
+		positionsGroup = DH::BindGroup::Create(starDataLayout, { DH::BindGroupEntry::TextureSampler(0, starPositions, pointSampler) });
+		extinctionGroup = DH::BindGroup::Create(starDataLayout, { DH::BindGroupEntry::TextureSampler(0, extinctionTarget->GetAttachmentTexture(0), pointSampler) });
+	}
+
+	void GalaxyRenderer::UpdateExtinction(DH::CommandList& cmd, const std::vector<uint8_t>& key, const glm::vec3& camera)
+	{
+		if (!key.empty() && key == extinctionKey && glm::distance(camera, extinctionCamera) <= SKY_CAMERA_TOLERANCE)
+			return;
+		extinctionKey = key;
+		extinctionCamera = camera;
+		DH::RenderPassDesc pass;
+		pass.target = extinctionTarget.get();
+		pass.depthLoadOp = DH::LoadOp::DontCare;
+		cmd.BeginRenderPass(pass);
+		cmd.BindPipeline(*extinctionPipeline);
+		cmd.BindGroup(0, *context.frameGroup);
+		cmd.BindGroup(1, *galaxyGroup);
+		cmd.BindGroup(2, *positionsGroup);
+		cmd.Draw(3);
+		cmd.EndRenderPass();
 	}
 
 	void GalaxyRenderer::EnsureTargets(const size_t width, const size_t height)
@@ -761,6 +824,33 @@ namespace SV
 		}
 		uniformBuffer->Update(&uniforms, sizeof(uniforms));
 
+		// What the galaxy and the camera were, for the glow's map of the sky and the stars' light through
+		// the dust (the uniforms, less where the galaxy is in render coordinates; empty if unknown)
+		std::vector<uint8_t> key;
+		if (view.cacheGlow)
+		{
+			GalaxyUniforms keyed = uniforms;
+			keyed.centre = glm::vec4(glm::vec3(0.0f), uniforms.centre.w);
+			key.resize(sizeof(keyed));
+			std::memcpy(key.data(), &keyed, sizeof(keyed));
+		}
+
+		// The glow from its map of the sky, once drawn
+		bool fromSky = false;
+		if (view.cacheGlow)
+		{
+			// The map's size: from the angle the glow's pixels span (view.pixelAngle is per point)
+			const float glowPixelAngle = view.pixelAngle / (std::max(GetDisplaySettings().pixelScale, 1e-3f) * targetGlowScale);
+			const float texels = SKY_TEXEL_DENSITY * std::sqrt(4.0f * std::numbers::pi_v<float>) / std::max(glowPixelAngle, 1e-6f);
+			const uint32_t size = std::clamp((uint32_t)std::ceil(texels / 64.0f) * 64u, MIN_SKY_SIZE, MAX_SKY_SIZE);
+			fromSky = UpdateSkyGlow(cmd, key, view.camera - view.centre, size);
+		}
+		else if (skyTarget != nullptr)
+		{
+			skyKey.clear();
+			skyRowsDrawn = 0;
+		}
+
 		DH::RenderPassDesc pass;
 		pass.clearColour = glm::vec4(0.0f);
 		pass.depthLoadOp = DH::LoadOp::DontCare;
@@ -768,13 +858,15 @@ namespace SV
 		// The glow
 		pass.target = glowTarget.get();
 		cmd.BeginRenderPass(pass);
-		cmd.BindPipeline(*glowPipeline);
+		cmd.BindPipeline(fromSky ? *skyLookupPipeline : *glowPipeline);
 		cmd.BindGroup(0, *context.frameGroup);
-		cmd.BindGroup(1, *galaxyGroup);
+		cmd.BindGroup(1, fromSky ? *skyGroup : *galaxyGroup);
 		cmd.Draw(3);
 		cmd.EndRenderPass();
 
 		// The stars
+		if (starBuffer != nullptr)
+			UpdateExtinction(cmd, key, view.camera - view.centre);
 		pass.target = starTarget.get();
 		cmd.BeginRenderPass(pass);
 		if (starBuffer != nullptr)
@@ -782,10 +874,54 @@ namespace SV
 			cmd.BindPipeline(*starPipeline);
 			cmd.BindGroup(0, *context.frameGroup);
 			cmd.BindGroup(1, *galaxyGroup);
+			cmd.BindGroup(2, *extinctionGroup);
 			cmd.BindVertexBuffer(1, *starBuffer);
 			quadMesh->Draw(cmd, (uint32_t)starCount);
 		}
 		cmd.EndRenderPass();
+	}
+
+	bool GalaxyRenderer::UpdateSkyGlow(DH::CommandList& cmd, std::vector<uint8_t> key, const glm::vec3& camera, const uint32_t size)
+	{
+		// Moved, or changed: start again once it holds still
+		key.resize(key.size() + sizeof(size));
+		std::memcpy(key.data() + key.size() - sizeof(size), &size, sizeof(size));
+		if (key != skyKey || glm::distance(camera, skyCamera) > SKY_CAMERA_TOLERANCE)
+		{
+			skyKey = std::move(key);
+			skyCamera = camera;
+			skyRowsDrawn = 0;
+			return false;
+		}
+		if (skyRowsDrawn >= size)
+			return true;
+
+		if (skyTarget == nullptr || skyTarget->GetWidth() != size)
+		{
+			// The previous map may still be in use
+			if (skyTarget != nullptr)
+				DH::GPUContext::Get()->WaitIdle();
+			skyTarget = DH::Framebuffer::Create(DH::FramebufferSpecification{ size, size, 1, { DH::FramebufferAttachment(HDR_FORMAT) } });
+			skyGroup = DH::BindGroup::Create(skyLayout, { DH::BindGroupEntry::TextureSampler(0, skyTarget->GetAttachmentTexture(0), context.clampSampler) });
+		}
+		const uint32_t rows = std::min((size + SKY_STRIPS - 1) / SKY_STRIPS, size - skyRowsDrawn);
+		DH::RenderPassDesc pass;
+		pass.target = skyTarget.get();
+		pass.colourLoadOp = skyRowsDrawn == 0 ? DH::LoadOp::Clear : DH::LoadOp::Load;
+		pass.clearColour = glm::vec4(0.0f);
+		pass.depthLoadOp = DH::LoadOp::DontCare;
+		cmd.BeginRenderPass(pass);
+		cmd.SetScissor(glm::ivec4(0, (int)skyRowsDrawn, (int)size, (int)rows));
+		cmd.BindPipeline(*skyPipeline);
+		cmd.BindGroup(0, *context.frameGroup);
+		cmd.BindGroup(1, *galaxyGroup);
+		// The map's size, and the angle its texels span (to widen the companions to)
+		const glm::vec4 map((float)size, std::sqrt(4.0f * std::numbers::pi_v<float>) / (float)size, 0.0f, 0.0f);
+		cmd.PushConstants(map);
+		cmd.Draw(3);
+		cmd.EndRenderPass();
+		skyRowsDrawn += rows;
+		return false;
 	}
 
 	namespace

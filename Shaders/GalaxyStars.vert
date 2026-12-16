@@ -20,27 +20,10 @@ const float EXTENT_SIGMAS = 3.0;
 // Closer stars are drawn as if this far away, and no star is brighter than MAX_RADIANCE
 const float MIN_DISTANCE = 1.0;
 const float MAX_RADIANCE = 2000.0;
-// Samples of the dust between a star and the camera
-const int EXTINCTION_STEPS = 16;
-
-// The fraction of a star's light (by channel) that gets through the dust to the camera
-vec3 Extinction(vec3 star, vec3 camera)
-{
-    vec3 segment = camera - star;
-    float len = length(segment);
-    if (len < 1e-3)
-        return vec3(1.0);
-    vec3 direction = segment / len;
-    float tNear = 0.0, tFar = len;
-    if (!ClipToGalaxy(star, direction, DustHalfThickness(), tNear, tFar))
-        return vec3(1.0);
-
-    float dt = (tFar - tNear) / float(EXTINCTION_STEPS);
-    float density = 0.0;
-    for (int i = 0; i < EXTINCTION_STEPS; i++)
-        density += DustDensity(star + direction * (tNear + (float(i) + 0.5) * dt));
-    return exp(-uGalaxy.dust.x * density * dt * DUST_REDDENING);
-}
+// Each star's light through the dust to the camera (GalaxyStarsExtinction.frag), a texel per star
+layout(set = 2, binding = 0) uniform sampler2D uExtinction;
+// Mirrors STAR_TEXTURE_WIDTH in src/SV/Universe/Galaxy.cpp
+const int STAR_TEXTURE_WIDTH = 1024;
 
 void main()
 {
@@ -55,7 +38,7 @@ void main()
     if (aColour.w < 0.0)
         brightness *= uGalaxy.view.w;
     float peak = aStar.w * brightness / (distance * distance * 6.28318531 * sigma * sigma);
-    vRadiance = min(aColour.rgb * peak, vec3(MAX_RADIANCE)) * Extinction(aStar.xyz, camera - uGalaxy.centre.xyz);
+    vRadiance = min(aColour.rgb * peak, vec3(MAX_RADIANCE)) * texelFetch(uExtinction, ivec2(gl_InstanceIndex % STAR_TEXTURE_WIDTH, gl_InstanceIndex / STAR_TEXTURE_WIDTH), 0).rgb;
     // Not inside the hole (where real stars are drawn instead)
     if (uGalaxy.hole.w > 0.0)
         vRadiance *= smoothstep(0.6 * uGalaxy.hole.w, uGalaxy.hole.w, length(aStar.xyz - uGalaxy.hole.xyz));

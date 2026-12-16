@@ -259,6 +259,8 @@ namespace SV
 		// The tonight tab: what can be seen from the observer's place on the night of the
 		// simulation's date (Application/UI/Tonight.cpp)
 		void RenderTonight();
+		// The developer window's frame timings (Application/UI/Developer.cpp)
+		void RenderPerformance();
 		void RenderTonightPlace();
 		// The tours tab, and the tour playing (Application/UI/Tours.cpp)
 		void RenderTours();
@@ -451,6 +453,8 @@ namespace SV
 		uRef<SpacecraftRenderer> spacecraftRenderer;
 		bool showSpacecraft = true;
 		bool showSatellites = true;
+		// Profiling, time the solar system's pass in parts (see OnRender)
+		bool profileSceneParts = true;
 		// Lines on the sky: the constellations and a coordinate grid, and the constellations' names
 		uRef<SkyLinesRenderer> skyLines;
 		bool showConstellations = false;
