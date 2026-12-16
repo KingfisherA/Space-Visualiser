@@ -49,6 +49,7 @@ add_library(SVLib STATIC
   Graphics/ModalPipeline.cpp
   Graphics/ModalPipeline.hpp
   Graphics/Profiler.cpp
+  Graphics/AdaptiveResolution.cpp
   Graphics/Profiler.hpp
   Graphics/NoiseVolume.cpp
   Graphics/NoiseVolume.hpp

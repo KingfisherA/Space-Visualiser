@@ -11,6 +11,7 @@
 #include <iostream>
 #include <limits>
 #include <system_error>
+#include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -38,6 +39,7 @@
 #include "SV/UI/Theme.hpp"
 #include "SV/UI/Widgets.hpp"
 #include "SV/Application/SplashScreen.hpp"
+#include "SV/Graphics/AdaptiveResolution.hpp"
 #include "SV/Graphics/AsyncTexture.hpp"
 #include "SV/Graphics/DisplaySettings.hpp"
 #include "SV/Graphics/Profiler.hpp"
@@ -615,8 +617,58 @@ namespace SV
 		cmd.EndRenderPass();
 	}
 
+	void Application::PaceFrame()
+	{
+		DisplaySettings& display = GetDisplaySettings();
+		if (display.vsync != mWindow->GetVSync())
+			mWindow->SetVSync(display.vsync);
+
+		// The frame rate cap: each frame starts at least an interval after the last. While
+		// nothing moves (time paused, no input for a few seconds, no travel or tour), at most
+		// IDLE_FRAME_RATE, to save power: what is drawn barely changes.
+		using Clock = std::chrono::steady_clock;
+		constexpr int IDLE_FRAME_RATE = 30;
+		constexpr double IDLE_SECONDS = 3.0;
+		int cap = GetFrameRateCap();
+		const bool idle = display.idleThrottle && loadStage == LoadStage::Loaded && paused &&
+						  !isTravelling && !tour.has_value() && ImGui::GetTime() - lastActivityTime > IDLE_SECONDS;
+		if (idle)
+			cap = cap > 0 ? std::min(cap, IDLE_FRAME_RATE) : IDLE_FRAME_RATE;
+		if (cap > 0)
+		{
+			const auto interval = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1.0 / cap));
+			const auto start = std::max(nextFrameStart, Clock::now());
+			std::this_thread::sleep_until(start);
+			// (Not more than a frame behind, so a slow frame does not let the next few through)
+			nextFrameStart = std::max(start + interval, Clock::now());
+		}
+
+		// The adaptive quality, from the GPU's times (which it times when either needs them)
+		DH::GPUContext* ctx = DH::GPUContext::Get();
+		ctx->SetGPUTimingEnabled(GetProfiler().IsEnabled() || display.adaptiveQuality);
+		const double refresh = std::max(mWindow->GetRefreshRate(), 1.0);
+		const double frameRate = cap > 0 ? std::min((double)cap, refresh) : refresh;
+		const float qualityFactor = VolumetricQualityFactor(GetVolumetricQuality());
+		if (ctx->IsGPUTimingEnabled())
+		{
+			const DH::GPUTimings timings = ctx->GetGPUTimings();
+			adaptiveResolution.Update(display.adaptiveQuality, timings.frame, timings.frameMilliseconds,
+									  1000.0 / frameRate, qualityFactor, display.rayMarched);
+		}
+		else
+		{
+			// No GPU times (OpenGL on macOS): the frames' own
+			adaptiveFrame++;
+			adaptiveResolution.Update(display.adaptiveQuality, adaptiveFrame, mDeltaTime * 1000.0, 1000.0 / frameRate,
+									  qualityFactor, display.rayMarched, false);
+		}
+		display.adaptiveScale = adaptiveResolution.GetScale();
+		display.rayMarched = false;
+	}
+
 	void Application::OnRender(DH::CommandList& cmd)
 	{
+		PaceFrame();
 		GetProfiler().BeginFrame(mDeltaTime * 1000.0);
 		if (splashScreen != nullptr)
 		{
@@ -682,7 +734,9 @@ namespace SV
 				if (since > 1.0 + *seconds)
 				{
 					printed = true;
-					std::cout << "[SV] Profile:\n" << GetProfiler().ToCsv() << std::flush;
+					std::cout << "[SV] Profile:\n" << GetProfiler().ToCsv() << "adaptive,ray march scale,"
+							  << adaptiveResolution.GetScale() << ',' << adaptiveResolution.GetStep() << '\n'
+							  << std::flush;
 				}
 			}
 		}

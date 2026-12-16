@@ -172,8 +172,33 @@ namespace SV
 					"pixels as your display has points (half each way on a Retina "
 					"display). Low and Medium are faster and softer; Ultra and "
 					"Maximum are sharper but much slower (Maximum ray-marches every "
-					"pixel, four times High's work on a Retina display)."))
+					"pixel, four times High's work on a Retina display). With "
+					"Adaptive quality on, this is the most they are drawn at."))
 				display.volumetricQuality = (VolumetricQuality)volumetricQuality;
+			UI::ToggleRow("Adaptive quality", &display.adaptiveQuality,
+						  "Lowers the ray-marched scenes' resolution while frames take "
+						  "longer than the display's refresh (or the frame rate cap), "
+						  "and raises it again when there is time to spare");
+			UI::SectionLabel("FRAME RATE");
+			UI::ToggleRow("V-sync", &display.vsync,
+						  "Waits for the display's refresh to show each frame. Off, "
+						  "frames show as soon as they are drawn (which may tear on "
+						  "some systems).");
+			constexpr int FRAME_RATE_CAPS[] = { 0, 30, 60, 90, 120 };
+			const char* frameRateCaps[] = { "None", "30", "60", "90", "120" };
+			int capItem = 0;
+			for (int i = 0; i < IM_ARRAYSIZE(FRAME_RATE_CAPS); i++)
+				if (FRAME_RATE_CAPS[i] == display.frameRateCap)
+					capItem = i;
+			if (UI::ComboRow("Frame rate cap", &capItem, frameRateCaps,
+							 IM_ARRAYSIZE(frameRateCaps),
+							 "The most frames a second to draw, to save power"))
+				display.frameRateCap = FRAME_RATE_CAPS[capItem];
+			UI::ToggleRow("Battery saver", &display.batterySaver,
+						  "At most 30 frames a second, and volumetric quality Low at most");
+			UI::ToggleRow("Slow down when idle", &display.idleThrottle,
+						  "At most 30 frames a second while time is paused and nothing "
+						  "has moved for a few seconds");
 			UI::SectionLabel("INTERFACE");
 			UI::ToggleRow("Fade when idle", &idleFade,
 						  "Fades the interface while the mouse is still, to see the "
@@ -181,6 +206,9 @@ namespace SV
 			if (ResetButton())
 				ResetSettings({ "toneMap", "autoExposure", "display.windowMode",
 								"display.fullscreenHeight", "display.volumetricQuality",
+								"display.adaptiveQuality", "display.vsync",
+								"display.frameRateCap", "display.batterySaver",
+								"display.idleThrottle",
 								"exposure", "ui.idleFade" });
 			ImGui::EndChild();
 			ImGui::EndTabItem();

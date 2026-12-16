@@ -882,6 +882,8 @@ namespace SV
 							  supported ? "" : " (not on this device)");
 		ImGui::SameLine();
 		ImGui::Checkbox("The solar system in parts", &profileSceneParts);
+		ImGui::SetItemTooltip("Splits the solar system's render pass where its parts are drawn, so "
+							  "each is timed on the GPU (costing a little itself)");
 		if (universeRenderer != nullptr)
 		{
 			ImGui::Checkbox("Keep the Milky Way's glow", &universeRenderer->cacheMilkyWay);
@@ -889,8 +891,12 @@ namespace SV
 								  "stays put in the galaxy, and looks it up rather than marching "
 								  "its rays every frame");
 		}
-		ImGui::SetItemTooltip("Splits the solar system's render pass where its parts are drawn, so "
-							  "each is timed on the GPU (costing a little itself)");
+		const DisplaySettings& display = GetDisplaySettings();
+		ImGui::Text("Adaptive quality: %s, ray marches at %.0f%% (step %d), GPU %.1f ms of %.1f ms",
+					display.adaptiveQuality ? "on" : "off", adaptiveResolution.GetScale() * 100.0f,
+					adaptiveResolution.GetStep(), adaptiveResolution.GetAverage(),
+					1000.0 / std::max(GetFrameRateCap() > 0 ? std::min((double)GetFrameRateCap(), mWindow->GetRefreshRate())
+															 : mWindow->GetRefreshRate(), 1.0));
 		if (!profiling)
 			return;
 		ImGui::SameLine();

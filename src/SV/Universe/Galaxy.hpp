@@ -272,7 +272,7 @@ namespace SV
 
 	private:
 		// (Re)creates the HDR targets and the composite bind group to match the target's size
-		void EnsureTargets(size_t width, size_t height);
+		void EnsureTargets(size_t width, size_t height, bool adaptive);
 		// Draws the next strip of the glow's map of the sky (GalaxyView::cacheGlow) once the camera and
 		// the galaxy are as they were last frame (`key`: the uniforms, less where the galaxy is, and the
 		// camera relative to it); true once the map is whole

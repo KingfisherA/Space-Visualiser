@@ -26,8 +26,7 @@ namespace SV
 		if (on == enabled)
 			return;
 		enabled = on;
-		if (DH::GPUContext::Exists())
-			DH::GPUContext::Get()->SetGPUTimingEnabled(on);
+		// (The application turns the GPU's timing on while this is, each frame)
 		Reset();
 	}
 
@@ -129,7 +128,9 @@ namespace SV
 			csv += line;
 		};
 		Line("cpu", cpuFrame);
-		Line("gpu", gpuFrame);
+		// (Nothing from the GPU when it isn't timed)
+		if (!gpuFrame.recent.empty())
+			Line("gpu", gpuFrame);
 		for (const Stat& stat : gpu)
 			Line("gpu", stat);
 		for (const Stat& stat : cpu)

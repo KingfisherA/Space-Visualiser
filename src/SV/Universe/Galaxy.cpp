@@ -722,9 +722,9 @@ namespace SV
 		cmd.EndRenderPass();
 	}
 
-	void GalaxyRenderer::EnsureTargets(const size_t width, const size_t height)
+	void GalaxyRenderer::EnsureTargets(const size_t width, const size_t height, const bool adaptive)
 	{
-		const float glowScale = RayMarchScale(GLOW_RESOLUTION);
+		const float glowScale = RayMarchScale(GLOW_RESOLUTION, adaptive);
 		if (starTarget != nullptr && starTarget->GetWidth() == width && starTarget->GetHeight() == height && targetGlowScale == glowScale)
 			return;
 		targetGlowScale = glowScale;
@@ -784,7 +784,7 @@ namespace SV
 
 	void GalaxyRenderer::RenderLayers(DH::CommandList& cmd, const size_t width, const size_t height, const GalaxyView& view)
 	{
-		EnsureTargets(width, height);
+		EnsureTargets(width, height, !view.cacheGlow);
 
 		const GalaxyParameters& p = parameters;
 		const ArmGeometry arms(p);

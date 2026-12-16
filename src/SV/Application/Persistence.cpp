@@ -127,6 +127,11 @@ namespace SV
 		Int("display.windowedHeight", &display.windowedHeight, 0, 8640);
 		Enum("display.volumetricQuality", &display.volumetricQuality,
 			 (int)VolumetricQuality::Count);
+		Bool("display.adaptiveQuality", &display.adaptiveQuality);
+		Bool("display.vsync", &display.vsync);
+		Int("display.frameRateCap", &display.frameRateCap, 0, 1000);
+		Bool("display.batterySaver", &display.batterySaver);
+		Bool("display.idleThrottle", &display.idleThrottle);
 		Float("exposure", &exposure, 0.0f, 100.0f);
 		Float("auroraBrightness", &auroraBrightness, 0.0f, 5.0f);
 		Bool("showGrid", &showGrid);

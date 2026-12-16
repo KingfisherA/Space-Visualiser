@@ -18,6 +18,7 @@
 #include "Dahlia/Scene/Camera3D.h"
 #include "Dahlia/Utilities/Memory.h"
 #include "SV/Application/Settings.hpp"
+#include "SV/Graphics/AdaptiveResolution.hpp"
 #include "SV/Graphics/Resolutions.hpp"
 #include "SV/Graphics/SceneContext.hpp"
 #include "SV/Universe/Catalogue.hpp"
@@ -261,6 +262,8 @@ namespace SV
 		void RenderTonight();
 		// The developer window's frame timings (Application/UI/Developer.cpp)
 		void RenderPerformance();
+		// At the start of each frame: vsync, the frame rate cap and the adaptive quality
+		void PaceFrame();
 		void RenderTonightPlace();
 		// The tours tab, and the tour playing (Application/UI/Tours.cpp)
 		void RenderTours();
@@ -455,6 +458,9 @@ namespace SV
 		bool showSatellites = true;
 		// Profiling, time the solar system's pass in parts (see OnRender)
 		bool profileSceneParts = true;
+		AdaptiveResolution adaptiveResolution;
+		uint64_t adaptiveFrame = 0;
+		std::chrono::steady_clock::time_point nextFrameStart{};
 		// Lines on the sky: the constellations and a coordinate grid, and the constellations' names
 		uRef<SkyLinesRenderer> skyLines;
 		bool showConstellations = false;

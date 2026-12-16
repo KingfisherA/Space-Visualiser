@@ -59,9 +59,12 @@ moment, with the camera placed to see it. The Tours tab plays guided tours (the 
 ten, and eclipses and alignments), each a series of views with captions.
 
 The scene is drawn at the display's full resolution (two pixels to the point on a Retina display),
-but for the ray-marched scenes (galaxies, nebulae, black holes, pulsars, star systems), which stay
-at one pixel to the point. On a slower computer, turn off Settings > Display > Full resolution to
-draw everything at one pixel to the point.
+but for the ray-marched scenes (galaxies, nebulae, black holes, pulsars, star systems), which are
+drawn at Settings > Display > Volumetric quality (High: one pixel to the point). With Adaptive
+quality on (the default), their resolution is lowered while frames take longer than the display's
+refresh, and raised again when there is time to spare. Settings > Display also has V-sync, a frame
+rate cap and a battery saver (30 frames a second, volumetric quality Low), and by default the frame
+rate drops to 30 while time is paused and nothing has moved for a few seconds.
 
 The test scenes (a galaxy, black hole, pulsar, nebula or star system alone) and the camera and
 renderer details are in the Developer window (Menu > Developer, or `` ` ``). A splash screen shows
