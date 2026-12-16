@@ -21,12 +21,16 @@ add_library(SVLib STATIC
   Application/Scenes/TestScenes.cpp
   Application/UI/Browse.cpp
   Application/UI/Developer.cpp
-  Application/UI/Hud.cpp
   Application/UI/Events.cpp
+  Application/UI/Hud.cpp
+  Application/UI/HudInternal.hpp
   Application/UI/InfoCard.cpp
   Application/UI/Labels.cpp
+  Application/UI/LayerBar.cpp
   Application/UI/Picking.cpp
   Application/UI/SettingsDrawer.cpp
+  Application/UI/TimeBar.cpp
+  Application/UI/TopBar.cpp
   Application/UI/Tours.cpp
   Application/Settings.cpp
   Application/Settings.hpp
