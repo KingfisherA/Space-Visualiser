@@ -22,6 +22,7 @@
 #include "SV/Graphics/ShaderSources.hpp"
 #include "SV/Universe/Coordinates.hpp"
 #include "SV/Universe/CompactObject.hpp"
+#include "SV/Graphics/Profiler.hpp"
 #include "SV/Universe/Galaxy.hpp"
 #include "SV/Universe/Nebula.hpp"
 #include "SV/Universe/Star.hpp"
@@ -1283,6 +1284,8 @@ namespace SV
 		galaxyView.holeRadius = LOCAL_HOLE_RADIUS * (1.0f - leftSun);
 		// The catalogue's H II regions in the model take over from their sprites as the stars do
 		galaxyView.fixedNebulae = leftSun;
+		galaxyView.cacheGlow = cacheMilkyWay;
+		galaxyView.camera = camera;
 		milkyWay->RenderLayers(cmd, scene.GetWidth(), scene.GetHeight(), galaxyView);
 	}
 
@@ -1352,11 +1355,18 @@ namespace SV
 		if (closeUps.compactPresence < 1.0f)
 		{
 			RenderScene(cmd, scene, view, pixelAngle, aspect, closeUps);
-			compositor.Composite(cmd, target, exposure, bloom);
+			{
+				const GpuScope scope(cmd, "Universe bloom");
+				compositor.Composite(cmd, target, exposure, bloom);
+			}
 
 			// The stars close up, over their points
-			for (size_t i = 0; i < starCloseUps.size(); i++)
-				RenderStarCloseUp(cmd, target, view, starCloseUps[i], starFrames[i], aspect);
+			if (!starCloseUps.empty())
+			{
+				const GpuScope scope(cmd, "Stars close up");
+				for (size_t i = 0; i < starCloseUps.size(); i++)
+					RenderStarCloseUp(cmd, target, view, starCloseUps[i], starFrames[i], aspect);
+			}
 
 			// The planetary system nearest the camera, in AU about its star
 			if (showExoplanets && exoplanets != nullptr)
@@ -1366,6 +1376,7 @@ namespace SV
 				{
 					UpdateLocalFrame(exoplanetFrame, view, glm::dmat3(1.0), system->position, 1.0 / AU_PER_PC, (float)(4.0 * exoplanets->GetExtent()),
 									 aspect, view.times, glm::vec4(view.starExposure, 0.0f, 0.0f, 0.0f));
+					const GpuScope scope(cmd, "Exoplanets");
 					exoplanets->Render(cmd, target, *exoplanetFrame.group, (float)target.GetHeight() / pixelScale, (float)std::fmod(view.time, 100000.0));
 				}
 			}
@@ -1388,6 +1399,7 @@ namespace SV
 			featuredNebula->opacity = closeUps.nebulaPresence * nebulaBrightness;
 			UpdateLocalFrame(featuredNebulaFrame, view, nebula->modelToWorld, nebula->position, 1.0, 3.0f * nebula->radius, aspect);
 			featuredNebula->Update(view.deltaTime);
+			const GpuScope scope(cmd, "Nebula close up");
 			featuredNebula->Render(cmd, target, NebulaView{ glm::vec3(0.0f), targetPixelAngle });
 		}
 
@@ -1415,6 +1427,7 @@ namespace SV
 			const glm::dvec3 centre = glm::distance(view.origin, compact->position) < 5.0 * compact->schwarzschildRadius ? view.origin : compact->position;
 			UpdateLocalFrame(compactFrame, view, galaxyToWorld, centre, compact->schwarzschildRadius, 2000.0f, aspect);
 			compactCloseUp->Update(view.deltaTime);
+			const GpuScope scope(cmd, "Black hole or neutron star close up");
 			compactCloseUp->Render(cmd, target, CompactObjectView{ glm::vec3(0.0f), targetPixelAngle });
 		}
 	}
@@ -1535,7 +1548,10 @@ namespace SV
 		uniformBuffer->Update(&uniforms, sizeof(uniforms));
 
 		if (milkyWayPresence > 0.0f)
+		{
+			const GpuScope scope(cmd, "Milky Way");
 			RenderMilkyWay(cmd, scene, view, pixelAngle);
+		}
 
 		// The galaxy close up: the galaxy model with its preset, turned as it is seen from the Sun
 		if (closeUps.galaxyPresence > 0.0f)
@@ -1553,6 +1569,7 @@ namespace SV
 			UpdateLocalFrame(featuredGalaxyFrame, view, galaxy.modelToWorld, galaxy.position, 1.0, std::max(GALAXY_EXTENT, 3.0f * galaxy.radius), aspect);
 			GalaxyView galaxyView;
 			galaxyView.pixelAngle = pixelAngle;
+			const GpuScope scope(cmd, "Galaxy close up");
 			featuredGalaxy->RenderLayers(cmd, scene.GetWidth(), scene.GetHeight(), galaxyView);
 		}
 
@@ -1560,6 +1577,7 @@ namespace SV
 		pass.target = &scene;
 		pass.clearColour = glm::vec4(0.0f);
 		pass.depthLoadOp = DH::LoadOp::DontCare;
+		const GpuScope scope(cmd, "Stars, nebulae and galaxies");
 		cmd.BeginRenderPass(pass);
 
 		if (milkyWayPresence > 0.0f)

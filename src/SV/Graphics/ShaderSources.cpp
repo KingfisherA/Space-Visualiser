@@ -51,11 +51,20 @@ namespace
 	const uint32_t kGalaxyGlowFrag[] =
 #include "GalaxyGlow.frag.inc"
 		;
+	const uint32_t kGalaxyGlowSkyFrag[] =
+#include "GalaxyGlowSky.frag.inc"
+		;
+	const uint32_t kGalaxyGlowCachedFrag[] =
+#include "GalaxyGlowCached.frag.inc"
+		;
 	const uint32_t kGalaxyStarsVert[] =
 #include "GalaxyStars.vert.inc"
 		;
 	const uint32_t kGalaxyStarsFrag[] =
 #include "GalaxyStars.frag.inc"
+		;
+	const uint32_t kGalaxyStarsExtinctionFrag[] =
+#include "GalaxyStarsExtinction.frag.inc"
 		;
 	const uint32_t kGalaxyCompositeFrag[] =
 #include "GalaxyComposite.frag.inc"
@@ -184,8 +193,11 @@ namespace
 		{ "Planet.frag", kPlanetFrag },
 		{ "GalaxyGlow.vert", kGalaxyGlowVert },
 		{ "GalaxyGlow.frag", kGalaxyGlowFrag },
+		{ "GalaxyGlowSky.frag", kGalaxyGlowSkyFrag },
+		{ "GalaxyGlowCached.frag", kGalaxyGlowCachedFrag },
 		{ "GalaxyStars.vert", kGalaxyStarsVert },
 		{ "GalaxyStars.frag", kGalaxyStarsFrag },
+		{ "GalaxyStarsExtinction.frag", kGalaxyStarsExtinctionFrag },
 		{ "GalaxyComposite.frag", kGalaxyCompositeFrag },
 		{ "CompactObject.frag", kCompactObjectFrag },
 		{ "SkyBake.frag", kSkyBakeFrag },
@@ -228,13 +240,17 @@ namespace
 
 namespace SV::Shaders
 {
-	sRef<DH::ShaderModule> Create(const std::string_view name)
+	std::span<const uint32_t> GetSpirv(const std::string_view name)
 	{
 		const auto it = kShaders.find(name);
 		if (it == kShaders.end())
 			throw std::invalid_argument("Unknown shader: " + std::string(name));
+		return it->second;
+	}
 
+	sRef<DH::ShaderModule> Create(const std::string_view name)
+	{
 		const DH::ShaderStage stage = name.ends_with(".vert") ? DH::ShaderStage::Vertex : DH::ShaderStage::Fragment;
-		return DH::ShaderModule::Create(stage, it->second);
+		return DH::ShaderModule::Create(stage, GetSpirv(name));
 	}
 }

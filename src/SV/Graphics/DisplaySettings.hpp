@@ -57,7 +57,26 @@ namespace SV
 		float pixelScale = 1.0f;
 		// The display's own pixels per point (2 on a Retina display), at any resolution
 		float displayScale = 1.0f;
+		// The most the ray-marched scenes are rendered at (see adaptiveQuality)
 		VolumetricQuality volumetricQuality = VolumetricQuality::High;
+		// Lower the ray-marched scenes' resolution while frames take longer than the display's
+		// refresh (or the frame rate cap), down to a little below Low's, and raise it again when
+		// there is time to spare
+		bool adaptiveQuality = true;
+		// Wait for the display's refresh to show each frame (off, frames show as soon as they are
+		// drawn)
+		bool vsync = true;
+		// The most frames a second (0 for no cap)
+		int frameRateCap = 0;
+		// At most 30 frames a second, with volumetric quality Low at most, to save power
+		bool batterySaver = false;
+		// At most 30 frames a second while time is paused and nothing has moved for a few seconds
+		bool idleThrottle = true;
+
+		// Set each frame, not saved: the fraction of the volumetric quality's resolution the
+		// adaptive quality draws at (1 for all of it), and whether a scene was ray-marched
+		float adaptiveScale = 1.0f;
+		bool rayMarched = false;
 	};
 
 	inline DisplaySettings& GetDisplaySettings()
@@ -82,14 +101,34 @@ namespace SV
 		return FACTORS[std::clamp((int)quality, 0, (int)VolumetricQuality::Count - 1)];
 	}
 
-	// A ray-marched renderer's resolution (a fraction of the scene's) for a fraction `scale` of a
-	// pixel a point: at the volumetric quality, and in proportion to the scene's resolution (a
-	// fullscreen scene at half the display's resolution is ray-marched at half the resolution
-	// too), never above the scene's own
-	inline float RayMarchScale(const float scale)
+	inline VolumetricQuality GetVolumetricQuality()
 	{
 		const DisplaySettings& settings = GetDisplaySettings();
-		return std::min(scale * VolumetricQualityFactor(settings.volumetricQuality) /
+		return settings.batterySaver ? std::min(settings.volumetricQuality, VolumetricQuality::Low)
+		                             : settings.volumetricQuality;
+	}
+
+	// The frames a second to keep to: the cap (30 with the battery saver), or 0 for none
+	inline int GetFrameRateCap()
+	{
+		const DisplaySettings& settings = GetDisplaySettings();
+		if (settings.batterySaver)
+			return settings.frameRateCap > 0 ? std::min(settings.frameRateCap, 30) : 30;
+		return settings.frameRateCap;
+	}
+
+	// A ray-marched renderer's resolution (a fraction of the scene's) for a fraction `scale` of a
+	// pixel a point: at the volumetric quality, scaled by the adaptive quality, and in proportion
+	// to the scene's resolution (a fullscreen scene at half the display's resolution is
+	// ray-marched at half the resolution too), never above the scene's own. Marks the frame as
+	// ray-marched, for the adaptive quality, unless `adaptive` is false (for a ray march that is
+	// cached, so costs little, and whose cache a change of resolution would throw away).
+	inline float RayMarchScale(const float scale, const bool adaptive = true)
+	{
+		DisplaySettings& settings = GetDisplaySettings();
+		settings.rayMarched |= adaptive;
+		return std::min(scale * VolumetricQualityFactor(GetVolumetricQuality()) *
+		                    (adaptive ? settings.adaptiveScale : 1.0f) /
 		                    std::max(settings.displayScale, 1.0f),
 		                1.0f);
 	}

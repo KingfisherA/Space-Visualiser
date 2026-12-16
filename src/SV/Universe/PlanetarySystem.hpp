@@ -6,6 +6,7 @@
 #include "Moon.hpp"
 #include "Spacecraft.hpp"
 #include "Planet.hpp"
+#include "Satellite.hpp"
 #include "Star.hpp"
 
 namespace SV::Universe
@@ -37,7 +38,10 @@ namespace SV::Universe
 		// Adds a spacecraft, which flies about `sun` (which must have been added) on its trajectory
 		void AddSpacecraft(const sRef<SV::Spacecraft>& spacecraft, const sRef<SV::CelestrialBody>& sun);
 
-		// Every body, moons, comets and spacecraft included
+		// Adds an Earth satellite, which orbits `earth` (which must have been added)
+		void AddSatellite(const sRef<SV::Satellite>& satellite, const sRef<SV::CelestrialBody>& earth);
+
+		// Every body, moons, comets, spacecraft and satellites included
 		[[nodiscard]] const std::vector<sRef<SV::CelestrialBody>>& GetBodies() const { return celestrialBodies; }
 
 		// The simulation's time, in days since J2000.0 (UTC). Setting it moves the moons, not the
@@ -80,6 +84,8 @@ namespace SV::Universe
 		std::vector<MoonOrbit> moons;
 		std::vector<sRef<SV::Comet>> comets;
 		std::vector<sRef<SV::Spacecraft>> spacecraft;
+		std::vector<sRef<SV::Satellite>> satellites;
+		sRef<SV::CelestrialBody> satelliteEarth; // What the satellites orbit
 		sRef<SV::CelestrialBody> cometSun; // What the comets orbit
 		std::vector<glm::dvec3> accelerations; // Of gravitatingBodies, by index
 		double days = 0.0;

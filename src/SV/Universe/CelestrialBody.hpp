@@ -24,7 +24,8 @@ namespace SV
 		Planet = 2,
 		Moon = 3, // Drawn as a planet; its orbit is computed rather than integrated
 		Comet = 4, // Drawn as a planet (its nucleus); its orbit about the Sun is computed
-		Spacecraft = 5 // Placed on its trajectory (from JPL Horizons), drawn as a label and a trail
+		Spacecraft = 5, // Placed on its trajectory (from JPL Horizons), drawn as a label and a trail
+		Satellite = 6   // An Earth satellite on its orbit (SGP4), drawn as a label and its orbit
 	};
 
 	// A body of the gravity simulation. Its position is kept in double precision (the solar system

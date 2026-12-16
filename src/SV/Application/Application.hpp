@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <limits>
@@ -17,6 +18,7 @@
 #include "Dahlia/Scene/Camera3D.h"
 #include "Dahlia/Utilities/Memory.h"
 #include "SV/Application/Settings.hpp"
+#include "SV/Graphics/AdaptiveResolution.hpp"
 #include "SV/Graphics/Resolutions.hpp"
 #include "SV/Graphics/SceneContext.hpp"
 #include "SV/Universe/Catalogue.hpp"
@@ -26,6 +28,7 @@
 #include "SV/Universe/SkyLines.hpp"
 #include "SV/Universe/SmallBodies.hpp"
 #include "SV/Universe/UniverseRenderer.hpp"
+#include "SV/Universe/Visibility.hpp"
 #include "SV/UI/Search.hpp"
 #include "SV/UI/Widgets.hpp"
 
@@ -46,6 +49,7 @@ namespace SV
 	class StarRenderer;
 	class PlanetRenderer;
 	class SplashScreen;
+	class Satellite;
 	class Spacecraft;
 	class SpacecraftRenderer;
 	class StarSystemRenderer;
@@ -238,6 +242,7 @@ namespace SV
 		void RenderBodyInfo(const NamedBody& namedBody);
 		void RenderLandmarkInfo(const CatalogueLandmark& landmark);
 		void RenderSpacecraftInfo(const Spacecraft& craft);
+		void RenderSatelliteInfo(const Satellite& satellite);
 		// A row of the info card's table (only the first few until it is expanded)
 		void InfoRow(const char* label, const std::string& value);
 		void RenderBrowseWindow();
@@ -252,6 +257,14 @@ namespace SV
 		// Following a body (by name) from a direction (unit, world axes) at a zoom (of its radii), at a
 		// time (or now, if NaN)
 		void GoToView(const std::string& body, const glm::dvec3& toCamera, float zoomRadii, double days);
+		// The tonight tab: what can be seen from the observer's place on the night of the
+		// simulation's date (Application/UI/Tonight.cpp)
+		void RenderTonight();
+		// The developer window's frame timings (Application/UI/Developer.cpp)
+		void RenderPerformance();
+		// At the start of each frame: vsync, the frame rate cap and the adaptive quality
+		void PaceFrame();
+		void RenderTonightPlace();
 		// The tours tab, and the tour playing (Application/UI/Tours.cpp)
 		void RenderTours();
 		void StartTour(size_t index);
@@ -442,6 +455,12 @@ namespace SV
 		// The spacecraft's paths
 		uRef<SpacecraftRenderer> spacecraftRenderer;
 		bool showSpacecraft = true;
+		bool showSatellites = true;
+		// Profiling, time the solar system's pass in parts (see OnRender)
+		bool profileSceneParts = true;
+		AdaptiveResolution adaptiveResolution;
+		uint64_t adaptiveFrame = 0;
+		std::chrono::steady_clock::time_point nextFrameStart{};
 		// Lines on the sky: the constellations and a coordinate grid, and the constellations' names
 		uRef<SkyLinesRenderer> skyLines;
 		bool showConstellations = false;
@@ -466,7 +485,8 @@ namespace SV
 		std::optional<size_t> starFocus;
 		std::array<CameraState, (size_t)SceneMode::Count> sceneCameras{
 			CameraState{}, GetGalaxyOverview(galaxyType), GetCompactObjectOverview(SceneMode::BlackHole),
-			GetCompactObjectOverview(SceneMode::Pulsar), GetNebulaOverview(nebulaType), GetStarSystemOverview(starSystemType) };
+			GetCompactObjectOverview(SceneMode::Pulsar), GetNebulaOverview(nebulaType), GetStarSystemOverview(starSystemType)
+		};
 
 		// The catalogues, parsed on a worker thread from the start, then drawn by universeRenderer
 		std::future<Catalogue> pendingCatalogue;
@@ -505,8 +525,8 @@ namespace SV
 		// (macOS's green button) from it still getting there (macOS animates it)
 		DH::DisplayMode requestedDisplayMode = DH::DisplayMode::Windowed;
 		double displayModeRequestTime = -1.0e9;
-		DH::Dimension2D requestedWindowSize{0, 0}; // The back buffer size last asked for
-		DH::Dimension2D lastWindowSize{0, 0};      // The back buffer size last frame
+		DH::Dimension2D requestedWindowSize{ 0, 0 }; // The back buffer size last asked for
+		DH::Dimension2D lastWindowSize{ 0, 0 };      // The back buffer size last frame
 
 		// Whether the cursor is over the viewport window (updated each ImGui frame)
 		bool isViewportHovered = false;
@@ -522,6 +542,12 @@ namespace SV
 
 		LoadStage loadStage = LoadStage::Start;
 		uRef<SplashScreen> splashScreen;
+		// When loading started, and the frames until the atmospheres are ready (precomputed in, or
+		// loaded from the cache in, the Precompute frame; the next frame's PlanetRenderer::Prepare
+		// waits for the GPU to finish a precomputation), when that is logged
+		std::chrono::steady_clock::time_point loadStartTime = std::chrono::steady_clock::now();
+		int framesUntilAtmospheresReady = 0;
+		void LogLoadTime(const char* what) const;
 
 		// ImGui keeps a pointer to the path of its settings file
 		std::string imguiIniPath;
@@ -540,6 +566,38 @@ namespace SV
 		std::vector<Universe::SkyEvent> events;
 		double eventsCentre = std::numeric_limits<double>::quiet_NaN();
 		std::array<bool, (size_t)Universe::EventKind::Count> eventKindsShown{ true, true, true, true, true, true };
+
+		// Where the tonight tab is seen from (its name, or "Custom place"), and that night's sky, worked
+		// out on a worker thread whenever the night or the place changes
+		struct TonightRow
+		{
+			std::string name;
+			size_t body = SIZE_MAX;     // Into namedBodies, or
+			size_t landmark = SIZE_MAX; // into the catalogue's landmarks
+			double magnitude = 0.0;
+			Universe::RiseTransitSet times;
+			// When it is highest while the sky is dark (if it is up then), and where
+			std::optional<double> best;
+			Universe::SkyPlace bestAt;
+		};
+		struct TonightPass
+		{
+			std::string name;
+			size_t body = SIZE_MAX;
+			Universe::SatellitePass pass;
+		};
+		struct TonightSky
+		{
+			Universe::Observer observer;
+			Universe::Night night;
+			std::vector<TonightRow> rows; // Brightest first; those not up in the dark last
+			std::vector<TonightPass> passes;
+			bool withStars = false; // Worked out once the catalogue had loaded
+		};
+		Universe::Observer observer;
+		std::string observerName = "London";
+		std::future<TonightSky> pendingTonight;
+		std::optional<TonightSky> tonight;
 
 		// The tour playing (an index into the tours, Application/UI/Tours.cpp), its stop, and when the
 		// stop began (s, ImGui time); and whether it was started by the debug hook

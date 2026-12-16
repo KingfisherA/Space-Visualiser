@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <filesystem>
 #include <iostream>
 #include <iterator>
 #include <limits>
@@ -502,8 +504,8 @@ namespace SV
 
 	PlanetRenderer::~PlanetRenderer()
 	{
-		for (const auto& precomputer : finishedPrecomputers)
-			precomputer->ReleasePrecomputeResources();
+		for (const FinishedPrecomputer& finished : finishedPrecomputers)
+			finished.precomputer->ReleasePrecomputeResources();
 	}
 
 	const sRef<DH::GPUMesh>& PlanetRenderer::GetSkyMesh(const float polarRatio)
@@ -589,8 +591,7 @@ namespace SV
 	{
 		// Rendering on the CPU (llvmpipe, lavapipe), precomputing the atmospheres in full takes many
 		// minutes, all in one frame. There, the atmospheres are precomputed with single scattering
-		// only (the sky a little darker, without the light scattered more than once), and the vacuums
-		// of airless bodies are not precomputed at all: their textures are set to what a vacuum gives.
+		// only (the sky a little darker, without the light scattered more than once).
 		bool CheapAtmospheres()
 		{
 			static const bool cheap = []
@@ -605,25 +606,29 @@ namespace SV
 			return cheap;
 		}
 
-		void Precompute(SV::Atmosphere::AtmospherePrecomputer& precomputer, DH::CommandList& cmd, const SceneContext& context)
+		// The cache file of a precomputation (see AtmospherePrecomputer::GetCacheKey)
+		std::filesystem::path GetCacheFile(const uint64_t key)
 		{
-			if (!CheapAtmospheres())
-				precomputer.PrecomputeTextures(cmd, context);
-			else if (precomputer.IsVacuum())
-				precomputer.ClearAsVacuum(cmd);
-			else
-				precomputer.PrecomputeTextures(cmd, context, 1);
+			char name[32];
+			std::snprintf(name, sizeof(name), "%016llx.bin", (unsigned long long)key);
+			return SV::Atmosphere::GetCacheDirectory() / name;
 		}
 	}
 
 	void PlanetRenderer::Prepare(DH::CommandList& cmd)
 	{
-		// Precomputations recorded in an earlier frame have been submitted, so their temporary
-		// resources can go once the GPU is idle
-		for (const auto& precomputer : finishedPrecomputers)
-			precomputer->ReleasePrecomputeResources();
+		// Precomputations recorded in an earlier frame have been submitted, so they can be cached,
+		// and their temporary resources can go, once the GPU is idle
+		for (const FinishedPrecomputer& finished : finishedPrecomputers)
+		{
+			if (finished.cache && !finished.precomputer->SaveTextures(GetCacheFile(finished.cacheKey), finished.cacheKey))
+				std::cout << "[SV::PlanetRenderer] Couldn't cache an atmosphere in \""
+						  << SV::Atmosphere::GetCacheDirectory().string() << "\"\n";
+			finished.precomputer->ReleasePrecomputeResources();
+		}
 		finishedPrecomputers.clear();
 
+		int precomputed = 0, loaded = 0;
 		for (const sRef<Planet>& planet : planets)
 		{
 			const sRef<SV::Atmosphere::IAtmosphere>& atmosphere = planet->GetAtmosphere();
@@ -636,8 +641,28 @@ namespace SV
 			const sRef<SV::Atmosphere::AtmospherePrecomputer>& precomputer = atmosphere->GetPrecomputer();
 			if (!precomputer->IsPrecomputed())
 			{
-				Precompute(*precomputer, cmd, context);
-				finishedPrecomputers.push_back(precomputer);
+				if (precomputer->IsVacuum())
+				{
+					// A vacuum's precomputation gives a transmittance of 1 and no light from the sky
+					// (the same image, to the last bit, as precomputing it), so its textures are
+					// just set to that
+					precomputer->ClearAsVacuum(cmd);
+					finishedPrecomputers.push_back({ precomputer });
+				}
+				else
+				{
+					const unsigned int scatteringOrders = CheapAtmospheres() ? 1 : 4;
+					const bool cache = !SV::Atmosphere::GetCacheDirectory().empty();
+					const uint64_t key = cache ? precomputer->GetCacheKey(scatteringOrders) : 0;
+					if (cache && precomputer->LoadTextures(GetCacheFile(key), key))
+						loaded++;
+					else
+					{
+						precomputer->PrecomputeTextures(cmd, context, scatteringOrders);
+						finishedPrecomputers.push_back({ precomputer, cache, key });
+						precomputed++;
+					}
+				}
 			}
 
 			if (isNew)
@@ -676,6 +701,10 @@ namespace SV
 			if (mapsChanged)
 				UpdateMapBindings(*planet, bindings);
 		}
+
+		if (precomputed > 0 || loaded > 0)
+			std::cout << "[SV::PlanetRenderer] Atmospheres: " << precomputed << " precomputed, " << loaded
+					  << " loaded from the cache\n";
 	}
 
 	void PlanetRenderer::CreatePlanetGroup(const Planet& planet, PlanetBindings& bindings)

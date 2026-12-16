@@ -14,6 +14,7 @@
 
 #include "Dahlia/Platform/GPUContext.h"
 #include "SV/Application/Application.hpp"
+#include "SV/Atmosphere/AtmospherePrecomputer.hpp"
 #include "SV/Graphics/AsyncTexture.hpp"
 #include "SV/Universe/Catalogue.hpp"
 
@@ -21,7 +22,36 @@ namespace
 {
 	void PrintUsage(const char* program)
 	{
-		std::cout << "Usage: " << program << " [--opengl | --metal | --vulkan] [--data <texture directory>] [--catalogues <catalogue directory>]\n";
+		std::cout << "Usage: " << program << " [--opengl | --metal | --vulkan] [--data <texture directory>] [--catalogues <catalogue directory>] [--no-cache]\n";
+	}
+
+	// Where what is worked out once and kept between runs (the precomputed atmospheres) goes: the
+	// system's folder for caches, which can be emptied at any time. Empty if there is none.
+	std::filesystem::path GetCacheDirectory()
+	{
+		auto FromEnvironment = [](const char* name) -> std::filesystem::path
+		{
+#ifdef _MSC_VER
+#pragma warning(suppress : 4996) // getenv is fine: the value is copied straight away
+#endif
+			const char* value = std::getenv(name);
+			return value != nullptr ? std::filesystem::path(value) : std::filesystem::path();
+		};
+#if defined(__APPLE__)
+		const std::filesystem::path home = FromEnvironment("HOME");
+		const std::filesystem::path base = home.empty() ? home : home / "Library" / "Caches";
+		const char* name = "Space Visualiser";
+#elif defined(_WIN32)
+		const std::filesystem::path local = FromEnvironment("LOCALAPPDATA");
+		const std::filesystem::path base = local.empty() ? local : local / "Space Visualiser";
+		const char* name = "Cache";
+#else
+		std::filesystem::path base = FromEnvironment("XDG_CACHE_HOME");
+		if (base.empty() && !FromEnvironment("HOME").empty())
+			base = FromEnvironment("HOME") / ".cache";
+		const char* name = "space-visualiser";
+#endif
+		return base.empty() || !base.is_absolute() ? std::filesystem::path() : base / name;
 	}
 
 	// The folder the running executable is in (empty if it can't be found)
@@ -91,6 +121,7 @@ int main(int argc, char** argv)
 	uint32_t major = 4, minor = 1;
 #endif
 	UseBundledData(argv[0]);
+	bool useCache = true;
 	for (int i = 1; i < argc; i++)
 	{
 		const std::string_view arg = argv[i];
@@ -118,12 +149,19 @@ int main(int argc, char** argv)
 		{
 			SV::SetCatalogueDirectory(argv[++i]);
 		}
+		else if (arg == "--no-cache")
+		{
+			useCache = false;
+		}
 		else
 		{
 			PrintUsage(argv[0]);
 			return arg == "--help" || arg == "-h" ? EXIT_SUCCESS : EXIT_FAILURE;
 		}
 	}
+
+	if (const std::filesystem::path cache = GetCacheDirectory(); useCache && !cache.empty())
+		SV::Atmosphere::SetCacheDirectory(cache / "Atmospheres");
 
 	try
 	{

@@ -1,6 +1,9 @@
 """Downloads the astronomical catalogues the universe view is built from.
 
-usage: download_catalogues.py [output dir]    (default: Data Files/Catalogues)
+usage: download_catalogues.py [--satellites] [output dir]    (default: Data Files/Catalogues)
+
+--satellites downloads only satellites.tle: its orbits are good for a few weeks either side of when
+they were fitted, so refresh them often.
 
 The files are saved as published (VizieR tables as tab-separated text, with only the columns used),
 and Space Visualiser parses them when it starts (src/SV/Universe/Catalogue.cpp):
@@ -38,6 +41,8 @@ and Space Visualiser parses them when it starts (src/SV/Universe/Catalogue.cpp):
   smallbodies.csv  Asteroids and trans-Neptunian objects brighter than absolute magnitude 15 from
                    the JPL Small-Body Database (~85,000), with their osculating orbital elements:
                    the asteroid belt, the Trojans and the Kuiper belt (ssd-api.jpl.nasa.gov)
+  satellites.tle   Earth satellites' current two-line element sets from CelesTrak: the space
+                   stations and the ~150 brightest satellites (celestrak.org)
 
 VizieR tables come from the first of several mirrors that answers. Needs only Python 3.
 """
@@ -81,6 +86,10 @@ SBDB_QUERY_URL = 'https://ssd-api.jpl.nasa.gov/sbdb_query.api'
 # Asteroids (not comets) brighter than this absolute magnitude
 SMALL_BODY_MAX_H = 15
 SMALL_BODY_FIELDS = 'full_name,a,e,i,om,w,ma,epoch,H,class'
+
+CELESTRAK_GP_URL = 'https://celestrak.org/NORAD/elements/gp.php'
+# CelesTrak's groups of satellites: the space stations, and the brightest satellites
+SATELLITE_GROUPS = ('stations', 'visual')
 
 TIMEOUT = 120  # Seconds
 
@@ -145,6 +154,27 @@ def fetch_constellations():
     return ('\n'.join(output) + '\n').encode('utf-8')
 
 
+def fetch_satellites():
+    """The satellites of SATELLITE_GROUPS as one file of element sets (name line and two lines each),
+    each satellite once"""
+    seen = set()
+    output = []
+    for group in SATELLITE_GROUPS:
+        text = fetch(f'{CELESTRAK_GP_URL}?{urllib.parse.urlencode({"GROUP": group, "FORMAT": "tle"})}')
+        lines = [line.rstrip() for line in text.decode('ascii', 'replace').splitlines() if line.strip()]
+        for i in range(len(lines) - 2):
+            name, line1, line2 = lines[i], lines[i + 1], lines[i + 2]
+            if not (line1.startswith('1 ') and line2.startswith('2 ')) or name[:2] in ('1 ', '2 '):
+                continue
+            number = line1[2:7]
+            if number not in seen:
+                seen.add(number)
+                output += [name.strip(), line1, line2]
+    if not output:
+        raise RuntimeError('CelesTrak returned no element sets')
+    return ('\n'.join(output) + '\n').encode('ascii')
+
+
 def fetch_exoplanets():
     query = urllib.parse.urlencode({'query': f'select {EXOPLANET_COLUMNS} from pscomppars', 'format': 'csv'})
     return fetch(f'{EXOPLANET_TAP_URL}?{query}')
@@ -160,9 +190,17 @@ def save(directory, name, data):
 
 def main():
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    directory = sys.argv[1] if len(sys.argv) > 1 else os.path.join(root, 'Data Files', 'Catalogues')
+    arguments = sys.argv[1:]
+    satellites_only = '--satellites' in arguments
+    arguments = [argument for argument in arguments if argument != '--satellites']
+    directory = arguments[0] if arguments else os.path.join(root, 'Data Files', 'Catalogues')
     os.makedirs(directory, exist_ok=True)
     print(f'Downloading catalogues to "{directory}"')
+
+    print('CelesTrak satellites')
+    save(directory, 'satellites.tle', fetch_satellites())
+    if satellites_only:
+        return
 
     print('HYG stars')
     save(directory, 'hygdata_v41.csv', fetch(HYG_URL))

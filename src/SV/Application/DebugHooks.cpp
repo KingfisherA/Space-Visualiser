@@ -51,6 +51,7 @@ namespace SV
 			hooks.tour = Integer("SV_TOUR");
 			hooks.ui = Text("SV_UI");
 			hooks.screenshotAfter = Number("SV_SCREENSHOT");
+			hooks.profileFor = Number("SV_PROFILE");
 			return hooks;
 		}
 	}

@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -231,6 +232,11 @@ namespace SV
 		float holeRadius = 0.0f;
 		// How much of the fixed H II regions' light to show (GalaxyParameters::fixedNebulae)
 		float fixedNebulae = 1.0f;
+		// Keep the glow in a map of the sky while the camera stays put (`camera`, in the same
+		// coordinates as `centre`), and look it up rather than march every pixel's ray each frame:
+		// for the Milky Way seen from inside it, where the camera hardly moves through the galaxy
+		bool cacheGlow = false;
+		glm::vec3 camera{ 0.0f };
 	};
 
 	// Draws the galaxy into a viewport framebuffer in three passes:
@@ -266,13 +272,31 @@ namespace SV
 
 	private:
 		// (Re)creates the HDR targets and the composite bind group to match the target's size
-		void EnsureTargets(size_t width, size_t height);
+		void EnsureTargets(size_t width, size_t height, bool adaptive);
+		// Draws the next strip of the glow's map of the sky (GalaxyView::cacheGlow) once the camera and
+		// the galaxy are as they were last frame (`key`: the uniforms, less where the galaxy is, and the
+		// camera relative to it); true once the map is whole
+		bool UpdateSkyGlow(DH::CommandList& cmd, std::vector<uint8_t> key, const glm::vec3& camera, uint32_t size);
+		// Works out each star's light through the dust to the camera again, unless the camera and
+		// the galaxy are as they were (`key` and `camera`, as for UpdateSkyGlow; empty if unknown)
+		void UpdateExtinction(DH::CommandList& cmd, const std::vector<uint8_t>& key, const glm::vec3& camera);
 
 		SceneContext context;
 
 		sRef<DH::GPUMesh> quadMesh;
 		sRef<DH::Buffer> starBuffer;
 		size_t starCount = 0;
+		// The stars' positions as a texture (a texel each), and their light through the dust to the
+		// camera (Shaders/GalaxyStarsExtinction.frag), and what that was worked out for
+		sRef<DH::Texture2D> starPositions;
+		sRef<DH::Framebuffer> extinctionTarget;
+		sRef<DH::BindGroupLayout> starDataLayout;
+		sRef<DH::BindGroup> positionsGroup;
+		sRef<DH::BindGroup> extinctionGroup;
+		sRef<DH::Sampler> pointSampler;
+		sRef<DH::GraphicsPipeline> extinctionPipeline;
+		std::vector<uint8_t> extinctionKey;
+		glm::vec3 extinctionCamera{ 0.0f };
 
 		sRef<DH::Buffer> uniformBuffer;
 		sRef<DH::Texture3D> noiseTexture;
@@ -287,6 +311,15 @@ namespace SV
 		sRef<DH::BindGroup> compositeGroup;
 
 		sRef<DH::GraphicsPipeline> glowPipeline;
+		// The glow's map of the sky, the strips of it drawn, and what it was drawn for
+		sRef<DH::Framebuffer> skyTarget;
+		sRef<DH::BindGroupLayout> skyLayout;
+		sRef<DH::BindGroup> skyGroup;
+		sRef<DH::GraphicsPipeline> skyPipeline;
+		sRef<DH::GraphicsPipeline> skyLookupPipeline;
+		std::vector<uint8_t> skyKey;
+		glm::vec3 skyCamera{ 0.0f };
+		uint32_t skyRowsDrawn = 0;
 		sRef<DH::GraphicsPipeline> starPipeline;
 		sRef<DH::GraphicsPipeline> compositePipeline;
 		sRef<DH::GraphicsPipeline> addPipeline; // Created by the first AddTo

@@ -129,6 +129,9 @@ namespace SV
 		float markerBrightness = 1.0f;
 		bool showStars = true;
 		bool showMilkyWay = true;
+		// Keep the Milky Way's glow in a map of the sky while the camera stays put in the galaxy
+		// (GalaxyView::cacheGlow), rather than marching its rays each frame
+		bool cacheMilkyWay = true;
 		bool showGalaxies = true;
 		bool showNebulae = true;
 		bool showNeutronStars = true;

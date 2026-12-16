@@ -29,19 +29,29 @@ proper motions from the HYG database), and the constellations' lines with them. 
   near the terminator
 - Nine spacecraft on their real paths (Voyager 1 and 2, Pioneer 10 and 11, New Horizons, Cassini,
   Juno, Parker Solar Probe and JWST, from JPL Horizons), each with its trail
+- About 150 Earth satellites (the ISS, Tiangong, Hubble and the brightest others) on their orbits,
+  from CelesTrak's latest orbital elements propagated with SGP4; each is shown within 30 days of
+  when its orbit was measured
 
 The scene fills the window, with a heads-up display over it:
 
 - a top bar with the menu, a search for anything by name (planets, moons, comets, stars, nebulae,
-  galaxies, clusters, pulsars and black holes), and a trail showing where the camera is;
+  galaxies, clusters, pulsars, black holes and satellites), and a trail showing where the camera is;
 - a toolbar of layers (labels, orbits, the ecliptic grid, asteroids, comet tails, spacecraft,
-  constellations, sky grids and the universe's layers);
+  Earth satellites, constellations, sky grids and the universe's layers);
 - a time bar to pause, reverse, speed up or slow down time, or go to a date;
 - an info card for the selected body or landmark, with its physical data and a button to go there
   (for a spacecraft, its launch and its place now);
-- a Browse window: the solar system's bodies, places in the universe, your bookmarks, events and
-  tours;
+- a Browse window: the solar system's bodies, places in the universe, your bookmarks, events,
+  tonight's sky and tours;
 - a settings drawer, and the controls (F1).
+
+The Browse window's Tonight tab is for going out to look: from a city or any latitude and longitude,
+it gives the night of the simulation's date (sunset, full darkness and sunrise), then the Moon, the
+planets and the brightest stars, each with its magnitude and when it rises, is best seen in the dark
+and sets, and the space stations' and Hubble's passes that can be seen. The times are in the
+computer's time zone, and agree with PyEphem to within seconds for the Sun and Moon and 20 seconds
+for the planets.
 
 The Events tab finds the solar and lunar eclipses, transits of Mercury and Venus, oppositions,
 conjunctions and comets' perihelia within three years of the date shown; clicking one goes to that
@@ -49,13 +59,26 @@ moment, with the camera placed to see it. The Tours tab plays guided tours (the 
 ten, and eclipses and alignments), each a series of views with captions.
 
 The scene is drawn at the display's full resolution (two pixels to the point on a Retina display),
-but for the ray-marched scenes (galaxies, nebulae, black holes, pulsars, star systems), which stay
-at one pixel to the point. On a slower computer, turn off Settings > Display > Full resolution to
-draw everything at one pixel to the point.
+but for the ray-marched scenes (galaxies, nebulae, black holes, pulsars, star systems), which are
+drawn at Settings > Display > Volumetric quality (High: one pixel to the point). With Adaptive
+quality on (the default), their resolution is lowered while frames take longer than the display's
+refresh, and raised again when there is time to spare. Settings > Display also has V-sync, a frame
+rate cap and a battery saver (30 frames a second, volumetric quality Low), and by default the frame
+rate drops to 30 while time is paused and nothing has moved for a few seconds.
 
 The test scenes (a galaxy, black hole, pulsar, nebula or star system alone) and the camera and
 renderer details are in the Developer window (Menu > Developer, or `` ` ``). A splash screen shows
 loading progress while the atmospheres are precomputed and the textures load.
+
+Developer > Performance times each part of a frame on the GPU (on Metal, Vulkan and OpenGL) and on
+the CPU, with the frame time and its 1% low, and copies the figures as CSV. On Apple GPUs, passes
+overlap, so each pass is given the time from when the one before it finished.
+
+The atmospheres are precomputed the first time Space Visualiser runs, and kept in the system's cache
+folder (`~/Library/Caches/Space Visualiser` on macOS, `%LOCALAPPDATA%\Space Visualiser\Cache` on
+Windows, `~/.cache/space-visualiser` on Linux, about 85 MB), so later starts load them instead.
+They are precomputed again whenever an atmosphere or the shaders that precompute it change. Run with
+`--no-cache` to precompute them every time, or empty the cache from Developer > Renderer.
 
 Rendering is done by [Dahlia](https://github.com/KingfisherA/GraphicsEngine), which provides Metal,
 Vulkan and OpenGL 4.1 backends. Metal is the default on macOS, and OpenGL 4.1 elsewhere.
@@ -217,6 +240,11 @@ tables with only the columns used), and the app parses them when it starts. The 
 | `hii.tsv`         | WISE catalogue of Galactic H II regions (Anderson et al. 2014)                              |
 | `snr.tsv`         | Galactic supernova remnants with distances (Ranasinghe & Leahy 2023)                        |
 | `clusters.tsv`    | Open clusters with Gaia distances (Hunt & Reffert 2023): distances for nebulae they light   |
+| `satellites.tle`  | Earth satellites' orbital elements ([CelesTrak](https://celestrak.org) "stations" and "visual") |
+
+Satellites' orbits drift from their elements within weeks, so refresh them on their own with
+`python3 Tools/Catalogues/download_catalogues.py --satellites`. Satellites in deep-space orbits
+(periods over 225 minutes, such as GPS) are left out: SV's SGP4 handles near-Earth orbits only.
 
 Without the catalogues, the solar system is drawn on a black sky as before.
 
@@ -311,8 +339,8 @@ DLLs next to `SV.exe`: OpenGL then runs on llvmpipe, and Vulkan on lavapipe (reg
 `SV.exe` and `SVTests.exe` on every build.
 
 Rendering on the CPU is slow. On llvmpipe or lavapipe, the atmospheres are precomputed with single
-scattering only (the console says so), and airless bodies' vacuums aren't precomputed, so loading
-takes about 20 seconds instead of many minutes.
+scattering only (the console says so), so loading takes about 20 seconds instead of many minutes
+(and the next start, with the atmospheres cached, much less).
 
 #### Installers
 
@@ -365,9 +393,9 @@ ctest --test-dir build            # or build/SVTests/SVTests [part of a test's n
 
 The tests cover what needs no window or graphics device: the planets' orbits and rotation against
 known dates (equinoxes, solstices, JPL Horizons positions), the gravity simulation, the stars'
-proper motions, the spacecraft's paths (Voyager 2 at Neptune), the event finder (eclipses and
-transits on their dates), the calendar, the settings file, the search and the choice of texture
-files. Configure with `-DSV_BUILD_TESTS=OFF` to leave them out.
+proper motions, the spacecraft's paths (Voyager 2 at Neptune), SGP4 against Vallado's test case, rises, sets, twilight and satellite passes against PyEphem, the event finder (eclipses and
+transits on their dates), the calendar, the settings file, the search, the choice of texture
+files and the atmosphere cache's keys. Configure with `-DSV_BUILD_TESTS=OFF` to leave them out.
 
 ### macOS app bundle
 
@@ -468,7 +496,7 @@ has a Reset button).
 | F1 or ?                                         | The controls                             |
 | Esc                                             | Close the top window, then the info card |
 | Space / R / `,` / `.` / N                       | Pause / reverse / slower / faster / now  |
-| L / O / G / B / T / P / C / U                   | Labels / orbits / grid / asteroids / comet tails / spacecraft / constellations / universe |
+| L / O / G / B / T / P / I / C / U               | Labels / orbits / grid / asteroids / comet tails / spacecraft / satellites / constellations / universe |
 | `-` / `=`                                       | Decrease / increase exposure             |
 | H                                               | Hide the interface                       |
 | F12                                             | Screenshot (Pictures/Space Visualiser)   |
@@ -505,9 +533,10 @@ through the interface (`src/SV/Application/DebugHooks.hpp` has the details):
 | `SV_LANDMARK=<name>`               | At a landmark of the catalogues                               |
 | `SV_GALAXY`, `SV_COMPACT`, `SV_STARS=<index>` | In a test scene                                    |
 | `SV_STAR_VIEW`, `SV_SKY_GRID=<index>` | With a star surface view, or the constellations and a sky grid |
-| `SV_UI=<list>`                     | With windows open (settings, help, browse, developer, events, hidden, search=<text>) |
+| `SV_UI=<list>`                     | With windows open (settings, help, browse, developer, events, tonight, hidden, search=<text>) |
 | `SV_TOUR=<index>`                  | Playing a tour                                                |
 | `SV_SCREENSHOT=<seconds>`          | Saving a screenshot this long after loading                   |
+| `SV_PROFILE=<seconds>`             | Profiling, printing the frame's times as CSV after this long  |
 
 For example, `SV_START=Moon SV_DATE="2026-08-12 17:30" SV_PAUSE=1 ./build/SV/SV`.
 

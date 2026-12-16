@@ -21,12 +21,17 @@ add_library(SVLib STATIC
   Application/Scenes/TestScenes.cpp
   Application/UI/Browse.cpp
   Application/UI/Developer.cpp
-  Application/UI/Hud.cpp
   Application/UI/Events.cpp
+  Application/UI/Hud.cpp
+  Application/UI/HudInternal.hpp
   Application/UI/InfoCard.cpp
   Application/UI/Labels.cpp
+  Application/UI/LayerBar.cpp
   Application/UI/Picking.cpp
   Application/UI/SettingsDrawer.cpp
+  Application/UI/TimeBar.cpp
+  Application/UI/Tonight.cpp
+  Application/UI/TopBar.cpp
   Application/UI/Tours.cpp
   Application/Settings.cpp
   Application/Settings.hpp
@@ -43,6 +48,9 @@ add_library(SVLib STATIC
   Graphics/DisplaySettings.hpp
   Graphics/ModalPipeline.cpp
   Graphics/ModalPipeline.hpp
+  Graphics/Profiler.cpp
+  Graphics/AdaptiveResolution.cpp
+  Graphics/Profiler.hpp
   Graphics/NoiseVolume.cpp
   Graphics/NoiseVolume.hpp
   Graphics/Resolutions.cpp
@@ -54,6 +62,12 @@ add_library(SVLib STATIC
   Scene/Transformation.hpp
   Universe/Catalogue.cpp
   Universe/Catalogue.hpp
+  Universe/CatalogueCompactObjects.cpp
+  Universe/CatalogueGalaxies.cpp
+  Universe/CatalogueLoading.hpp
+  Universe/CatalogueNebulae.cpp
+  Universe/CatalogueSmallBodies.cpp
+  Universe/CatalogueStars.cpp
   Universe/CelestrialBody.hpp
   Universe/Comet.cpp
   Universe/Comet.hpp
@@ -80,8 +94,12 @@ add_library(SVLib STATIC
   Universe/PlanetarySystem.hpp
   Universe/Rings.cpp
   Universe/Rings.hpp
+  Universe/Satellite.cpp
+  Universe/Satellite.hpp
   Universe/SkyLines.cpp
   Universe/SkyLines.hpp
+  Universe/Sgp4.cpp
+  Universe/Sgp4.hpp
   Universe/SmallBodies.cpp
   Universe/SmallBodies.hpp
   Universe/SolarSystem.cpp
@@ -96,6 +114,8 @@ add_library(SVLib STATIC
   Universe/StarSystem.hpp
   Universe/UniverseRenderer.cpp
   Universe/UniverseRenderer.hpp
+  Universe/Visibility.cpp
+  Universe/Visibility.hpp
   UI/Icons.hpp
   UI/Search.cpp
   UI/Search.hpp
@@ -130,8 +150,11 @@ dahlia_compile_shaders(SVLib
     ${SV_SHADER_DIR}/Planet.frag
     ${SV_SHADER_DIR}/GalaxyGlow.vert
     ${SV_SHADER_DIR}/GalaxyGlow.frag
+    ${SV_SHADER_DIR}/GalaxyGlowSky.frag
+    ${SV_SHADER_DIR}/GalaxyGlowCached.frag
     ${SV_SHADER_DIR}/GalaxyStars.vert
     ${SV_SHADER_DIR}/GalaxyStars.frag
+    ${SV_SHADER_DIR}/GalaxyStarsExtinction.frag
     ${SV_SHADER_DIR}/GalaxyComposite.frag
     ${SV_SHADER_DIR}/CompactObject.frag
     ${SV_SHADER_DIR}/SkyBake.frag

@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <span>
 #include <vector>
 
@@ -27,6 +28,11 @@ namespace SV
 
 namespace SV::Atmosphere
 {
+
+	// Where precomputed atmospheres are kept between runs (see AtmospherePrecomputer::GetCacheKey),
+	// so that they are only precomputed once. Empty (the default) to precompute them every run.
+	void SetCacheDirectory(const std::filesystem::path& directory);
+	[[nodiscard]] const std::filesystem::path& GetCacheDirectory();
 
 #pragma region Constants
 
@@ -343,6 +349,19 @@ namespace SV::Atmosphere
 		// the precomputation is slow. The same contract as PrecomputeTextures.
 		void ClearAsVacuum(DH::CommandList& cmd);
 		[[nodiscard]] bool IsPrecomputed() const { return precomputed; }
+
+		// A key for what PrecomputeTextures(numScatteringOrders) gives: it changes with anything that
+		// changes the textures (this atmosphere's uniforms, the textures' sizes and format, and the
+		// precomputation's shaders), so a cached precomputation with this key can stand in for it
+		[[nodiscard]] uint64_t GetCacheKey(unsigned int numScatteringOrders) const;
+		// Fills the precomputed textures from a file SaveTextures wrote with the same key, in place
+		// of PrecomputeTextures. Returns false, changing nothing, if the file is missing or isn't
+		// for this key (when the precomputation must be run).
+		bool LoadTextures(const std::filesystem::path& file, uint64_t key);
+		// Writes the precomputed textures to a file (atomically: a reader sees the whole file or
+		// none). Call it once the precomputation has been submitted, outside of a frame: it waits
+		// for the GPU. Returns false if the file couldn't be written.
+		bool SaveTextures(const std::filesystem::path& file, uint64_t key) const;
 
 		// A vacuum: an atmosphere so thin it neither scatters nor absorbs (airless bodies)
 		void SetVacuum(const bool isVacuum) { vacuum = isVacuum; }
