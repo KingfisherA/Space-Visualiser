@@ -467,7 +467,8 @@ namespace SV
 		std::optional<size_t> starFocus;
 		std::array<CameraState, (size_t)SceneMode::Count> sceneCameras{
 			CameraState{}, GetGalaxyOverview(galaxyType), GetCompactObjectOverview(SceneMode::BlackHole),
-			GetCompactObjectOverview(SceneMode::Pulsar), GetNebulaOverview(nebulaType), GetStarSystemOverview(starSystemType) };
+			GetCompactObjectOverview(SceneMode::Pulsar), GetNebulaOverview(nebulaType), GetStarSystemOverview(starSystemType)
+		};
 
 		// The catalogues, parsed on a worker thread from the start, then drawn by universeRenderer
 		std::future<Catalogue> pendingCatalogue;
@@ -506,8 +507,8 @@ namespace SV
 		// (macOS's green button) from it still getting there (macOS animates it)
 		DH::DisplayMode requestedDisplayMode = DH::DisplayMode::Windowed;
 		double displayModeRequestTime = -1.0e9;
-		DH::Dimension2D requestedWindowSize{0, 0}; // The back buffer size last asked for
-		DH::Dimension2D lastWindowSize{0, 0};      // The back buffer size last frame
+		DH::Dimension2D requestedWindowSize{ 0, 0 }; // The back buffer size last asked for
+		DH::Dimension2D lastWindowSize{ 0, 0 };      // The back buffer size last frame
 
 		// Whether the cursor is over the viewport window (updated each ImGui frame)
 		bool isViewportHovered = false;
