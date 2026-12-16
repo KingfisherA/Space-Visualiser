@@ -112,6 +112,7 @@ namespace SV
 		Bool("showSmallBodies", &showSmallBodies);
 		Bool("showCometTails", &showCometTails);
 		Bool("showSpacecraft", &showSpacecraft);
+		Bool("showSatellites", &showSatellites);
 		Bool("showConstellations", &showConstellations);
 		Enum("skyGrid", &skyGrid, (int)SkyGrid::Count);
 		Float("daysPerSecond", &daysPerSecond, MIN_DAYS_PER_SECOND,

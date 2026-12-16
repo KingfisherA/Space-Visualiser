@@ -96,7 +96,8 @@ namespace SV
 				const NamedBody& namedBody = namedBodies[i];
 				if (!namedBody.parent.empty() || IsDwarfPlanet(namedBody.name) ||
 					namedBody.body->GetType() == CelestrialBodyType::Comet ||
-					namedBody.body->GetType() == CelestrialBodyType::Spacecraft)
+					namedBody.body->GetType() == CelestrialBodyType::Spacecraft ||
+					namedBody.body->GetType() == CelestrialBodyType::Satellite)
 					continue;
 				std::vector<size_t> moons;
 				for (size_t j = i + 1;
@@ -198,7 +199,7 @@ namespace SV
 		if (ImGui::BeginMenu(ICON_LAYERS "  View"))
 		{
 			for (const char* id : { "labels", "orbits", "grid", "constellations",
-									"asteroids", "cometTails", "spacecraft", "universe" })
+									"asteroids", "cometTails", "spacecraft", "satellites", "universe" })
 				ActionMenuItem(id);
 			if (ImGui::BeginMenu(ICON_GLOBE "  Sky grid"))
 			{
@@ -270,6 +271,7 @@ namespace SV
 				: type == CelestrialBodyType::Moon
 					? (float)static_cast<const Moon&>(*namedBody.body).GetData().radiusKm /
 						  10.0f
+				: type == CelestrialBodyType::Satellite ? 300.0f
 				: IsDwarfPlanet(namedBody.name) || type == CelestrialBodyType::Comet ||
 						type == CelestrialBodyType::Spacecraft
 					? 400.0f

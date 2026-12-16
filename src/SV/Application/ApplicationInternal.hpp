@@ -16,6 +16,7 @@
 #include "SV/Universe/Coordinates.hpp"
 #include "SV/Universe/Planet.hpp"
 #include "SV/Universe/SolarSystem.hpp"
+#include "SV/Universe/Satellite.hpp"
 #include "SV/Universe/Spacecraft.hpp"
 #include "SV/Universe/UniverseRenderer.hpp"
 
@@ -56,6 +57,10 @@ namespace SV
 	const glm::vec3 DWARF_PLANET_ORBIT_COLOUR(0.78f, 0.64f, 0.46f);
 	const glm::vec3 MOON_ORBIT_COLOUR(0.66f, 0.68f, 0.74f);
 	const glm::vec3 COMET_ORBIT_COLOUR(0.45f, 0.85f, 0.8f);
+	// Earth satellites' orbits, fainter than moons' (there are many): but for the one
+	// followed, drawn as a moon's
+	const glm::vec3 SATELLITE_ORBIT_COLOUR(0.59f, 0.94f, 0.75f);
+	constexpr float SATELLITE_ORBIT_OPACITY = 0.12f;
 
 	// The constellations and sky grids fade out as the camera goes from this far
 	// from the Sun (pc) to the next, where the sky's directions stop matching its
@@ -109,6 +114,9 @@ namespace SV
 	// "Reset camera" zoom: the inner solar system, around the Sun
 	// Going to a spacecraft shows its path around it (world units: 0.3 AU)
 	constexpr double SPACECRAFT_GO_TO_ZOOM = 0.3 * Universe::AU_IN_UNITS;
+	// A satellite is gone to from this far (world units: Earth radii), with Earth's
+	// limb behind it
+	constexpr double SATELLITE_GO_TO_ZOOM = 0.12;
 	constexpr double OVERVIEW_ZOOM = 4.0 * Universe::AU_IN_UNITS;
 	// Travelling further than this (AU) zooms out on the way, to this fraction of
 	// the distance left, so the destination stays in view rather than rushing past
@@ -227,11 +235,15 @@ namespace SV
 	constexpr float SELECTION_RING_GAP = 4.0f;
 	constexpr const char* BODY_MENU = "BodyMenu";
 
-	// Whether a body is shown: a spacecraft only while its path covers the date
+	// Whether a body is shown: a spacecraft only while its path covers the date, a
+	// satellite only near its elements' epoch
 	inline bool IsBodyShown(const CelestrialBody& body)
 	{
-		return body.GetType() != CelestrialBodyType::Spacecraft ||
-			   static_cast<const Spacecraft&>(body).IsActive();
+		if (body.GetType() == CelestrialBodyType::Spacecraft)
+			return static_cast<const Spacecraft&>(body).IsActive();
+		if (body.GetType() == CelestrialBodyType::Satellite)
+			return static_cast<const Satellite&>(body).IsActive();
+		return true;
 	}
 
 	// The radius of everything drawn of a body's sphere: its atmosphere's top for

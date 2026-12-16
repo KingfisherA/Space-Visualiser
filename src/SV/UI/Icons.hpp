@@ -76,3 +76,4 @@ namespace SV::Icons
 #define ICON_CONTRAST "\xee\x82\xa1" // U+E0A1
 #define ICON_FLAME "\xee\x83\x97" // U+E0D7
 #define ICON_ROCKET "\xee\x8a\x86" // U+E286
+#define ICON_SATELLITE "\xee\x91\x8c" // U+E44C

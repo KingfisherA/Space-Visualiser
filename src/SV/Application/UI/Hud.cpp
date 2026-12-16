@@ -34,7 +34,7 @@ namespace SV
 {
 	using namespace Hud;
 
-// ---- Actions ----------------------------------------------------------------
+	// ---- Actions ----------------------------------------------------------------
 
 	void Application::CreateActions()
 	{
@@ -118,6 +118,13 @@ namespace SV
 			   "have been: the Voyagers, the Pioneers, New Horizons, Cassini, Juno, "
 			   "Parker Solar Probe and the James Webb Space Telescope. Go back to "
 			   "1977 to follow the Voyagers' grand tour.",
+			   inSolarSystem);
+		Toggle("satellites", "Satellites", ICON_SATELLITE, DH::KeyCode::K_I,
+			   &showSatellites,
+			   "Earth's satellites on their orbits, from their latest elements "
+			   "(CelesTrak): the space stations and the brightest satellites. Shown "
+			   "within a month of when their elements were measured: refresh them with "
+			   "Tools/Catalogues/download_catalogues.py --satellites.",
 			   inSolarSystem);
 		Toggle("universe", "The universe", ICON_TELESCOPE, DH::KeyCode::K_U,
 			   &showUniverse,

@@ -55,7 +55,7 @@ namespace SV
 		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
 							ImVec2(4.0f * UI::GetScale(), 4.0f * UI::GetScale()));
 		for (const char* id :
-			 { "labels", "orbits", "grid", "asteroids", "cometTails", "spacecraft",
+			 { "labels", "orbits", "grid", "asteroids", "cometTails", "spacecraft", "satellites",
 			   "constellations" })
 		{
 			const Action* action = FindAction(id);

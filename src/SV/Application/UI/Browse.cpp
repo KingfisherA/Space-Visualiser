@@ -142,7 +142,7 @@ namespace SV
 		// the dwarf planets and the comets
 		const glm::dvec3 sun = lightSource->GetPosition();
 		char text[96];
-		for (const int group : { 0, 1, 2, 3 })
+		for (const int group : { 0, 1, 2, 3, 4 })
 		{
 			if (group == 1)
 				UI::SectionLabel("DWARF PLANETS");
@@ -150,20 +150,31 @@ namespace SV
 				UI::SectionLabel("COMETS");
 			if (group == 3)
 				UI::SectionLabel("SPACECRAFT");
+			if (group == 4 && showSatellites)
+				UI::SectionLabel("EARTH SATELLITES");
 			for (size_t i = 0; i < namedBodies.size(); i++)
 			{
 				const NamedBody& namedBody = namedBodies[i];
 				if (!namedBody.parent.empty())
 					continue;
 				const CelestrialBodyType type = namedBody.body->GetType();
-				const int bodyGroup = type == CelestrialBodyType::Spacecraft ? 3
-									  : type == CelestrialBodyType::Comet    ? 2
-									  : IsDwarfPlanet(namedBody.name)        ? 1
-																			 : 0;
-				if (bodyGroup != group)
+				const int bodyGroup = type == CelestrialBodyType::Satellite    ? 4
+									  : type == CelestrialBodyType::Spacecraft ? 3
+									  : type == CelestrialBodyType::Comet      ? 2
+									  : IsDwarfPlanet(namedBody.name)          ? 1
+																			   : 0;
+				if (bodyGroup != group || (group == 4 && !showSatellites))
 					continue;
 				if (namedBody.body == lightSource)
 					text[0] = '\0';
+				else if (type == CelestrialBodyType::Satellite)
+				{
+					const auto& satellite = static_cast<const Satellite&>(*namedBody.body);
+					if (satellite.IsActive())
+						std::snprintf(text, sizeof(text), "%.0f km up", satellite.GetAltitude());
+					else
+						std::snprintf(text, sizeof(text), "orbit not known");
+				}
 				else if (!IsBodyShown(*namedBody.body))
 					std::snprintf(text, sizeof(text), "not in flight");
 				else

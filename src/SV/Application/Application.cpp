@@ -255,6 +255,19 @@ namespace SV
 			namedBodies.push_back({ body.name, body.body, body.parent });
 		lightSource = namedBodies.front().body;
 
+		// Earth's satellites, after everything else (see NamedBody)
+		for (const NamedBody& earth : std::vector<NamedBody>(namedBodies))
+		{
+			if (earth.name != "Earth" || !earth.parent.empty())
+				continue;
+			for (const sRef<Satellite>& satellite :
+				 LoadSatellites(GetCatalogueDirectory(), solarSystem->GetTime()))
+			{
+				solarSystem->AddSatellite(satellite, earth.body);
+				namedBodies.push_back({ satellite->GetElements().name, satellite, "" });
+			}
+		}
+
 		RecordDefaultSettings();
 		ApplySettings();
 		BuildSearchIndex();
@@ -966,7 +979,9 @@ namespace SV
 		for (const NamedBody& namedBody : namedBodies)
 		{
 			if (focus != nullptr && namedBody.body == focus)
-				focusPlanet = namedBody.parent.empty() ? namedBody.name : namedBody.parent;
+				focusPlanet = namedBody.body->GetType() == CelestrialBodyType::Satellite ? "Earth"
+							  : namedBody.parent.empty()                                 ? namedBody.name
+																						 : namedBody.parent;
 		}
 
 		const CelestrialBody& sun = *lightSource;
@@ -976,7 +991,8 @@ namespace SV
 		{
 			const CelestrialBody& body = *namedBody.body;
 			if (namedBody.body == lightSource || !namedBody.parent.empty() ||
-				body.GetType() == CelestrialBodyType::Spacecraft)
+				body.GetType() == CelestrialBodyType::Spacecraft ||
+				body.GetType() == CelestrialBodyType::Satellite)
 				continue;
 			if (namedBody.name == focusPlanet)
 				focusBody = &body;
@@ -1029,6 +1045,30 @@ namespace SV
 			line.ellipse = *ellipse;
 			line.colour = MOON_ORBIT_COLOUR;
 			line.opacity = MOON_ORBIT_OPACITY * Opacity(line, moon.GetScale().x);
+			orbitLines.push_back(line);
+		}
+
+		// About Earth, its satellites' orbits (the one followed or gone to brightest)
+		if (focusPlanet != "Earth" || !showSatellites)
+			return;
+		for (const NamedBody& namedBody : namedBodies)
+		{
+			if (namedBody.body->GetType() != CelestrialBodyType::Satellite ||
+				!IsBodyShown(*namedBody.body))
+				continue;
+			const auto& satellite = static_cast<const Satellite&>(*namedBody.body);
+			const std::optional<OrbitEllipse> ellipse =
+				OsculatingEllipse(satellite.GetEarthOffset(), satellite.GetEarthVelocity(),
+								  G * focusBody->GetMass());
+			if (!ellipse)
+				continue;
+			OrbitRenderer::Line line;
+			line.body = satellite.GetPosition();
+			line.ellipse = *ellipse;
+			line.colour = SATELLITE_ORBIT_COLOUR;
+			const bool focused = namedBody.body == focus;
+			line.opacity = (focused ? MOON_ORBIT_OPACITY : SATELLITE_ORBIT_OPACITY) *
+						   Opacity(line, satellite.GetScale().x);
 			orbitLines.push_back(line);
 		}
 	}

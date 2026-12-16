@@ -62,6 +62,8 @@ namespace SV::Universe
 			throw std::invalid_argument("Comets are added with AddComet");
 		case CelestrialBodyType::Spacecraft:
 			throw std::invalid_argument("Spacecraft are added with AddSpacecraft");
+		case CelestrialBodyType::Satellite:
+			throw std::invalid_argument("Satellites are added with AddSatellite");
 		default:
 			throw std::runtime_error("CelestrialBodyType is invalid");
 		}
@@ -101,6 +103,16 @@ namespace SV::Universe
 		celestrialBodies.push_back(craft);
 		spacecraft.push_back(craft);
 		cometSun = sun;
+		UpdateMoons();
+	}
+
+	void PlanetarySystem::AddSatellite(const sRef<SV::Satellite>& satellite, const sRef<SV::CelestrialBody>& earth)
+	{
+		if (std::find(gravitatingBodies.begin(), gravitatingBodies.end(), earth) == gravitatingBodies.end())
+			throw std::invalid_argument("A satellite's planet must be added to the system first");
+		celestrialBodies.push_back(satellite);
+		satellites.push_back(satellite);
+		satelliteEarth = earth;
 		UpdateMoons();
 	}
 
@@ -168,6 +180,23 @@ namespace SV::Universe
 			craft->position = cometSun->position + offset;
 			craft->velocity = cometSun->velocity + velocity;
 			craft->heliocentricVelocity = velocity;
+		}
+
+		// The satellites about Earth (once it is placed and turned)
+		if (satelliteEarth != nullptr)
+		{
+			const glm::dmat3 earthAxes(glm::mat3(satelliteEarth->GetRotationMatrix()));
+			for (const sRef<SV::Satellite>& satellite : satellites)
+			{
+				glm::dvec3 offset, velocity;
+				satellite->active = satellite->GetEarthState(days, earthAxes, offset, velocity);
+				if (!satellite->active)
+					continue;
+				satellite->earthOffset = offset;
+				satellite->earthVelocity = velocity;
+				satellite->position = satelliteEarth->position + offset;
+				satellite->velocity = satelliteEarth->velocity + velocity;
+			}
 		}
 	}
 

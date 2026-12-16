@@ -125,6 +125,7 @@ namespace SV
 			   : type == CelestrialBodyType::Moon       ? ICON_MOON
 			   : type == CelestrialBodyType::Comet      ? ICON_COMET
 			   : type == CelestrialBodyType::Spacecraft ? ICON_ROCKET
+			   : type == CelestrialBodyType::Satellite  ? ICON_SATELLITE
 														: ICON_EARTH;
 	}
 
@@ -150,10 +151,11 @@ namespace SV
 			SetSceneMode(SceneMode::SolarSystem);
 		const NamedBody& namedBody = namedBodies[index];
 		// A spacecraft is too small to see: far enough to see its path
+		const CelestrialBodyType type = namedBody.body->GetType();
 		MoveTo(namedBody.body,
-			   namedBody.body->GetType() == CelestrialBodyType::Spacecraft
-				   ? (float)SPACECRAFT_GO_TO_ZOOM
-				   : GO_TO_ZOOM * GetOuterRadius(*namedBody.body));
+			   type == CelestrialBodyType::Spacecraft  ? (float)SPACECRAFT_GO_TO_ZOOM
+			   : type == CelestrialBodyType::Satellite ? (float)SATELLITE_GO_TO_ZOOM
+													   : GO_TO_ZOOM * GetOuterRadius(*namedBody.body));
 		SelectBody(index);
 	}
 
@@ -180,6 +182,7 @@ namespace SV
 		return type == CelestrialBodyType::Star         ? "Star"
 			   : type == CelestrialBodyType::Comet      ? "Comet"
 			   : type == CelestrialBodyType::Spacecraft ? "Spacecraft"
+			   : type == CelestrialBodyType::Satellite  ? "Earth satellite"
 			   : type == CelestrialBodyType::Moon       ? "Moon of " + namedBody.parent
 			   : IsDwarfPlanet(namedBody.name)          ? "Dwarf planet"
 														: "Planet";
@@ -324,6 +327,11 @@ namespace SV
 		if (type == CelestrialBodyType::Spacecraft)
 		{
 			RenderSpacecraftInfo(static_cast<const Spacecraft&>(body));
+			return;
+		}
+		if (type == CelestrialBodyType::Satellite)
+		{
+			RenderSatelliteInfo(static_cast<const Satellite&>(body));
 			return;
 		}
 		if (type == CelestrialBodyType::Comet)
@@ -635,5 +643,35 @@ namespace SV
 		ImGui::SameLine();
 		if (UI::PillButton(ICON_CLOCK, "Now"))
 			SetDate(Universe::DaysSinceJ2000Now());
+	}
+
+	void Application::RenderSatelliteInfo(const Satellite& satellite)
+	{
+		const Universe::TwoLineElements& elements = satellite.GetElements();
+		const double days = solarSystem->GetTime();
+		if (ImGui::BeginTable("Info", 2, ImGuiTableFlags_SizingStretchProp))
+		{
+			if (!satellite.IsActive())
+				InfoRow("Now", std::abs(days - elements.epoch) > SATELLITE_VALID_DAYS
+								   ? "Too far from when its orbit was measured"
+								   : "Its orbit has decayed");
+			else
+			{
+				InfoRow("Height", Format("%.0f km", satellite.GetAltitude()));
+				InfoRow("Speed", Format("%.2f km/s", glm::length(satellite.GetEarthVelocity()) / 1000.0));
+			}
+			const double period = satellite.GetModel().GetPeriod();
+			InfoRow("Orbit", Format("%.0f minutes", period));
+			InfoRow("Inclination", Format("%.1f\xc2\xb0", glm::degrees(elements.inclination)));
+			InfoRow("Turns a day", Format("%.2f", elements.meanMotion));
+			InfoRow("NORAD number", std::to_string(elements.catalogueNumber));
+			InfoRow("Orbit measured", FormatDate(elements.epoch).substr(0, 16));
+			ImGui::EndTable();
+		}
+		UI::Hint("Placed by SGP4 from its two-line elements (CelesTrak), which drift from "
+				 "where it is by a kilometre or more a day: refresh them with "
+				 "download_catalogues.py --satellites.");
+		if (std::abs(days - elements.epoch) > 1.0 && UI::PillButton(ICON_CLOCK, "When measured"))
+			SetDate(elements.epoch);
 	}
 } // namespace SV

@@ -76,7 +76,8 @@ namespace SV
 		{
 			const CelestrialBody& body = *namedBodies[i].body;
 			if (!IsBodyShown(body) ||
-				(body.GetType() == CelestrialBodyType::Spacecraft && !showSpacecraft))
+				(body.GetType() == CelestrialBodyType::Spacecraft && !showSpacecraft) ||
+				(body.GetType() == CelestrialBodyType::Satellite && !showSatellites))
 				continue;
 			const glm::dvec3 toCentre = glm::dvec3(body.GetTranslation()) - eye;
 			const double distance = glm::length(toCentre);

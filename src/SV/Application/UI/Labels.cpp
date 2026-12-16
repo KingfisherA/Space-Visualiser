@@ -149,20 +149,25 @@ namespace SV
 				occluding.push_back(i);
 		}
 
-		// The Sun and planets first, then the moons from the largest down, so where
-		// labels would overlap the more notable body keeps its label
+		// The Sun and planets first, then the moons from the largest down, then the
+		// satellites (the space stations first), so where labels would overlap the
+		// more notable body keeps its label
 		std::vector<size_t> order(namedBodies.size());
 		for (size_t i = 0; i < order.size(); i++)
 			order[i] = i;
+		auto Rank = [this](const size_t i)
+		{
+			return namedBodies[i].body->GetType() == CelestrialBodyType::Satellite ? 2
+				   : namedBodies[i].parent.empty()                                 ? 0
+																				   : 1;
+		};
 		std::stable_sort(order.begin(), order.end(),
-						 [this](const size_t a, const size_t b)
+						 [this, &Rank](const size_t a, const size_t b)
 						 {
-							 const bool aMoon = !namedBodies[a].parent.empty(),
-										bMoon = !namedBodies[b].parent.empty();
-							 if (aMoon != bMoon)
-								 return !aMoon;
-							 return aMoon && namedBodies[a].body->GetScale().x >
-												 namedBodies[b].body->GetScale().x;
+							 if (Rank(a) != Rank(b))
+								 return Rank(a) < Rank(b);
+							 return Rank(a) == 1 && namedBodies[a].body->GetScale().x >
+														namedBodies[b].body->GetScale().x;
 						 });
 
 		std::vector<ImVec4>
@@ -177,7 +182,8 @@ namespace SV
 			// Spacecraft only in flight, and only with their layer
 			const CelestrialBody& labelled = *namedBodies[i].body;
 			if (!IsBodyShown(labelled) ||
-				(labelled.GetType() == CelestrialBodyType::Spacecraft && !showSpacecraft))
+				(labelled.GetType() == CelestrialBodyType::Spacecraft && !showSpacecraft) ||
+				(labelled.GetType() == CelestrialBodyType::Satellite && !showSatellites))
 				continue;
 			if (point.x < origin.x - size.x * 0.25f ||
 				point.x > origin.x + size.x * 1.25f ||
@@ -222,14 +228,17 @@ namespace SV
 			placed.push_back(rect);
 			labelRects.push_back({ glm::vec4(rect.x, rect.y, rect.z, rect.w), i });
 
+			const bool satellite = labelled.GetType() == CelestrialBodyType::Satellite;
 			const ImU32 labelColour =
-				labelled.GetType() == CelestrialBodyType::Spacecraft ? spacecraftColour
-				: namedBody.parent.empty()                           ? colour
-																	 : moonColour;
+				labelled.GetType() == CelestrialBodyType::Spacecraft || satellite
+					? spacecraftColour
+				: namedBody.parent.empty() ? colour
+										   : moonColour;
 			if (discRadius < LABEL_DOT_RADIUS)
 				drawList->AddCircleFilled(
 					ImVec2(point.x, point.y),
-					namedBody.parent.empty() ? LABEL_DOT_RADIUS : LABEL_DOT_RADIUS * 0.7f,
+					namedBody.parent.empty() && !satellite ? LABEL_DOT_RADIUS
+														   : LABEL_DOT_RADIUS * 0.7f,
 					labelColour);
 			UI::ShadowedText(drawList, ImVec2(point.x + offset, point.y - fontSize * 0.5f),
 							 labelColour, namedBody.name.c_str());

@@ -90,8 +90,12 @@ add_library(SVLib STATIC
   Universe/PlanetarySystem.hpp
   Universe/Rings.cpp
   Universe/Rings.hpp
+  Universe/Satellite.cpp
+  Universe/Satellite.hpp
   Universe/SkyLines.cpp
   Universe/SkyLines.hpp
+  Universe/Sgp4.cpp
+  Universe/Sgp4.hpp
   Universe/SmallBodies.cpp
   Universe/SmallBodies.hpp
   Universe/SolarSystem.cpp

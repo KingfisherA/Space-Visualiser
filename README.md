@@ -29,13 +29,16 @@ proper motions from the HYG database), and the constellations' lines with them. 
   near the terminator
 - Nine spacecraft on their real paths (Voyager 1 and 2, Pioneer 10 and 11, New Horizons, Cassini,
   Juno, Parker Solar Probe and JWST, from JPL Horizons), each with its trail
+- About 150 Earth satellites (the ISS, Tiangong, Hubble and the brightest others) on their orbits,
+  from CelesTrak's latest orbital elements propagated with SGP4; each is shown within 30 days of
+  when its orbit was measured
 
 The scene fills the window, with a heads-up display over it:
 
 - a top bar with the menu, a search for anything by name (planets, moons, comets, stars, nebulae,
-  galaxies, clusters, pulsars and black holes), and a trail showing where the camera is;
+  galaxies, clusters, pulsars, black holes and satellites), and a trail showing where the camera is;
 - a toolbar of layers (labels, orbits, the ecliptic grid, asteroids, comet tails, spacecraft,
-  constellations, sky grids and the universe's layers);
+  Earth satellites, constellations, sky grids and the universe's layers);
 - a time bar to pause, reverse, speed up or slow down time, or go to a date;
 - an info card for the selected body or landmark, with its physical data and a button to go there
   (for a spacecraft, its launch and its place now);
@@ -223,6 +226,11 @@ tables with only the columns used), and the app parses them when it starts. The 
 | `hii.tsv`         | WISE catalogue of Galactic H II regions (Anderson et al. 2014)                              |
 | `snr.tsv`         | Galactic supernova remnants with distances (Ranasinghe & Leahy 2023)                        |
 | `clusters.tsv`    | Open clusters with Gaia distances (Hunt & Reffert 2023): distances for nebulae they light   |
+| `satellites.tle`  | Earth satellites' orbital elements ([CelesTrak](https://celestrak.org) "stations" and "visual") |
+
+Satellites' orbits drift from their elements within weeks, so refresh them on their own with
+`python3 Tools/Catalogues/download_catalogues.py --satellites`. Satellites in deep-space orbits
+(periods over 225 minutes, such as GPS) are left out: SV's SGP4 handles near-Earth orbits only.
 
 Without the catalogues, the solar system is drawn on a black sky as before.
 
@@ -371,7 +379,7 @@ ctest --test-dir build            # or build/SVTests/SVTests [part of a test's n
 
 The tests cover what needs no window or graphics device: the planets' orbits and rotation against
 known dates (equinoxes, solstices, JPL Horizons positions), the gravity simulation, the stars'
-proper motions, the spacecraft's paths (Voyager 2 at Neptune), the event finder (eclipses and
+proper motions, the spacecraft's paths (Voyager 2 at Neptune), SGP4 against Vallado's test case, the event finder (eclipses and
 transits on their dates), the calendar, the settings file, the search, the choice of texture
 files and the atmosphere cache's keys. Configure with `-DSV_BUILD_TESTS=OFF` to leave them out.
 
@@ -474,7 +482,7 @@ has a Reset button).
 | F1 or ?                                         | The controls                             |
 | Esc                                             | Close the top window, then the info card |
 | Space / R / `,` / `.` / N                       | Pause / reverse / slower / faster / now  |
-| L / O / G / B / T / P / C / U                   | Labels / orbits / grid / asteroids / comet tails / spacecraft / constellations / universe |
+| L / O / G / B / T / P / I / C / U               | Labels / orbits / grid / asteroids / comet tails / spacecraft / satellites / constellations / universe |
 | `-` / `=`                                       | Decrease / increase exposure             |
 | H                                               | Hide the interface                       |
 | F12                                             | Screenshot (Pictures/Space Visualiser)   |

@@ -4,7 +4,8 @@
 #             them (build/SVTests/SVTests Orbit)
 #
 # They test what needs no window or graphics device: the orbits, the dates, the settings file,
-# the search, the choice of texture files and the atmosphere cache's keys.
+# the search, the choice of texture files and the atmosphere cache's keys and
+# the satellites' orbits (SGP4).
 
 add_executable(SVTests
   Test.hpp
@@ -15,6 +16,7 @@ add_executable(SVTests
   EventTests.cpp
   OrbitTests.cpp
   ResolutionTests.cpp
+  SatelliteTests.cpp
   SearchTests.cpp
   SettingsTests.cpp
   SolarSystemTests.cpp
