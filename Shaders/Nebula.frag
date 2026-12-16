@@ -49,6 +49,7 @@ layout(std140, set = 1, binding = 0) uniform NebulaUniforms
     vec4 stars[MAX_STARS];    // xyz = position, w = brightness
     vec4 starInfo[MAX_STARS]; // x = temperature (K), y = ionising radius (pc), z = ionising strength
     vec4 blackbody[BLACKBODY_SAMPLES]; // rgb = colour (luminance 1)
+    vec4 starsLocal[MAX_STARS]; // xyz = position in the nebula's frame (ToNebula of stars)
 } uNebula;
 
 // Four independent channels of tileable fBm, evenly spread over [0, 1]
@@ -265,7 +266,7 @@ void HIIRegion(vec3 p, out vec3 emission, out float dust)
         float radius = uNebula.starInfo[i].y;
         if (radius <= 0.0)
             continue;
-        float d = distance(q, ToNebula(uNebula.stars[i].xyz));
+        float d = distance(q, uNebula.starsLocal[i].xyz);
         ionised += uNebula.starInfo[i].z * exp(-d / radius);
         oxygen += uNebula.starInfo[i].z * exp(-d / (0.4 * radius));
     }
@@ -458,7 +459,7 @@ void EmissionNebula(vec3 p, out vec3 emission, out float dust)
         float radius = uNebula.starInfo[i].y;
         if (radius <= 0.0)
             continue;
-        vec3 toStar = ToNebula(uNebula.stars[i].xyz) - q;
+        vec3 toStar = uNebula.starsLocal[i].xyz - q;
         float d = length(toStar);
         float strength = uNebula.starInfo[i].z;
         float w = strength * exp(-d / radius);

@@ -41,6 +41,7 @@ namespace SV
 			std::array<glm::vec4, MAX_NEBULA_STARS> stars;    // xyz = position, w = brightness
 			std::array<glm::vec4, MAX_NEBULA_STARS> starInfo; // x = temperature, y = ionising radius, z = ionising strength
 			std::array<glm::vec4, BLACKBODY_TABLE_SIZE> blackbody;
+			std::array<glm::vec4, MAX_NEBULA_STARS> starsLocal; // xyz = position in the nebula's frame (turned by its tilt)
 		};
 
 		// The gas is raymarched within a sphere this much larger than its largest semi-axis: a
@@ -128,6 +129,10 @@ namespace SV
 				const NebulaStar& star = p.stars[i];
 				uniforms.stars[i] = glm::vec4(star.position, star.brightness);
 				uniforms.starInfo[i] = glm::vec4(star.temperature, star.ionisingRadius, star.ionisingStrength, 0.0f);
+				// (As ToNebula in the shader, once here rather than at every step of every ray)
+				const float c = std::cos(glm::radians(p.tilt)), s = std::sin(glm::radians(p.tilt));
+				uniforms.starsLocal[i] = glm::vec4(c * star.position.x + s * star.position.y,
+												   -s * star.position.x + c * star.position.y, star.position.z, 0.0f);
 			}
 			return uniforms;
 		}
