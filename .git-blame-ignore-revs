@@ -1,0 +1,3 @@
+# Formatting-only commits, skipped by git blame (git config blame.ignoreRevsFile .git-blame-ignore-revs)
+# Formatted src/SV/Application in the house style
+0b1ec9d42a180adfce2b388c0698158e0970b3b7
