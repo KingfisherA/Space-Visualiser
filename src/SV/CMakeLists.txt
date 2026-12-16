@@ -58,6 +58,12 @@ add_library(SVLib STATIC
   Scene/Transformation.hpp
   Universe/Catalogue.cpp
   Universe/Catalogue.hpp
+  Universe/CatalogueCompactObjects.cpp
+  Universe/CatalogueGalaxies.cpp
+  Universe/CatalogueLoading.hpp
+  Universe/CatalogueNebulae.cpp
+  Universe/CatalogueSmallBodies.cpp
+  Universe/CatalogueStars.cpp
   Universe/CelestrialBody.hpp
   Universe/Comet.cpp
   Universe/Comet.hpp
