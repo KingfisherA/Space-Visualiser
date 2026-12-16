@@ -23,7 +23,7 @@ namespace SV
 	namespace
 	{
 		// The browse window's size (in font sizes), when it first opens
-		constexpr float BROWSE_WIDTH = 30.0f;
+		constexpr float BROWSE_WIDTH = 34.0f;
 		constexpr float BROWSE_HEIGHT = 30.0f;
 	} // namespace
 
@@ -45,7 +45,7 @@ namespace SV
 								 ImGuiCond_FirstUseEver);
 		ImGui::SetNextWindowBgAlpha(0.94f);
 		ImGui::PushStyleVar(ImGuiStyleVar_Alpha, hudAlpha);
-		// (Five tabs: wide enough for their names)
+		// (Six tabs: wide enough for their names)
 		ImGui::SetNextWindowSizeConstraints(ImVec2(BROWSE_WIDTH * fontSize, 0.0f),
 											ImVec2(FLT_MAX, FLT_MAX));
 		const bool open = ImGui::Begin(ICON_BROWSE "  Browse###Browse", &showBrowse,
@@ -61,7 +61,7 @@ namespace SV
 		{
 			const char* names[BROWSE_TAB_COUNT] = {
 				ICON_SUN " Bodies", ICON_PLACE " Places", ICON_BOOKMARK " Saved",
-				ICON_CALENDAR " Events", ICON_PLAY " Tours"
+				ICON_CALENDAR " Events", ICON_MOON " Tonight", ICON_PLAY " Tours"
 			};
 			for (int i = 0; i < BROWSE_TAB_COUNT; i++)
 			{
@@ -84,6 +84,9 @@ namespace SV
 						break;
 					case BROWSE_TAB_EVENTS:
 						RenderEvents();
+						break;
+					case BROWSE_TAB_TONIGHT:
+						RenderTonight();
 						break;
 					default:
 						RenderTours();

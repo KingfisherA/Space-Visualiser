@@ -96,6 +96,29 @@ namespace SV
 				  } });
 		};
 
+		auto Double = [&settings](const char* key, double* value, const double min,
+								  const double max)
+		{
+			settings.push_back({ key, [value]
+								 {
+									 char text[32];
+									 std::snprintf(text, sizeof(text), "%.6f", *value);
+									 return std::string(text); },
+								 [value, min, max](const std::string& text)
+								 {
+									 const double number = std::strtod(text.c_str(), nullptr);
+									 if (std::isfinite(number))
+										 *value = std::clamp(number, min, max);
+								 } });
+		};
+		auto Text = [&settings](const char* key, std::string* value)
+		{
+			settings.push_back({ key, [value]
+								 { return *value; },
+								 [value](const std::string& text)
+								 { *value = text; } });
+		};
+
 		DisplaySettings& display = GetDisplaySettings();
 		Enum("toneMap", &display.toneMap, (int)ToneMapOperator::Count);
 		Bool("autoExposure", &display.autoExposure);
@@ -120,6 +143,9 @@ namespace SV
 		Bool("showUniverse", &showUniverse);
 		Bool("ui.idleFade", &idleFade);
 		Bool("ui.developer", &showDeveloper);
+		Text("observer.name", &observerName);
+		Double("observer.latitude", &observer.latitude, -90.0, 90.0);
+		Double("observer.longitude", &observer.longitude, -180.0, 180.0);
 		if (starRenderer != nullptr)
 		{
 			StarRenderer& stars = *starRenderer;

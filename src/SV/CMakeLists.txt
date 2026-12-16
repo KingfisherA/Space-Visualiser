@@ -30,6 +30,7 @@ add_library(SVLib STATIC
   Application/UI/Picking.cpp
   Application/UI/SettingsDrawer.cpp
   Application/UI/TimeBar.cpp
+  Application/UI/Tonight.cpp
   Application/UI/TopBar.cpp
   Application/UI/Tours.cpp
   Application/Settings.cpp
@@ -110,6 +111,8 @@ add_library(SVLib STATIC
   Universe/StarSystem.hpp
   Universe/UniverseRenderer.cpp
   Universe/UniverseRenderer.hpp
+  Universe/Visibility.cpp
+  Universe/Visibility.hpp
   UI/Icons.hpp
   UI/Search.cpp
   UI/Search.hpp

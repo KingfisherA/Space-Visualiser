@@ -42,9 +42,16 @@ The scene fills the window, with a heads-up display over it:
 - a time bar to pause, reverse, speed up or slow down time, or go to a date;
 - an info card for the selected body or landmark, with its physical data and a button to go there
   (for a spacecraft, its launch and its place now);
-- a Browse window: the solar system's bodies, places in the universe, your bookmarks, events and
-  tours;
+- a Browse window: the solar system's bodies, places in the universe, your bookmarks, events,
+  tonight's sky and tours;
 - a settings drawer, and the controls (F1).
+
+The Browse window's Tonight tab is for going out to look: from a city or any latitude and longitude,
+it gives the night of the simulation's date (sunset, full darkness and sunrise), then the Moon, the
+planets and the brightest stars, each with its magnitude and when it rises, is best seen in the dark
+and sets, and the space stations' and Hubble's passes that can be seen. The times are in the
+computer's time zone, and agree with PyEphem to within seconds for the Sun and Moon and 20 seconds
+for the planets.
 
 The Events tab finds the solar and lunar eclipses, transits of Mercury and Venus, oppositions,
 conjunctions and comets' perihelia within three years of the date shown; clicking one goes to that
@@ -379,7 +386,7 @@ ctest --test-dir build            # or build/SVTests/SVTests [part of a test's n
 
 The tests cover what needs no window or graphics device: the planets' orbits and rotation against
 known dates (equinoxes, solstices, JPL Horizons positions), the gravity simulation, the stars'
-proper motions, the spacecraft's paths (Voyager 2 at Neptune), SGP4 against Vallado's test case, the event finder (eclipses and
+proper motions, the spacecraft's paths (Voyager 2 at Neptune), SGP4 against Vallado's test case, rises, sets, twilight and satellite passes against PyEphem, the event finder (eclipses and
 transits on their dates), the calendar, the settings file, the search, the choice of texture
 files and the atmosphere cache's keys. Configure with `-DSV_BUILD_TESTS=OFF` to leave them out.
 
@@ -519,7 +526,7 @@ through the interface (`src/SV/Application/DebugHooks.hpp` has the details):
 | `SV_LANDMARK=<name>`               | At a landmark of the catalogues                               |
 | `SV_GALAXY`, `SV_COMPACT`, `SV_STARS=<index>` | In a test scene                                    |
 | `SV_STAR_VIEW`, `SV_SKY_GRID=<index>` | With a star surface view, or the constellations and a sky grid |
-| `SV_UI=<list>`                     | With windows open (settings, help, browse, developer, events, hidden, search=<text>) |
+| `SV_UI=<list>`                     | With windows open (settings, help, browse, developer, events, tonight, hidden, search=<text>) |
 | `SV_TOUR=<index>`                  | Playing a tour                                                |
 | `SV_SCREENSHOT=<seconds>`          | Saving a screenshot this long after loading                   |
 
