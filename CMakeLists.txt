@@ -5,6 +5,7 @@
 #   ./cmake.sh --build build --target SVApp   # build/SV/Space Visualiser.app (macOS)
 #   ./cmake.sh --build build --target package # Release: build/SpaceVisualiser-<version>-arm64.dmg (macOS)
 #   ctest --test-dir build                    # build/SVTests/SVTests
+#   ./cmake.sh --arch x64 -S . -B build-x64 -G Ninja   # Linux x64 (AVX2), see cmake.sh
 #
 # Space Visualiser builds against an installed Dahlia graphics engine (cmake --install of Dahlia):
 # SV_DAHLIA_INSTALL_DIR, from the DAHLIA_INSTALL_DIR environment variable (cmake.sh and cmake.ps1

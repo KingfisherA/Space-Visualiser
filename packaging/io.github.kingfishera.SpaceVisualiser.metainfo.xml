@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata, installed to share/metainfo (cmake/SVPackaging.cmake) and used by the
+     Flatpak and AppImage packages -->
+<component type="desktop-application">
+  <id>io.github.kingfishera.SpaceVisualiser</id>
+  <name>Space Visualiser</name>
+  <summary>Explore the Solar System, the stars and the galaxies</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <developer id="io.github.kingfishera">
+    <name>Kingfishera</name>
+  </developer>
+  <description>
+    <p>
+      Space Visualiser is an interactive 3D visualiser of the Solar System and the universe. Fly
+      around the Sun, the planets, moons, comets and asteroids, the nearby stars and the galaxies.
+    </p>
+    <ul>
+      <li>The planets and moons, with their textures and orbits</li>
+      <li>Star, galaxy, nebula, cluster and pulsar catalogues</li>
+      <li>Exoplanets and spacecraft trajectories</li>
+      <li>Bookmarks, custom resolutions and a fullscreen mode</li>
+    </ul>
+    <p>
+      It is rendered with OpenGL or Vulkan by the Dahlia graphics engine.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.kingfishera.SpaceVisualiser.desktop</launchable>
+  <provides>
+    <binary>SV</binary>
+  </provides>
+  <categories>
+    <category>Education</category>
+    <category>Science</category>
+    <category>Astronomy</category>
+  </categories>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-12-13"/>
+  </releases>
+</component>

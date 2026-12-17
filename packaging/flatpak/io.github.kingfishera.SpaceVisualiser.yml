@@ -1,0 +1,77 @@
+# Flatpak manifest for Space Visualiser, built from the working copies of Space-Visualiser, Dahlia
+# and Space-Visualiser-Data-Files, which sit side by side, by Scripts/Build_Flatpak.sh:
+#
+#   Scripts/Build_Flatpak.sh [--arch arm64|x64]
+app-id: io.github.kingfishera.SpaceVisualiser
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+# Space Visualiser and Dahlia are compiled with Clang only
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.llvm21
+command: SV
+rename-desktop-file: space-visualiser.desktop
+rename-icon: space-visualiser
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  # Screenshots are saved in ~/Pictures/Space Visualiser (Application::SaveScreenshot)
+  - --filesystem=xdg-pictures/Space Visualiser:create
+build-options:
+  append-path: /usr/lib/sdk/llvm21/bin
+  prepend-ld-library-path: /usr/lib/sdk/llvm21/lib
+  env:
+    CC: clang
+    CXX: clang++
+cleanup:
+  - /include
+  - /lib/cmake
+  - /lib/pkgconfig
+  - /share/pkgconfig
+  - /share/doc
+  - '*.a'
+  - '*.la'
+modules:
+  # Dahlia, with GLFW, glm and Boost.Filesystem
+  - ../../../Dahlia/packaging/flatpak/dahlia.yml
+
+  - name: space-visualiser
+    buildsystem: cmake-ninja
+    builddir: true
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DSV_DAHLIA_INSTALL_DIR=/app
+      - -DSV_BUILD_TESTS=OFF
+      # The data is the next module
+      - -DSV_PACKAGE_DATA=OFF
+    build-options:
+      arch:
+        # The same x64 baseline as the other platforms' builds (cmake/toolchains/linux-x64-clang.cmake)
+        x86_64:
+          cflags: -march=x86-64-v3
+          cxxflags: -march=x86-64-v3
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - .git
+          - build
+          - build-x64
+          - build-x64-release
+          - build-flatpak
+          - build-appimage-arm64
+          - build-appimage-x64
+          - Data Files
+
+  # The planet textures and the catalogues, where SV finds them from its own location
+  # (<prefix>/share/space-visualiser, see main.cpp)
+  - name: space-visualiser-data
+    buildsystem: simple
+    build-commands:
+      - install -d ${FLATPAK_DEST}/share/space-visualiser
+      - cp -r Textures Catalogues ${FLATPAK_DEST}/share/space-visualiser/
+    sources:
+      - type: dir
+        path: ../../../Space-Visualiser-Data-Files/Data Files

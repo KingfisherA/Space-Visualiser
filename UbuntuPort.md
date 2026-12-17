@@ -157,6 +157,40 @@ Checked:
 - Both runs rendered Earth as in the earlier tests.
 - Installing with `apt` was not tried here (no root access).
 
+## x64 builds
+
+Following Dahlia's x64 builds (Dahlia's `UbuntuPort.md`), Space Visualiser builds for Linux x64
+with AVX2 as well as ARM64:
+
+- **`cmake/toolchains/linux-x64-clang.cmake`**: a copy of Dahlia's. clang targets
+  `x86_64-linux-gnu` with `-march=x86-64-v3`, the same baseline as Windows' `/arch:AVX2`, and links
+  with lld. The amd64 multiarch libraries are found without a sysroot. It uses LLVM's strip, because
+  the system strip can't read x64 binaries.
+- **`cmake.sh --arch arm64|x64`**: the same logic as Dahlia's wrapper. Without `--arch`, the
+  architecture comes from an existing build folder (its `CMakeSystem.cmake`), otherwise from this
+  machine. For an x64 configure it adds the toolchain file. `DAHLIA_INSTALL_DIR` defaults to
+  `../Dahlia/install-x64` for x64 and to `../Dahlia/install` otherwise. No install prefix is
+  added; packages come from CPack.
+- **`cmake/SVPackaging.cmake`**: `CPACK_DEBIAN_PACKAGE_ARCHITECTURE` follows the target
+  (`amd64`/`arm64`) rather than the building machine. The data package stays `all`.
+- No source changes. Space Visualiser needs no amd64 packages beyond Dahlia's.
+
+Tested on the ARM64 VM, against Dahlia's `install-x64`:
+
+- **Builds:** Debug and Release built with no warnings. The binaries are x86-64, and `SV` links
+  `libDahliad.so.0.1` (Debug) from `../Dahlia/install-x64/lib`.
+- **Tests:** `ctest` passes under qemu (Debug, 140 s).
+- **Packages:** `--target package` makes `space-visualiser_1.0.0-1_amd64.deb`
+  (`Architecture: amd64`). dpkg-shlibdeps resolved the amd64 dependencies: libdahlia, Boost 1.90,
+  libc6, libgcc-s1 and libstdc++6. It also makes `space-visualiser-data_1.0.0-1_all.deb`, and the
+  packaged `SV` is an x86-64 binary.
+- **ARM64:** `./build` reconfigured with `../Dahlia/install` and no toolchain, and built.
+- **Not verified:** the app's window under qemu. With lavapipe emulated, loading takes minutes and
+  the window stops responding to the compositor. Each attempt ended in a SIGKILL from outside the
+  process (not a crash, nor running out of memory), most likely GNOME's "not responding" prompt.
+  Dahlia's `DahliaInfo` renders correctly as x64 under qemu (Dahlia's `UbuntuPort.md`), and the
+  app has not been run on an x64 machine.
+
 ## Known issues / follow-ups
 
 - **Window icon**: the package installs `space-visualiser.desktop` and the icon, so the launcher
@@ -168,7 +202,8 @@ Checked:
   `xdg-user-dir PICTURES`) is the localised name.
 - **Automated runs**: a hook to quit after `SV_SCREENSHOT` (e.g. `SV_QUIT=1`) would make shutdown
   checks like the ones above possible without gdb.
-- **CI**: `.github/workflows/build.yml` only builds on macOS. An `ubuntu-24.04-arm` (or x64) job
-  would be the same steps with the apt packages above.
+- **CI**: `.github/workflows/build.yml` only builds on macOS. An `ubuntu-24.04-arm` or
+  `ubuntu-24.04` job (natively x64, with `./cmake.sh --arch x64`) would be the same steps with the
+  apt packages above.
 - **macOS**: the `cmake.sh` and Clang-only changes have not been run on a Mac.
 - Nothing has been committed.

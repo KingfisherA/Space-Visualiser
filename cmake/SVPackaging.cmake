@@ -9,7 +9,8 @@
 #
 # makes, in build-release:
 #
-#   space-visualiser_<version>_<arch>.deb      /usr/bin/SV, a desktop entry and the icon
+#   space-visualiser_<version>_<arch>.deb      /usr/bin/SV, a desktop entry, the icon and the
+#                                              AppStream metadata
 #   space-visualiser-data_<version>_all.deb    the textures and catalogues (SV_DATA_DIR and
 #                                              SV_CATALOGUE_DIR), in /usr/share/space-visualiser
 #
@@ -48,6 +49,9 @@ if(WIN32)
 else()
 install(FILES ${PROJECT_SOURCE_DIR}/src/SV/Platform/Linux/space-visualiser.desktop
   DESTINATION ${CMAKE_INSTALL_DATADIR}/applications COMPONENT Application)
+# AppStream metadata (software centres, and the Flatpak and AppImage packages in packaging/)
+install(FILES ${PROJECT_SOURCE_DIR}/packaging/io.github.kingfishera.SpaceVisualiser.metainfo.xml
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo COMPONENT Application)
 install(FILES "${PROJECT_SOURCE_DIR}/Icons/SpaceVisualiser Icon.png"
   DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/512x512/apps
   RENAME space-visualiser.png COMPONENT Application)
@@ -100,6 +104,14 @@ if(SV_PACKAGE_DATA)
 endif()
 
 set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+# The architecture built for, not the building machine's (dpkg --print-architecture, CPack's default):
+# they differ when cross-compiling (cmake.sh --arch x64 on an ARM64 machine). The data package stays
+# "all" (below).
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+  set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE amd64)
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+  set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE arm64)
+endif()
 set(CPACK_DEBIAN_PACKAGE_RELEASE 1)
 set(CPACK_DEBIAN_PACKAGE_MAINTAINER "${SV_PACKAGE_MAINTAINER}")
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)

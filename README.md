@@ -307,6 +307,38 @@ and `space-visualiser-data` (the textures and catalogues, in `/usr/share/space-v
 the installed `SV` finds them). They need Dahlia's `libdahlia` package. `-DSV_PACKAGE_DATA=OFF`
 leaves the data out.
 
+x64 (AVX2): `./cmake.sh --arch x64` builds for x64 CPUs with AVX2 (`-march=x86-64-v3`, the same
+baseline as Windows' `/arch:AVX2`), as Dahlia's `./cmake.sh --arch x64` does, against
+`../Dahlia/install-x64` (install Dahlia for x64 first). It uses
+`cmake/toolchains/linux-x64-clang.cmake`. On an ARM64 machine clang cross-compiles against the amd64
+multiarch libraries Dahlia's README lists (Space Visualiser needs no others), and the x64 programs
+run under qemu. `--build` and later configures read the architecture from the build folder:
+
+```sh
+./cmake.sh --arch x64 -S . -B build-x64 -G Ninja -DCMAKE_BUILD_TYPE=Release
+./cmake.sh --build build-x64
+cmake --build build-x64 --target package   # space-visualiser_<version>_amd64.deb (data: _all)
+```
+
+AppImage and Flatpak: distribution-independent packages, with Dahlia and the textures and
+catalogues bundled, for `--arch arm64` or `--arch x64`. They need Dahlia's working copy and the data
+next to this repository (`../Dahlia`, whose `packaging/` they use, and
+`../Space-Visualiser-Data-Files/Data Files`):
+
+```sh
+Scripts/Package_AppImage.sh --arch x64   # build-appimage-x64/SpaceVisualiser-<version>-x86_64.AppImage
+Scripts/Build_Flatpak.sh --arch arm64    # build-flatpak/SpaceVisualiser-<version>-aarch64.flatpak
+```
+
+- **AppImage.** It is built in an Ubuntu 24.04 container (podman or docker), so it runs on
+  Ubuntu 24.04, Debian 13, Fedora 40 and later.
+- **Flatpak.** It uses `packaging/flatpak/io.github.kingfishera.SpaceVisualiser.yml` on the
+  freedesktop 25.08 runtime (Flathub, added as a user remote). `--install` also installs the build.
+  Screenshots go to `~/Pictures/Space Visualiser`, the only folder outside its sandbox it can write.
+
+The AppStream metadata is `packaging/io.github.kingfishera.SpaceVisualiser.metainfo.xml` (also in
+the `space-visualiser` Debian package).
+
 ### Windows
 
 Windows ARM64 is built as Dahlia is (see Dahlia's `WindowsPort.md`): Visual Studio 2026 with the
@@ -547,7 +579,8 @@ CMakeLists.txt          Top level: build type, options, the installed Dahlia
 cmake.sh, cmake.ps1     CMake wrappers for macOS/Linux and Windows
 vcpkg.json              Windows dependencies (vcpkg)
 .github/workflows/      Continuous integration (macOS build and tests)
-cmake/                  CMake helpers (file embedding, app bundle Info.plist and libraries, packages)
+cmake/                  CMake helpers (file embedding, app bundle Info.plist and libraries, packages,
+                        the Linux x64 toolchain in cmake/toolchains)
 src/SV/                 Space Visualiser sources and CMakeLists.txt
 src/SVTests/            The tests
 Shaders/                Shaders (Vulkan GLSL, compiled to SPIR-V and embedded at build time)
