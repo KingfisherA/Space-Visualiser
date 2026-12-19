@@ -42,6 +42,8 @@ modules:
     builddir: true
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
+      # No C++ modules (see Dahlia's dahlia.yml)
+      - -DCMAKE_CXX_SCAN_FOR_MODULES=OFF
       - -DSV_DAHLIA_INSTALL_DIR=/app
       - -DSV_BUILD_TESTS=OFF
       # The data is the next module

@@ -50,8 +50,11 @@ mkdir -p "$OUT"
 "$DAHLIA/packaging/appimage/build-dahlia.sh" --arch "$ARCH" --build "$OUT/dahlia-build" --prefix "$OUT/dahlia"
 
 # ---- Space Visualiser, with the data --------------------------------------------------------------
+# No C++ modules: without this the container's CMake (3.28) scans for them with clang-scan-deps,
+# which Ubuntu 24.04's clang package lacks
 DAHLIA_INSTALL_DIR="$OUT/dahlia" "$ROOT/cmake.sh" --arch "$ARCH" -S "$ROOT" -B "$OUT/build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DSV_BUILD_TESTS=OFF \
+    -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
     "-DSV_DAHLIA_INSTALL_DIR=$OUT/dahlia" \
     "-DSV_DATA_DIR=$DATA/Textures" "-DSV_CATALOGUE_DIR=$DATA/Catalogues" -DSV_PACKAGE_DATA=ON
 "$ROOT/cmake.sh" --build "$OUT/build" ${JOBS:+-j "$JOBS"}
