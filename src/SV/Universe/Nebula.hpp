@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <string>
+#include <cstdint>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -8,6 +9,7 @@
 #include "Dahlia/Utilities/Memory.h"
 #include "SV/Graphics/BloomCompositor.hpp"
 #include "SV/Graphics/SceneContext.hpp"
+#include "SV/Graphics/TemporalAccumulator.hpp"
 
 namespace DH
 {
@@ -186,6 +188,8 @@ namespace SV
 		glm::vec3 centre{ 0.0f };
 		// The angle one pixel of the viewport subtends (radians)
 		float pixelAngle = 1e-3f;
+		// The frame's uniforms (as bound at set 0), to add up its frames over time (null not to)
+		const FrameUniforms* frame = nullptr;
 	};
 
 	// Draws a nebula into a viewport framebuffer. A full screen pass raymarches each pixel's ray
@@ -213,13 +217,26 @@ namespace SV
 	private:
 		SceneContext context;
 		BloomCompositor compositor;
+		TemporalAccumulator accumulator;
 		double time = 0.0;
 
 		sRef<DH::Buffer> uniformBuffer;
 		sRef<DH::Texture3D> noiseTexture;
 		sRef<DH::Sampler> noiseSampler;
+		sRef<DH::Texture3D> detailTexture;
 		sRef<DH::BindGroupLayout> nebulaLayout;
 		sRef<DH::BindGroup> nebulaGroup;
 		sRef<DH::GraphicsPipeline> marchPipeline;
+
+		// How much of the strongest stars' light reaches each point past the dust (LightReaching in
+		// Shaders/Include/Nebula.glsl): baked a few strips a frame whenever the nebula changes, from
+		// the uniforms in lightKey
+		void BakeLight(DH::CommandList& cmd, std::vector<uint8_t> key);
+		sRef<DH::Framebuffer> lightTarget;
+		sRef<DH::BindGroupLayout> lightLayout;
+		sRef<DH::BindGroup> lightGroup;
+		sRef<DH::GraphicsPipeline> lightPipeline;
+		std::vector<uint8_t> lightKey;
+		uint32_t lightStrip = 0;
 	};
 }

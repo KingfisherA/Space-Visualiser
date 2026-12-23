@@ -6,7 +6,8 @@
 # They test what needs no window or graphics device: the orbits, the dates, the settings file,
 # the search, the choice of texture files and the atmosphere cache's keys and
 # the satellites' orbits (SGP4) and
-# the rise, transit and set times of what is in the sky, and the adaptive quality's steps.
+# the rise, transit and set times of what is in the sky, and the adaptive quality's steps,
+# and the orbits of a disrupted star's debris.
 
 add_executable(SVTests
   Test.hpp
@@ -23,6 +24,7 @@ add_executable(SVTests
   SettingsTests.cpp
   SolarSystemTests.cpp
   TextureTests.cpp
+  TidalDisruptionTests.cpp
   VisibilityTests.cpp
 )
 target_link_libraries(SVTests PRIVATE SVLib)

@@ -3,7 +3,6 @@
 
 #include "Frame.glsl"
 #include "RingsPushConstants.glsl"
-#include "Dither.glsl"
 
 // Set 1: the ring map, the dust map and the planet's diffuse map (see src/SV/Universe/Rings.hpp)
 layout(set = 1, binding = 0) uniform sampler2D uRingMap;
@@ -98,8 +97,7 @@ void main()
     if (hasRing)
         light = RingLight(ring, position, toSun, toViewer, sunAngularRadius, sunlight, GlobeAlbedo(uGlobeMap, albedoScale));
 
-    // (Coverage is mixed in display colour, as the target blends it)
     float ringShare = 1.0 - overGlobe;
-    vec3 colour = ringShare * ToneMap(light.rgb + dust) + overGlobe * ToneMap(dust);
-    pixColour = DitherDisplay(vec4(colour, ringShare * light.a));
+    vec3 colour = ringShare * Exposed(light.rgb + dust) + overGlobe * Exposed(dust);
+    pixColour = vec4(colour, ringShare * light.a);
 }

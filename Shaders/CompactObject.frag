@@ -6,6 +6,7 @@
 #include "Procedural.glsl"
 #include "Photosphere.glsl"
 #include "SkyMap.glsl"
+#include "Temporal.glsl"
 
 layout(location = 0) in vec2 vNdc;
 
@@ -40,7 +41,9 @@ layout(location = 0) out vec4 fragColour;
 // from how close the ray came to it, and companions too small to see as discs as points.
 
 const int MAX_COMPANIONS = 3; // Mirrors MAX_COMPANION_STARS in src/SV/Universe/CompactObject.hpp
-const int STREAM_POINTS = 24; // Mirrors STREAM_POINTS there
+const int STREAM_POINTS = 64; // Mirrors STREAM_POINTS in src/SV/Universe/TidalDisruption.hpp
+const int STREAM_SECTION = 8; // Mirrors STREAM_SECTION there
+const int STREAM_SECTIONS = STREAM_POINTS / STREAM_SECTION;
 
 // Mirrors CompactObjectUniforms in src/SV/Universe/CompactObject.cpp (std140)
 layout(std140, set = 1, binding = 0) uniform CompactObjectUniforms
@@ -70,10 +73,15 @@ layout(std140, set = 1, binding = 0) uniform CompactObjectUniforms
     vec4 impact;       // Where the stream strikes the disc: x = its angle (radians), y = its radius, z = 1 if it does
     // The feeding's details (each 0 for none)
     vec4 discDepth;    // x = the spiral arms' strength, y = their winding, z = the rim's height (of its radius), w = the rim's radius
-    vec4 streamImpact; // x = the shock and spray, y = the overflow, z = the stream's acceleration
+    vec4 streamImpact; // x = the shock and spray, y = the overflow, z = the stream's acceleration, w = the lens flare's brightness
     vec4 donorLight;   // x = the disc's shadow on the donor, y = its half height (tan), z = the nose's glow
     vec4 wind;         // x = brightness, y = focus towards the object, z = reach (the donor's radii)
     vec4 engine;       // x = the curtains' brightness, y = their field lines' L (star radii), z = the corona's brightness, w = its size
+    vec4 streamGas[STREAM_POINTS]; // The stream's gas at each point: x = density, y = temperature (of the stream's), z = its texture's place
+    vec4 streamSections[STREAM_SECTIONS]; // xyz = the centre of a sphere around each section of the points, w = its radius
+    vec4 streamKind;   // x = the stream's point count, y = 1 for a disrupted star's debris, z = the last of its points that has been back round (it crosses the rest)
+    vec4 starStretch;  // xyz = the axis the first companion is drawn out along (unit), w = how much (1 for a sphere)
+    vec4 jitter;       // TemporalAccumulator::Begin's (Temporal.glsl)
     vec4 blackbody[BLACKBODY_SAMPLES]; // rgb = colour (luminance 1)
 } uObject;
 
@@ -249,6 +257,22 @@ const float SPRAY_HEIGHT = 1.6;
 const float OVERFLOW_LENGTH = 3.2;
 const float OVERFLOW_INNER = 0.45;
 const float OVERFLOW_WIDTH = 0.035;
+// Light from the disc's middle on the gas round it: how brightly it lights the stream's near side (of
+// the stream's own glow) and the donor's face, and how much the stream's core shades its far side
+const float STREAM_LIT = 0.3;
+const float STREAM_SHADE = 1.6;
+const float DONOR_LIT = 0.12;
+// The stream's dense core: its width (of the stream's), and how much hotter it is than the sheath
+const float STREAM_CORE = 0.42;
+const float STREAM_CORE_HEAT = 0.35;
+// The disc's streaks as relief, lit from its middle: how far towards it the relief is compared (of the
+// radius), and how strongly slopes facing it are lit, and those turned away shaded
+const float RELIEF_STEP = 0.022;
+const float RELIEF = 1.5;
+// The lens flare: a streak across the view through the disc's bright middle (its height and reach,
+// of the view's height), as an anamorphic lens draws it
+const float FLARE_HEIGHT = 0.0035;
+const float FLARE_REACH = 0.22;
 // The donor's nose: how much hotter its gas is where it funnels into L1
 const float NOSE_HEAT = 0.3;
 // The wind: its streamers (cells around the star) and how fast they flow out (the star's radii
@@ -431,6 +455,14 @@ vec4 DiscGas(float r, float phi, vec3 direction, float footprint)
     float observed = temperature * shift;
     float brightness = pow(profile, uObject.discShape.y) * pow(shift, 4.0) * mix(1.0, 0.25 + 1.5 * structure, turbulence) *
                        (1.0 - 0.45 * between + SPIRAL_GAIN * arms);
+    // A thin sheet's streaks stand up from it as ridges: the light from the middle falls on their inner
+    // slopes, and leaves the outer ones in shade
+    if (uObject.discShape.x <= 0.0 && turbulence > 0.0)
+    {
+        float inwards = DiscStructure(r * (1.0 - RELIEF_STEP), phi, footprint);
+        float slope = (structure - inwards) * RELIEF * turbulence * smoothstep(1.5 * inner, 4.0 * inner, r);
+        brightness *= clamp(1.0 + slope + 0.5 * arms * RELIEF * turbulence * structure, 0.3, 2.4);
+    }
     vec3 gas = uObject.disc.w * brightness * DiscColour(observed);
     if (splashAlpha <= 0.0)
         return vec4(gas, alpha);
@@ -806,6 +838,19 @@ float DonorDistance(vec3 p)
     return max(distance, length(p - uObject.companion[0].xyz) - uObject.companion[0].w);
 }
 
+// A star drawn out by the tide (the first companion, with uObject.starStretch): its radius across the
+// axis (narrower, to keep its volume), and a vector with the axis shortened, so that it is a sphere
+float StarWidth()
+{
+    return uObject.companion[0].w / (uObject.starStretch.w * sqrt(uObject.starStretch.w));
+}
+
+vec3 Unstretch(vec3 v)
+{
+    float longest = uObject.starStretch.w * sqrt(uObject.starStretch.w);
+    return v - uObject.starStretch.xyz * dot(v, uObject.starStretch.xyz) * (1.0 - 1.0 / longest);
+}
+
 // Where along the straight step from p (`direction`, `segment` long) it first meets companion i,
 // as a fraction of the step (or -1 if it doesn't)
 float HitCompanion(int i, vec3 p, vec3 direction, float segment)
@@ -822,6 +867,18 @@ float HitCompanion(int i, vec3 p, vec3 direction, float segment)
     float enter = -b - h, leave = -b + h;
     if (leave < 0.0 || enter > segment)
         return -1.0;
+    if (i == 0 && uObject.starStretch.w > 1.0)
+    {
+        // An ellipsoid, drawn out along an axis: a sphere with the axis shortened (its bounding
+        // sphere's radius is its longest)
+        vec3 o = Unstretch(offset), d = Unstretch(direction);
+        float a = dot(d, d), half1 = dot(o, d), narrow = StarWidth();
+        float inside = half1 * half1 - a * (dot(o, o) - narrow * narrow);
+        if (inside < 0.0)
+            return -1.0;
+        float t = (-half1 - sqrt(inside)) / a;
+        return t < 0.0 || t > segment ? -1.0 : t / segment;
+    }
     if (!IsDonor(i))
         return max(enter, 0.0) / segment;
 
@@ -892,7 +949,7 @@ vec3 CompanionSurface(int i, vec3 hit, vec3 direction)
     }
     else
     {
-        n = normalize(hit - centre);
+        n = i == 0 && uObject.starStretch.w > 1.0 ? normalize(Unstretch(Unstretch(hit - centre))) : normalize(hit - centre);
         around = n;
     }
     // Heated where the object's X-rays (from its disc, close to it) fall on it, as strongly as
@@ -933,7 +990,19 @@ vec3 CompanionSurface(int i, vec3 hit, vec3 direction)
     float mu = max(dot(n, -direction), 0.0);
     // (Shaded, it gives back less light: the X-rays' reprocessed light is part of its glow)
     float shaded = 1.0 - 0.5 * (1.0 - lit) * min(8.0 * uObject.companionLook[i].w, 1.0);
-    return shaded * uObject.companionLook[i].y * Vivid(Blackbody(temperature) * PhotosphereLight(temperature, local, mu));
+    vec3 light = shaded * uObject.companionLook[i].y * Vivid(Blackbody(temperature) * PhotosphereLight(temperature, local, mu));
+    // Hot stars' light hardly changes with their temperature here, so their surface would be flat:
+    // it is mottled, and darkened to the limb, outright
+    float hot = smoothstep(9000.0, 20000.0, temperature);
+    light *= (1.0 + 0.45 * hot * convection) * mix(1.0, 0.35 + 0.8 * mu, 0.7 * hot);
+    // And lit by the disc, in its own colour, across the face turned to it
+    if (i == 0 && uObject.disc.y > 0.0)
+    {
+        float reach = uObject.disc.y / max(distance, 1e-3);
+        light += DONOR_LIT * uObject.disc.w * lit * facing * (0.4 + 0.6 * mu) * 4.0 * reach * reach * DiscColour(uObject.discLook.z) *
+                 (1.0 + 0.8 * convection);
+    }
+    return light;
 }
 
 // How much of companion i's light is drawn as a point rather than a disc: all of it once it is
@@ -958,7 +1027,9 @@ vec3 CompanionGlow(int i, float closest, vec3 point)
     vec3 surface = uObject.companionLook[i].y * Vivid(Blackbody(temperature));
     // (A ray that grazes it without the march finding it passes a little inside its surface: it is
     // taken as on its limb, or it would show as a dark speck there)
-    float height = max(IsDonor(i) ? DonorDistance(point) / limb : closest / limb - 1.0, 0.0);
+    float height = max(IsDonor(i) ? DonorDistance(point) / limb
+                       : i == 0 && uObject.starStretch.w > 1.0 ? length(Unstretch(point - uObject.companion[0].xyz)) / StarWidth() - 1.0
+                                                               : closest / limb - 1.0, 0.0);
     vec3 glow = vec3(0.0);
     {
         // Around its limb (in its orbit's turning frame for a donor, so the flames turn with it)
@@ -1001,28 +1072,47 @@ vec3 CompanionGlow(int i, float closest, vec3 point)
 // ---- The stream ----------------------------------------------------------------------------
 
 // How far p is from the stream's axis, how far along it the nearest point is (0 at L1, 1 at the
-// disc), the stream's width there, its direction and p's offset from it
-float StreamDistance(vec3 p, out float along, out float width, out vec3 tangent, out vec3 offsetOut)
+// disc), the stream's width there, its direction, p's offset from it and its gas there. In two parts,
+// each drawn by itself, where a disrupted star's debris has come back round and crosses itself (0: the
+// part that has, or all of it; 1: the rest).
+float StreamDistance(int part, vec3 p, out float along, out float width, out vec3 tangent, out vec3 offsetOut, out vec3 gas)
 {
-    float nearest = 1e9;
+    int count = int(uObject.streamKind.x);
+    int returned = int(uObject.streamKind.z);
+    int from = part == 1 ? returned : 0;
+    int to = part == 0 && returned > 0 ? returned : count - 1;
+    float nearest = 1e18;
     along = 0.0;
     width = uObject.stream[0].w;
     tangent = vec3(1.0, 0.0, 0.0);
     offsetOut = vec3(0.0);
-    for (int i = 0; i < STREAM_POINTS - 1; i++)
+    gas = uObject.streamGas[0].xyz;
+    for (int section = 0; section < STREAM_SECTIONS; section++)
     {
-        vec3 a = uObject.stream[i].xyz;
-        vec3 ab = uObject.stream[i + 1].xyz - a;
-        float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-9), 0.0, 1.0);
-        vec3 offset = p - a - ab * t;
-        float distance2 = dot(offset, offset);
-        if (distance2 < nearest)
+        int first = section * STREAM_SECTION;
+        if (first >= count - 1)
+            break;
+        // (Nothing in it can be nearer than its sphere is)
+        float outside = max(length(p - uObject.streamSections[section].xyz) - uObject.streamSections[section].w, 0.0);
+        if (outside * outside >= nearest)
+            continue;
+        int last = min(first + STREAM_SECTION, count - 1);
+        for (int i = max(first, from); i < min(last, to); i++)
         {
-            nearest = distance2;
-            offsetOut = offset;
-            along = (float(i) + t) / float(STREAM_POINTS - 1);
-            width = mix(uObject.stream[i].w, uObject.stream[i + 1].w, t);
-            tangent = ab;
+            vec3 a = uObject.stream[i].xyz;
+            vec3 ab = uObject.stream[i + 1].xyz - a;
+            float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-9), 0.0, 1.0);
+            vec3 offset = p - a - ab * t;
+            float distance2 = dot(offset, offset);
+            if (distance2 < nearest)
+            {
+                nearest = distance2;
+                offsetOut = offset;
+                along = (float(i) + t) / float(count - 1);
+                width = mix(uObject.stream[i].w, uObject.stream[i + 1].w, t);
+                gas = mix(uObject.streamGas[i].xyz, uObject.streamGas[i + 1].xyz, t);
+                tangent = ab;
+            }
         }
     }
     tangent = normalize(tangent);
@@ -1038,13 +1128,15 @@ bool InStreamBounds(vec3 p)
 // Adds the stream's light along a step of the ray (`segment` long) sampled at p, and dims what is
 // behind it: hot gas flowing from L1 in fibres twisting round its axis, with frayed edges and
 // clumps along it, hotter and brighter as it falls, to the hot spot where it strikes the disc's edge
-void AddStream(vec3 p, float segment, inout vec3 light, inout float transmittance)
+void AddStream(int part, vec3 p, float segment, inout vec3 light, inout float transmittance)
 {
     float along, width;
-    vec3 tangent, offset;
-    float distance = StreamDistance(p, along, width, tangent, offset);
-    vec3 end = uObject.stream[STREAM_POINTS - 1].xyz;
-    float spot = length(p - end) / (HOT_SPOT_SIZE * uObject.stream[STREAM_POINTS - 1].w);
+    vec3 tangent, offset, gas;
+    float distance = StreamDistance(part, p, along, width, tangent, offset, gas);
+    bool debris = uObject.streamKind.y > 0.5;
+    // (A disrupted star's debris has no hot spot at its end)
+    vec4 end = uObject.stream[int(uObject.streamKind.x) - 1];
+    float spot = debris ? 1e6 : length(p - end.xyz) / (HOT_SPOT_SIZE * end.w);
     if (distance > STREAM_REACH * width && spot > STREAM_REACH)
         return;
 
@@ -1059,6 +1151,12 @@ void AddStream(vec3 p, float segment, inout vec3 light, inout float transmittanc
     float acceleration = uObject.streamImpact.z;
     float travelled = acceleration > 1e-3 ? log(1.0 + acceleration * along) / log(1.0 + acceleration) : along;
     float s = travelled * uObject.streamBounds.w / width;
+    // Debris carries its texture with it, drawn out as it is, and glows as brightly along its length
+    if (debris)
+    {
+        s = gas.z;
+        along = 0.5;
+    }
 
     // Fibres and clumps carried along it (as two sets, looping: see LoopPhase)
     float fibres = 0.0, clumps = 0.0;
@@ -1067,7 +1165,7 @@ void AddStream(vec3 p, float segment, inout vec3 light, inout float transmittanc
         float cycle;
         vec2 phase = LoopPhase(STREAM_PERIOD, copy, cycle);
         vec3 seed = LoopSeed(cycle, copy);
-        float flow = s - STREAM_SPEED * phase.x / width;
+        float flow = s - (debris ? 0.02 * phase.x : STREAM_SPEED * phase.x / width);
         fibres += phase.y * Fbm(vec3(uv * STREAM_FIBRES, flow / STREAM_FIBRE_LENGTH) + seed);
         clumps += phase.y * Noise(vec3(uv, flow) / STREAM_CLUMP + seed.zxy);
     }
@@ -1076,7 +1174,9 @@ void AddStream(vec3 p, float segment, inout vec3 light, inout float transmittanc
     float strands = smoothstep(0.25, 0.75, fibres);
     // (Fading out before its glow is cut off, STREAM_REACH widths out: past its end, inside the hot
     // spot's sphere, its frayed gas would otherwise show the cut as a dome)
-    float density = exp(-x * x) * (0.2 + 1.6 * strands) * (0.45 + 1.1 * clumps) * smoothstep(0.0, 0.04, along) *
+    // A dense, narrow core in a thin, ragged sheath
+    float core = exp(-x * x / (STREAM_CORE * STREAM_CORE));
+    float density = (0.9 * core + 0.6 * exp(-x * x) * (0.1 + 1.7 * strands)) * (0.45 + 1.1 * clumps) * smoothstep(0.0, 0.04, along) * gas.x *
                     (1.0 - smoothstep(0.6, 1.0, distance / (STREAM_REACH * width)));
     // (With the rim's shock, which draws the impact, only a little of the round hot spot is left)
     float hot = HOT_SPOT_GAIN * exp(-spot * spot) * (uObject.streamImpact.x > 0.0 ? 0.3 : 1.0);
@@ -1084,12 +1184,21 @@ void AddStream(vec3 p, float segment, inout vec3 light, inout float transmittanc
     // absorbs as it glows, so seen down its length (through many widths of it) it is no brighter
     // than its gas (its source function, emission over extinction), not the sum of its whole length.
     float column = 1.0 / (1.7725 * width);
-    float temperature = uObject.streamLook.y * mix(0.6, 1.0, along) * (1.0 + 0.4 * hot / HOT_SPOT_GAIN) * (0.9 + 0.2 * strands);
+    float temperature = uObject.streamLook.y * gas.y * mix(0.6, 1.0, along) * (1.0 + 0.4 * hot / HOT_SPOT_GAIN) * (0.9 + 0.2 * strands) *
+                        (1.0 + STREAM_CORE_HEAT * core * (0.4 + along));
     vec3 colour = uObject.streamLook.x * Vivid(Blackbody(temperature));
+    // Lit by the disc's middle on the side towards it, and shaded by its own core on the other
+    vec3 towardsDisc = -p / max(length(p), 1e-3);
+    vec2 facing = mat2(cos(twist), sin(twist), -sin(twist), cos(twist)) * vec2(dot(towardsDisc, side), dot(towardsDisc, up));
+    vec2 ahead = uv + facing * 0.7;
+    float shade = exp(-STREAM_SHADE * exp(-dot(ahead, ahead) / (0.6 * 0.6)));
+    float near = min(uObject.disc.y / max(length(p), 1e-3), 1.0);
+    colour *= mix(1.0, 0.35 + 0.85 * shade, smoothstep(0.05, 0.3, along));
+    colour += uObject.streamLook.x * STREAM_LIT * shade * near * near * Vivid(Blackbody(0.7 * uObject.discLook.z));
     float opacity = max(uObject.streamLook.z, 0.05);
     float a = 1.0 - exp(-opacity * density * column * segment);
     // (The hot spot's glow: a crossing of its middle adds HOT_SPOT_GAIN times the stream's brightness)
-    float spotColumn = 1.0 / (1.7725 * HOT_SPOT_SIZE * uObject.stream[STREAM_POINTS - 1].w);
+    float spotColumn = 1.0 / (1.7725 * HOT_SPOT_SIZE * end.w);
     light += transmittance * (colour * (0.5 + along) / opacity * a + colour * hot * spotColumn * segment);
     transmittance *= 1.0 - a;
 }
@@ -1394,7 +1503,8 @@ vec3 Acceleration(vec3 x, float h2)
 void main()
 {
     // The ray through this pixel, from the camera, around the object
-    vec3 directionView = normalize(vec3(vNdc.x / uFrame.projection[0][0], vNdc.y / uFrame.projection[1][1], -1.0));
+    vec2 ndc = JitteredNdc(vNdc, uObject.jitter);
+    vec3 directionView = normalize(vec3(ndc.x / uFrame.projection[0][0], ndc.y / uFrame.projection[1][1], -1.0));
     vec3 position = uFrame.cameraPosition.xyz - uObject.centre.xyz;
     vec3 velocity = transpose(mat3(uFrame.view)) * directionView;
     vec3 angularMomentum = cross(position, velocity);
@@ -1409,7 +1519,7 @@ void main()
     float discFootprint = uObject.sky.z * length(position);
     // A black hole's horizon, or the neutron star's surface
     float surface = max(uObject.star.x, 1.0);
-    float dither = Dither(gl_FragCoord.xy);
+    float dither = TemporalDither(Dither(gl_FragCoord.xy), uObject.jitter);
     float escapeRadius = max(uObject.sky.w, 1.5 * length(position));
     vec3 light = vec3(0.0);
     float transmittance = 1.0;
@@ -1429,6 +1539,7 @@ void main()
         companionDisc[c] = uObject.companion[c].w > 0.0 ? 1.0 - CompanionPointShare(c) : 0.0;
     }
     bool stream = uObject.streamLook.x > 0.0;
+    int streamParts = uObject.streamKind.z > 0.5 ? 2 : 1;
     // The feeding's details
     bool rim = disc && (uObject.discDepth.z > 0.0 || uObject.streamImpact.x > 0.0);
     bool wind = uObject.wind.x > 0.0 && uObject.companion[0].w > 0.0;
@@ -1481,11 +1592,15 @@ void main()
         // Short enough near the stream to follow its profile (and not to step over it)
         if (stream && InStreamBounds(position))
         {
-            float along, width;
-            vec3 tangent, offset;
-            float distance = StreamDistance(position, along, width, tangent, offset);
-            float spot = length(position - uObject.stream[STREAM_POINTS - 1].xyz) - HOT_SPOT_SIZE * STREAM_REACH * uObject.stream[STREAM_POINTS - 1].w;
-            stepLength = min(stepLength, max(0.25 * width, min(distance - STREAM_REACH * width, spot)));
+            vec4 end = uObject.stream[int(uObject.streamKind.x) - 1];
+            float spot = uObject.streamKind.y > 0.5 ? 1e6 : length(position - end.xyz) - HOT_SPOT_SIZE * STREAM_REACH * end.w;
+            for (int part = 0; part < streamParts; part++)
+            {
+                float along, width;
+                vec3 tangent, offset, gas;
+                float distance = StreamDistance(part, position, along, width, tangent, offset, gas);
+                stepLength = min(stepLength, max(0.25 * width, min(distance - STREAM_REACH * width, spot)));
+            }
         }
         // Short enough near the rim, the curtains and the wind to follow their profiles
         if (rim)
@@ -1555,7 +1670,10 @@ void main()
         bool inFront = hitFraction > dither;
 
         if (stream && inFront && InStreamBounds(midpoint))
-            AddStream(midpoint, segment, light, transmittance);
+        {
+            for (int part = 0; part < streamParts; part++)
+                AddStream(part, midpoint, segment, light, transmittance);
+        }
         if (jets && inFront)
             light += transmittance * JetEmission(midpoint, normalize(velocity)) * segment;
         if (pulsar && inFront)
@@ -1611,6 +1729,34 @@ void main()
     {
         if (uObject.companion[c].w > 0.0 && companionClosest[c] < 1e8)
             light += transmittance * CompanionGlow(c, companionClosest[c], companionPoint[c]);
+    }
+    // The lens flare of the disc's bright middle, unless a companion hides it
+    if (uObject.streamImpact.w > 0.0)
+    {
+        vec3 centreView = mat3(uFrame.view) * (uObject.centre.xyz - uFrame.cameraPosition.xyz);
+        if (centreView.z < 0.0)
+        {
+            vec2 screen = centreView.xy / -centreView.z * vec2(uFrame.projection[0][0], uFrame.projection[1][1]);
+            vec2 offset = (ndc - screen) * 0.5 * vec2(uFrame.projection[1][1] / uFrame.projection[0][0], 1.0);
+            float hidden = 0.0;
+            for (int c = 0; c < MAX_COMPANIONS; c++)
+            {
+                if (uObject.companion[c].w <= 0.0)
+                    continue;
+                vec3 toCamera = uFrame.cameraPosition.xyz - uObject.centre.xyz;
+                vec3 sight = normalize(toCamera);
+                float t = dot(uObject.companion[c].xyz, sight);
+                float miss = length(uObject.companion[c].xyz - sight * t);
+                if (t > 0.0 && t < length(toCamera))
+                    hidden = max(hidden, 1.0 - smoothstep(0.65, 0.95, miss / uObject.companion[c].w));
+            }
+            // How large the middle looks (of the view's height): the smaller, the more of a point
+            float size = uObject.disc.x / -centreView.z * uFrame.projection[1][1];
+            float across = abs(offset.y) / FLARE_HEIGHT;
+            float along = abs(offset.x) / FLARE_REACH;
+            float streak = exp(-across * across) * exp(-3.0 * along) / (1.0 + 3.0 * along);
+            light += (1.0 - hidden) * (1.0 - smoothstep(0.02, 0.07, size)) * uObject.streamImpact.w * uObject.disc.w * streak * mix(vec3(0.45, 0.65, 1.0), DiscColour(uObject.discLook.z), exp(-6.0 * along));
+        }
     }
     // (A pixel gone wrong must not spread through the bloom over the whole image)
     if (any(isnan(light)) || any(isinf(light)))

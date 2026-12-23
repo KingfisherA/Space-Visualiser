@@ -61,7 +61,8 @@ namespace SV
 		}
 	}
 
-	SkyLinesRenderer::SkyLinesRenderer(const SceneContext& context)
+	SkyLinesRenderer::SkyLinesRenderer(const SceneContext& contextIn) :
+		context(contextIn)
 	{
 		std::vector<glm::vec3> grid;
 		for (int longitude = 0; longitude < 360; longitude += MERIDIAN_STEP)
@@ -92,6 +93,7 @@ namespace SV
 		desc.depth = { true, false, DH::CompareOp::LessOrEqual };
 		desc.blend = DH::BlendPreset::Alpha;
 		desc.targetLayout = context.targetLayout;
+		desc.bindGroupLayouts = { context.frameLayout }; // (For the tone map their colours are for)
 		desc.pushConstantSize = sizeof(SkyLinesPushConstants);
 		pipeline = DH::GraphicsPipeline::Create(desc);
 	}
@@ -144,6 +146,7 @@ namespace SV
 		if (!drawGrid && !drawConstellations)
 			return;
 		cmd.BindPipeline(*pipeline);
+		cmd.BindGroup(0, *context.frameGroup);
 		if (drawGrid)
 		{
 			// The galactic grid is pinned by orthogonalising its two J2000 directions

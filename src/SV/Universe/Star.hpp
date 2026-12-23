@@ -105,9 +105,9 @@ namespace SV
 
 		// Draws one star that isn't among this renderer's bodies (one of the catalogue's, close up):
 		// its corona, then its surface over it, with `transform` (model to world, scaled to its radius)
-		// in the frame bound at set 0. `brightness` fades it in (0 to 1). Must be inside a render pass
+		// in the frame bound at set 0. `radius` is its radius in the Sun's; `brightness` fades it in (0 to 1). Must be inside a render pass
 		// whose depth has been cleared.
-		void RenderCloseUp(DH::CommandList& cmd, const glm::mat4& transform, float temperature, float brightness);
+		void RenderCloseUp(DH::CommandList& cmd, const glm::mat4& transform, float temperature, float radius, float brightness);
 		// Draws the flare of one such star, as RenderFlares does the Sun's, with the frame bound at set
 		// 0 (for its exposure). Its disc on screen is centred at `centre` with radius `radius`, in
 		// view units (normalised device coordinates with x times `aspect`, so 1 is half the viewport's
@@ -131,7 +131,7 @@ namespace SV
 		[[nodiscard]] bool IsStylised() const { return surfaceView == StarSurfaceView::Stylised || surfaceView == StarSurfaceView::Helium; }
 		// The colour a star's surface and corona are drawn in: its photosphere's, or its stylised colour
 		[[nodiscard]] glm::vec3 GetSurfaceColour(float temperature) const;
-		void DrawCorona(DH::CommandList& cmd, const glm::mat4& transform, const glm::vec3& colour, float brightness) const;
+		void DrawCorona(DH::CommandList& cmd, const glm::mat4& transform, const glm::vec3& colour, float temperature, float granulation, float brightness) const;
 		void DrawSurface(DH::CommandList& cmd, const glm::mat4& transform, const glm::vec3& colour, float temperature, float granulation,
 						 float brightness) const;
 		// How strongly a star's flare shows (before anything in front of it dims it): fading in as its

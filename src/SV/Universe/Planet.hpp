@@ -99,8 +99,7 @@ namespace SV
 		// meridian is +Z in its space, east +X. Does nothing for a body without a spin (moons and
 		// Pluto are turned by their orbits).
 		void Spin(double days);
-		// Lit surfaces are shaded with the sunlight transmitted by the atmosphere (gas giants);
-		// otherwise Earth's stylised shading is used
+		// Lit surfaces (every body's) are shaded with the sunlight transmitted by the atmosphere
 		[[nodiscard]] bool HasLitSurface() const noexcept { return litSurface; }
 		// Lit surfaces: the reflectance of the brightest point of the diffuse map (a display image
 		// normalised to its brightest point)
@@ -108,6 +107,12 @@ namespace SV
 		// Lit surfaces: whether the cloud tops are banded by zonal winds (Jupiter and Saturn), which
 		// adds fine streaks of cloud where the diffuse map is magnified
 		[[nodiscard]] bool HasBandedClouds() const noexcept { return bandedClouds; }
+		// Faint bands of cloud (Venus, Uranus and Neptune), and bright, high clouds (Neptune), that their
+		// maps don't show: how strong each is (0 for none)
+		[[nodiscard]] float GetSoftBands() const noexcept { return softBands; }
+		[[nodiscard]] float GetHighClouds() const noexcept { return highClouds; }
+		// How much its light is dimmed, as through a filter, for the exposure the planets are seen at (1 not to)
+		[[nodiscard]] float GetBrightnessFilter() const noexcept { return brightnessFilter; }
 		[[nodiscard]] const AuroraParameters& GetAurora() const noexcept { return aurora; }
 
 	protected:
@@ -133,6 +138,9 @@ namespace SV
 		double precessionRate = 0.0; // Degrees per day (0 for none)
 		bool litSurface = false;
 		bool bandedClouds = false;
+		float softBands = 0.0f;
+		float highClouds = 0.0f;
+		float brightnessFilter = 1.0f;
 		float surfaceAlbedo = 0.5f;
 		AuroraParameters aurora;
 	};

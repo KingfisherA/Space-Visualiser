@@ -130,13 +130,13 @@ void main()
     if (uCorona.activity.y > 0.5)
     {
         bool helium = uCorona.activity.y > 1.5;
-        vec3 stylised = StylisedCorona(direction, ray, toModel, b, uCorona.colour.rgb, helium ? 0.0 : hydrogen, time, pixelHeight);
+        vec3 stylised = StylisedCorona(direction, ray, toModel, b, uCorona.colour.rgb, GetStarStyle(uCorona.activity.w, uCorona.look.x), helium ? 0.0 : hydrogen, time, pixelHeight);
         if (helium)
         {
             vec4 emission = HeliumEmission(direction, ray, toModel, b, uCorona.colour.rgb, hydrogen, time, pixelHeight);
             stylised = mix(stylised, emission.rgb, emission.a);
         }
-        fragColour = vec4(stylised * fade * uCorona.activity.z, 0.0);
+        fragColour = DisplayToScene(vec4(stylised * fade * uCorona.activity.z, 0.0));
         return;
     }
 
@@ -229,5 +229,5 @@ void main()
     }
 
     vec3 radiance = max(uCorona.colour.rgb * (kCorona + loopLight) + HYDROGEN_EMISSION * emission, 0.0) * fade;
-    fragColour = vec4(ToneMap(radiance) * uCorona.activity.z, 0.0);
+    fragColour = vec4(DimmedOnDisplay(Exposed(radiance), uCorona.activity.z), 0.0);
 }

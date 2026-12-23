@@ -10,6 +10,7 @@
 #include "SV/Application/DebugHooks.hpp"
 #include "SV/Universe/CompactObject.hpp"
 #include "SV/Universe/Galaxy.hpp"
+#include "SV/Universe/Nebula.hpp"
 #include "SV/Universe/PlanetarySystem.hpp"
 #include "SV/Universe/Star.hpp"
 #include "SV/Universe/StarSystem.hpp"
@@ -95,12 +96,25 @@ namespace SV
 			Turn();
 			UpdateProjectionMatrix();
 		}
+		if (hooks.nebula)
+		{
+			SetSceneMode(SceneMode::Nebula);
+			SetNebulaType((NebulaType)std::clamp(*hooks.nebula, 0, (int)NebulaType::Count - 1));
+			if (hooks.zoom)
+				camera.SetZoom((float)*hooks.zoom);
+			Turn();
+			UpdateProjectionMatrix();
+		}
 		if (hooks.tour)
 			StartTour((size_t)std::max(*hooks.tour, 0));
 		if (hooks.stars)
 		{
 			SetSceneMode(SceneMode::Stars);
 			SetStarSystemType((StarSystemType)std::clamp(*hooks.stars, 0, (int)StarSystemType::Count - 1));
+			if (hooks.zoom)
+				camera.SetZoom((float)*hooks.zoom);
+			Turn();
+			UpdateProjectionMatrix();
 		}
 	}
 

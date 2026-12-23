@@ -130,8 +130,8 @@ namespace SV
 		const float fieldOfView =
 			glm::radians(GetGalaxyPreset(galaxyType).fieldOfView);
 		const float pixelAngle = GetPointAngle(fieldOfView);
-		galaxyRenderer->Render(cmd, *mViewportFramebuffer,
-							   GalaxyView{ glm::vec3(-cameraOrigin), pixelAngle });
+		galaxyRenderer->Render(cmd, GetSceneTarget(),
+							   GalaxyView{ .centre = glm::vec3(-cameraOrigin), .pixelAngle = pixelAngle, .frame = &frame });
 	}
 
 	void Application::DrawGalaxyLabels()
@@ -269,9 +269,9 @@ namespace SV
 
 		CompactObjectRenderer& renderer = GetCompactObjectRenderer();
 		renderer.Update(deltaTime);
-		renderer.Render(cmd, *mViewportFramebuffer,
+		renderer.Render(cmd, GetSceneTarget(),
 						CompactObjectView{ glm::vec3(-cameraOrigin),
-										   GetPixelAngle(COMPACT_OBJECT_FOV) });
+										   GetPixelAngle(COMPACT_OBJECT_FOV), &frame });
 	}
 
 	Application::CameraState Application::GetNebulaOverview(const NebulaType type)
@@ -306,8 +306,8 @@ namespace SV
 		nebulaRenderer->Update(deltaTime);
 		const float pixelAngle =
 			GetPixelAngle(GetNebulaPreset(nebulaType).fieldOfView);
-		nebulaRenderer->Render(cmd, *mViewportFramebuffer,
-							   NebulaView{ glm::vec3(-cameraOrigin), pixelAngle });
+		nebulaRenderer->Render(cmd, GetSceneTarget(),
+							   NebulaView{ glm::vec3(-cameraOrigin), pixelAngle, &frame });
 	}
 
 	void Application::DrawNebulaLabels()
@@ -371,8 +371,8 @@ namespace SV
 		// (The system was advanced before the camera, so the camera follows its
 		// bodies to where they are)
 		starSystemRenderer->Render(
-			cmd, *mViewportFramebuffer,
-			StarSystemView{ cameraOrigin, GetPixelAngle(STAR_FOV) });
+			cmd, GetSceneTarget(),
+			StarSystemView{ cameraOrigin, GetPixelAngle(STAR_FOV), &frame });
 	}
 
 	void Application::DrawStarLabels()

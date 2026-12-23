@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 
 #include "Dahlia/Graphics/BindGroup.h"
 #include "Dahlia/Graphics/Buffer.h"
@@ -19,7 +20,7 @@ namespace SV
 {
 	namespace
 	{
-		// Mirrors NebulaUniforms in Shaders/Nebula.frag (std140)
+		// Mirrors NebulaUniforms in Shaders/Include/Nebula.glsl (std140)
 		struct NebulaUniforms
 		{
 			glm::vec4 centre;  // xyz = the nebula's centre (render coordinates), w = time
@@ -35,11 +36,12 @@ namespace SV
 			glm::vec4 hydrogenColour;
 			glm::vec4 oxygenColour;
 			glm::vec4 sulphurColour;
+			glm::vec4 jitter;  // TemporalAccumulator::Begin's
 			std::array<glm::vec4, MAX_NEBULA_CLOUDS> cloudBase; // xyz = base, w = radius there
 			std::array<glm::vec4, MAX_NEBULA_CLOUDS> cloudHead; // xyz = head, w = radius there
 			std::array<glm::vec4, MAX_NEBULA_CLOUDS> cloudInfo; // x = density
 			std::array<glm::vec4, MAX_NEBULA_STARS> stars;    // xyz = position, w = brightness
-			std::array<glm::vec4, MAX_NEBULA_STARS> starInfo; // x = temperature, y = ionising radius, z = ionising strength
+			std::array<glm::vec4, MAX_NEBULA_STARS> starInfo; // x = temperature, y = ionising radius, z = ionising strength, w = light map channel
 			std::array<glm::vec4, BLACKBODY_TABLE_SIZE> blackbody;
 			std::array<glm::vec4, MAX_NEBULA_STARS> starsLocal; // xyz = position in the nebula's frame (turned by its tilt)
 		};
@@ -55,6 +57,11 @@ namespace SV
 		constexpr float CLOUD_BOUNDS = 1.15f;
 		// Steps along a ray, at most (mirrors MAX_STEPS in Shaders/Nebula.frag)
 		constexpr int MAX_STEPS = 320;
+		// The light map: slices of a cube this many texels a side, in a square atlas (mirrors
+		// LIGHT_MAP_SIZE and LIGHT_MAP_TILES in Shaders/Include/Nebula.glsl), baked in this many strips
+		constexpr uint32_t LIGHT_MAP_SIZE = 64;
+		constexpr uint32_t LIGHT_MAP_TILES = 8;
+		constexpr uint32_t LIGHT_STRIPS = 8;
 		// The time is kept within this, so it stays precise in a float
 		constexpr double TIME_WRAP = 1000.0;
 
@@ -110,6 +117,7 @@ namespace SV
 				glm::vec4(p.hubblePalette ? HUBBLE_HYDROGEN_COLOUR : HYDROGEN_COLOUR, 0.0f),
 				glm::vec4(p.hubblePalette ? HUBBLE_OXYGEN_COLOUR : OXYGEN_COLOUR, 0.0f),
 				glm::vec4(p.hubblePalette ? HUBBLE_SULPHUR_COLOUR : SULPHUR_COLOUR, 0.0f),
+				glm::vec4(0.0f),
 				{},
 				{},
 				{},
@@ -124,11 +132,20 @@ namespace SV
 				uniforms.cloudHead[i] = glm::vec4(cloud.head, cloud.headRadius);
 				uniforms.cloudInfo[i] = glm::vec4(cloud.density, 0.0f, 0.0f, 0.0f);
 			}
+			// The strongest of the ionising stars each have a channel of the light map
+			std::vector<size_t> strongest;
+			for (size_t i = 0; i < starCount; i++)
+				if (p.stars[i].ionisingRadius > 0.0f)
+					strongest.push_back(i);
+			auto Strength = [&](const size_t i) { return p.stars[i].ionisingStrength * p.stars[i].ionisingRadius; };
+			std::stable_sort(strongest.begin(), strongest.end(), [&](const size_t a, const size_t b) { return Strength(a) > Strength(b); });
 			for (size_t i = 0; i < starCount; i++)
 			{
 				const NebulaStar& star = p.stars[i];
+				const size_t rank = (size_t)(std::find(strongest.begin(), strongest.end(), i) - strongest.begin());
+				const float channel = rank < std::min<size_t>(strongest.size(), 4) ? (float)rank : -1.0f;
 				uniforms.stars[i] = glm::vec4(star.position, star.brightness);
-				uniforms.starInfo[i] = glm::vec4(star.temperature, star.ionisingRadius, star.ionisingStrength, 0.0f);
+				uniforms.starInfo[i] = glm::vec4(star.temperature, star.ionisingRadius, star.ionisingStrength, channel);
 				// (As ToNebula in the shader, once here rather than at every step of every ray)
 				const float c = std::cos(glm::radians(p.tilt)), s = std::sin(glm::radians(p.tilt));
 				uniforms.starsLocal[i] = glm::vec4(c * star.position.x + s * star.position.y,
@@ -659,7 +676,8 @@ namespace SV
 	NebulaRenderer::NebulaRenderer(const SceneContext& contextIn, const NebulaParameters& parametersIn) :
 		parameters(parametersIn),
 		context(contextIn),
-		compositor(contextIn)
+		compositor(contextIn),
+		accumulator(contextIn)
 	{
 		const NebulaUniforms uniforms{};
 		uniformBuffer = DH::Buffer::Create({ sizeof(NebulaUniforms), DH::BufferUsage::Uniform, DH::BufferMemory::Dynamic }, &uniforms);
@@ -669,10 +687,35 @@ namespace SV
 		// Set 1 of the march: the nebula's parameters and the noise
 		nebulaLayout = DH::BindGroupLayout::Create({
 			{ 0, DH::ShaderResourceType::UniformBuffer, DH::ShaderStage::AllGraphics },
-			{ 1, DH::ShaderResourceType::CombinedTextureSampler3D, DH::ShaderStage::Fragment } });
+			{ 1, DH::ShaderResourceType::CombinedTextureSampler3D, DH::ShaderStage::Fragment },
+			{ 2, DH::ShaderResourceType::CombinedTextureSampler3D, DH::ShaderStage::Fragment },
+			{ 3, DH::ShaderResourceType::CombinedTextureSampler, DH::ShaderStage::Fragment } });
+		detailTexture = GetDetailNoiseVolume();
+		constexpr size_t ATLAS_SIZE = LIGHT_MAP_SIZE * LIGHT_MAP_TILES;
+		lightTarget = DH::Framebuffer::Create(DH::FramebufferSpecification{ ATLAS_SIZE, ATLAS_SIZE, 1, { DH::FramebufferAttachment(DH::Format::RGBA16F) } });
 		nebulaGroup = DH::BindGroup::Create(nebulaLayout, {
 			DH::BindGroupEntry::UniformBuffer(0, uniformBuffer),
-			DH::BindGroupEntry::TextureSampler(1, noiseTexture, noiseSampler) });
+			DH::BindGroupEntry::TextureSampler(1, noiseTexture, noiseSampler),
+			DH::BindGroupEntry::TextureSampler(2, detailTexture, noiseSampler),
+			DH::BindGroupEntry::TextureSampler(3, lightTarget->GetAttachmentTexture(0), context.clampSampler) });
+
+		// The light map is baked with the same, less the map itself
+		lightLayout = DH::BindGroupLayout::Create({
+			{ 0, DH::ShaderResourceType::UniformBuffer, DH::ShaderStage::AllGraphics },
+			{ 1, DH::ShaderResourceType::CombinedTextureSampler3D, DH::ShaderStage::Fragment },
+			{ 2, DH::ShaderResourceType::CombinedTextureSampler3D, DH::ShaderStage::Fragment } });
+		lightGroup = DH::BindGroup::Create(lightLayout, {
+			DH::BindGroupEntry::UniformBuffer(0, uniformBuffer),
+			DH::BindGroupEntry::TextureSampler(1, noiseTexture, noiseSampler),
+			DH::BindGroupEntry::TextureSampler(2, detailTexture, noiseSampler) });
+		DH::GraphicsPipelineDesc lightDesc;
+		lightDesc.vertexShader = Shaders::Create("GalaxyGlow.vert");
+		lightDesc.fragmentShader = Shaders::Create("NebulaLight.frag");
+		lightDesc.depth = { false, false, DH::CompareOp::Always };
+		lightDesc.blend = DH::BlendPreset::None;
+		lightDesc.targetLayout = lightTarget->GetLayout();
+		lightDesc.bindGroupLayouts = { context.frameLayout, lightLayout };
+		lightPipeline = DH::GraphicsPipeline::Create(lightDesc);
 
 		DH::GraphicsPipelineDesc marchDesc;
 		marchDesc.vertexShader = Shaders::Create("GalaxyGlow.vert"); // A full screen triangle with each pixel's NDC
@@ -691,13 +734,54 @@ namespace SV
 		time = std::fmod(time + deltaTime, TIME_WRAP);
 	}
 
+	void NebulaRenderer::BakeLight(DH::CommandList& cmd, std::vector<uint8_t> key)
+	{
+		// The first map starts all lit; later ones are drawn over the last
+		const bool first = lightKey.empty();
+		if (key != lightKey)
+		{
+			lightKey = std::move(key);
+			lightStrip = 0;
+		}
+		if (lightStrip >= LIGHT_STRIPS)
+			return;
+		constexpr uint32_t ATLAS_SIZE = LIGHT_MAP_SIZE * LIGHT_MAP_TILES;
+		constexpr uint32_t ROWS = ATLAS_SIZE / LIGHT_STRIPS;
+		DH::RenderPassDesc pass;
+		pass.target = lightTarget.get();
+		pass.colourLoadOp = first ? DH::LoadOp::Clear : DH::LoadOp::Load;
+		pass.clearColour = glm::vec4(1.0f);
+		pass.depthLoadOp = DH::LoadOp::DontCare;
+		cmd.BeginRenderPass(pass);
+		cmd.SetScissor(glm::ivec4(0, (int)(lightStrip * ROWS), (int)ATLAS_SIZE, (int)ROWS));
+		cmd.BindPipeline(*lightPipeline);
+		cmd.BindGroup(0, *context.frameGroup);
+		cmd.BindGroup(1, *lightGroup);
+		cmd.Draw(3);
+		cmd.EndRenderPass();
+		lightStrip++;
+	}
+
 	void NebulaRenderer::Render(DH::CommandList& cmd, DH::Framebuffer& target, const NebulaView& view)
 	{
 		DH::Framebuffer& scene = compositor.GetSceneTarget(target.GetWidth(), target.GetHeight(), RayMarchScale(parameters.renderScale));
 
 		const float pixelAngle = view.pixelAngle * (float)target.GetHeight() / (float)scene.GetHeight();
-		const NebulaUniforms uniforms = MakeUniforms(parameters, view.centre, (float)time, pixelAngle);
+		NebulaUniforms uniforms = MakeUniforms(parameters, view.centre, (float)time, pixelAngle);
+		if (view.frame != nullptr)
+			uniforms.jitter = accumulator.Begin(*view.frame, view.centre, Reprojection::Volume);
+		// (Finer detail close up, which is slow, only at the finest qualities)
+		uniforms.jitter.w = GetVolumetricQuality() >= VolumetricQuality::Ultra ? 1.0f : 0.0f;
 		uniformBuffer->Update(&uniforms, sizeof(uniforms));
+
+		// The light map, for these parameters (wherever it is seen from, and whenever)
+		NebulaUniforms keyed = uniforms;
+		keyed.centre = glm::vec4(0.0f);
+		keyed.jitter = glm::vec4(0.0f);
+		keyed.look.z = keyed.look.w = 0.0f;
+		std::vector<uint8_t> key(sizeof(keyed));
+		std::memcpy(key.data(), &keyed, sizeof(keyed));
+		BakeLight(cmd, std::move(key));
 
 		DH::RenderPassDesc pass;
 		pass.target = &scene;
@@ -710,6 +794,9 @@ namespace SV
 		cmd.Draw(3);
 		cmd.EndRenderPass();
 
-		compositor.Composite(cmd, target, parameters.brightness, parameters.bloom, compositeMode, opacity);
+		const sRef<DH::Framebuffer> resolved = view.frame != nullptr
+												   ? accumulator.Resolve(cmd, compositor.GetScene(), target.GetWidth(), target.GetHeight(), uniforms.bounds.x)
+												   : nullptr;
+		compositor.Composite(cmd, target, parameters.brightness, parameters.bloom, compositeMode, opacity, {}, resolved);
 	}
 }

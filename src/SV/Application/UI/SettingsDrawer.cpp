@@ -266,6 +266,9 @@ namespace SV
 		{
 			ImGui::BeginChild("##Planets");
 			UI::SectionLabel("PLANETS");
+			UI::SliderRow("Glow", &sceneBloom, 0.0f, 1.0f, "%.2f", 0,
+						  "The glow around the brightest light (the Sun, its glint on "
+						  "Earth's seas), as scattered in a camera's lens");
 			UI::SliderRow("Aurorae", &auroraBrightness, 0.0f, 5.0f, "%.2f", 0,
 						  "The brightness of the aurorae of Earth and the giant planets "
 						  "(0 for none): ovals around their magnetic poles, on their "
@@ -297,7 +300,7 @@ namespace SV
 				ImGui::TreePop();
 			}
 			if (ResetButton())
-				ResetSettings({ "auroraBrightness", "asteroidBrightness", "cometGlow",
+				ResetSettings({ "sceneBloom", "auroraBrightness", "asteroidBrightness", "cometGlow",
 								"faintRingGain" });
 			ImGui::EndChild();
 			ImGui::EndTabItem();

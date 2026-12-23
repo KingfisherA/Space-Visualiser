@@ -5,6 +5,7 @@
 #include "Procedural.glsl"
 #include "Photosphere.glsl"
 #include "StylisedStar.glsl"
+#include "Temporal.glsl"
 
 layout(location = 0) in vec2 vNdc;
 
@@ -43,6 +44,7 @@ layout(std140, set = 1, binding = 0) uniform StarSystemUniforms
     vec4 tint[MAX_BODIES];     // rgb = tint, w = surface luminance (relative to the Sun's)
     vec4 flare[MAX_BODIES];    // xyz = where (in the turning frame), w = brightness
     vec4 display; // x = point star gain, y = 1 for stylised stars, z = 1 / exposure
+    vec4 jitter;  // TemporalAccumulator::Begin's (Temporal.glsl)
     vec4 blackbody[BLACKBODY_SAMPLES]; // rgb = colour (luminance 1)
 } uSystem;
 
@@ -82,11 +84,10 @@ bool IsStylised(int i)
     return uSystem.display.y > 0.5 && int(uSystem.surface[i].y + 0.5) != 1;
 }
 
-// The radiance the compositor shows as a display colour (before bloom)
-vec3 FromDisplay(vec3 colour)
+// The radiance shown as a display colour, once exposed and tone mapped (before bloom)
+vec3 RadianceShownAs(vec3 colour)
 {
-    vec3 linear = min(pow(max(colour, vec3(0.0)), vec3(2.2)), vec3(0.999));
-    return -log(vec3(1.0) - linear) * uSystem.display.z;
+    return FromDisplay(colour, uFrame.display.w) * uSystem.display.z;
 }
 
 // Body i's stylised colour, from its temperature
@@ -174,7 +175,7 @@ vec3 ShadeSurface(int i, vec3 hit, vec3 direction, float distance)
     float pattern = 1.0;
 
     if (IsStylised(i))
-        return FromDisplay(StylisedSurface(turning, mu, StylisedBodyColour(i), uFrame.times.y, uSystem.info.y * distance / radius));
+        return RadianceShownAs(StylisedSurface(turning, mu, ToTurningFrame(-direction, i), StylisedBodyColour(i), GetStarStyle(temperature, uSystem.surface[i].z), uFrame.times.y, uSystem.info.y * distance / radius));
 
     // Gravity darkening: tides stretch the star, and its surface gravity (the gradient of the
     // potential the ellipsoid stands for, relative to a sphere's) is weaker at the stretched ends
@@ -236,7 +237,8 @@ vec3 ShadeSurface(int i, vec3 hit, vec3 direction, float distance)
 
 void main()
 {
-    vec3 directionView = normalize(vec3(vNdc.x / uFrame.projection[0][0], vNdc.y / uFrame.projection[1][1], -1.0));
+    vec2 ndc = JitteredNdc(vNdc, uSystem.jitter);
+    vec3 directionView = normalize(vec3(ndc.x / uFrame.projection[0][0], ndc.y / uFrame.projection[1][1], -1.0));
     vec3 direction = transpose(mat3(uFrame.view)) * directionView;
     vec3 from = uFrame.cameraPosition.xyz;
     int count = int(uSystem.info.x);
@@ -303,10 +305,10 @@ void main()
                 mat3 toModel = mat3(ToTurningFrame(vec3(1.0, 0.0, 0.0), i), ToTurningFrame(vec3(0.0, 1.0, 0.0), i),
                                     ToTurningFrame(vec3(0.0, 0.0, 1.0), i));
                 float fade = 1.0 - smoothstep(0.5 * CORONA_EXTENT, 0.95 * CORONA_EXTENT, b);
-                vec3 corona = StylisedCorona(offset / impact, direction, toModel, b, StylisedBodyColour(i), 1.0, uFrame.times.y,
+                vec3 corona = StylisedCorona(offset / impact, direction, toModel, b, StylisedBodyColour(i), GetStarStyle(uSystem.surface[i].x, uSystem.surface[i].z), 1.0, uFrame.times.y,
                                              pixel * along / radius);
                 // (Dimmed a little: the compositor's bloom spreads it further, unlike the solar system's)
-                light += discShown * fade * CORONA_BLOOM_COMPENSATION * FromDisplay(corona);
+                light += discShown * fade * CORONA_BLOOM_COMPENSATION * RadianceShownAs(corona);
             }
         }
         // The glow beyond its edge

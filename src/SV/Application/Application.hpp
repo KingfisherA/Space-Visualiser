@@ -19,6 +19,7 @@
 #include "Dahlia/Utilities/Memory.h"
 #include "SV/Application/Settings.hpp"
 #include "SV/Graphics/AdaptiveResolution.hpp"
+#include "SV/Graphics/BloomCompositor.hpp"
 #include "SV/Graphics/Resolutions.hpp"
 #include "SV/Graphics/SceneContext.hpp"
 #include "SV/Universe/Catalogue.hpp"
@@ -132,6 +133,11 @@ namespace SV
 		void ApplyLandmarkHook();
 		// Clears the viewport framebuffer, for frames before the scene is rendered
 		void ClearViewport(DH::CommandList& cmd);
+		void ClearTarget(DH::CommandList& cmd, DH::Framebuffer& target);
+		// Draws the frame's scene into GetSceneTarget, in light (HDR); false while still loading
+		bool RenderFrame(DH::CommandList& cmd);
+		// The scene's target: composited onto the viewport (bloomed and tone mapped) by OnRender
+		[[nodiscard]] DH::Framebuffer& GetSceneTarget();
 		void DrawSplashScreen();
 
 		void UpdateProjectionMatrix();
@@ -432,8 +438,13 @@ namespace SV
 		// The aurorae's brightness (0 for none): exaggerated, as true aurorae are too faint to see
 		// from space at a planet's exposure
 		float auroraBrightness = 1.0f;
+		// The glow around the solar system's brightest light, as scattered in a camera's lens (0 for none)
+		float sceneBloom = 0.15f;
+		uRef<BloomCompositor> finalCompositor;
 		DH::PolygonMode polygonMode = DH::PolygonMode::Solid;
 		double animationTime = 0.0;
+		bool exoplanetHookDone = false; // Whether SV_EXOPLANET has been followed
+		bool heldAnimation = false; // Whether the debug hook (SV_TIME) has set the animations' time
 		// Simulated days per real second, run forwards (1) or backwards (-1) unless paused
 		float daysPerSecond = 1.0f;
 		int timeDirection = 1;

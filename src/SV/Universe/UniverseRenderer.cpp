@@ -978,7 +978,7 @@ namespace SV
 		return local;
 	}
 
-	void UniverseRenderer::UpdateLocalFrame(const LocalFrame& frame, const UniverseView& view, const glm::dmat3& modelToWorld, const glm::dvec3& centre,
+	void UniverseRenderer::UpdateLocalFrame(LocalFrame& frame, const UniverseView& view, const glm::dmat3& modelToWorld, const glm::dvec3& centre,
 											const double unit, const float extent, const float aspect, const glm::vec4& times,
 											const glm::vec4& display) const
 	{
@@ -1000,6 +1000,7 @@ namespace SV
 		uniforms.times = times;
 		uniforms.display = display;
 		uniforms.display.w = (float)GetDisplaySettings().toneMap;
+		frame.uniforms = uniforms;
 		frame.buffer->Update(&uniforms, sizeof(uniforms));
 	}
 
@@ -1286,6 +1287,7 @@ namespace SV
 		galaxyView.fixedNebulae = leftSun;
 		galaxyView.cacheGlow = cacheMilkyWay;
 		galaxyView.camera = camera;
+		galaxyView.frame = &frame;
 		milkyWay->RenderLayers(cmd, scene.GetWidth(), scene.GetHeight(), galaxyView);
 	}
 
@@ -1395,12 +1397,12 @@ namespace SV
 				featuredNebulaPreset = nebula->preset;
 			}
 			featuredNebula->parameters.starFieldBrightness = 0.0f;
-			featuredNebula->compositeMode = CompositeMode::Add;
+			featuredNebula->compositeMode = CompositeMode::Over;
 			featuredNebula->opacity = closeUps.nebulaPresence * nebulaBrightness;
 			UpdateLocalFrame(featuredNebulaFrame, view, nebula->modelToWorld, nebula->position, 1.0, 3.0f * nebula->radius, aspect);
 			featuredNebula->Update(view.deltaTime);
 			const GpuScope scope(cmd, "Nebula close up");
-			featuredNebula->Render(cmd, target, NebulaView{ glm::vec3(0.0f), targetPixelAngle });
+			featuredNebula->Render(cmd, target, NebulaView{ glm::vec3(0.0f), targetPixelAngle, &featuredNebulaFrame.uniforms });
 		}
 
 		// The black hole or neutron star, fading in over everything (with its own sky, bent by it)
@@ -1428,12 +1430,12 @@ namespace SV
 			UpdateLocalFrame(compactFrame, view, galaxyToWorld, centre, compact->schwarzschildRadius, 2000.0f, aspect);
 			compactCloseUp->Update(view.deltaTime);
 			const GpuScope scope(cmd, "Black hole or neutron star close up");
-			compactCloseUp->Render(cmd, target, CompactObjectView{ glm::vec3(0.0f), targetPixelAngle });
+			compactCloseUp->Render(cmd, target, CompactObjectView{ glm::vec3(0.0f), targetPixelAngle, &compactFrame.uniforms });
 		}
 	}
 
 	void UniverseRenderer::RenderStarCloseUp(DH::CommandList& cmd, DH::Framebuffer& target, const UniverseView& view, const StarCloseUp& closeUp,
-											 const LocalFrame& frame, const float aspect)
+											 LocalFrame& frame, const float aspect)
 	{
 		const StarPoint& star = *closeUp.star;
 		const float presence = std::max(closeUp.flare, closeUp.disc);
@@ -1455,7 +1457,7 @@ namespace SV
 		pass.colourLoadOp = DH::LoadOp::Load;
 		cmd.BeginRenderPass(pass);
 		cmd.BindGroup(0, *frame.group);
-		starRenderer->RenderCloseUp(cmd, transform, star.temperature, presence);
+		starRenderer->RenderCloseUp(cmd, transform, star.temperature, radius, presence);
 
 		// Its flare over it (as the Sun's, for the distance at which the Sun looks as bright), on
 		// its disc on screen in view units (half the viewport's height)

@@ -321,6 +321,9 @@ vec3 FilledRemnant(vec2 uv, float seed, LayeredNoise n)
     return (1.4 * synchrotron + 5.5 * colour * cage) * FILLED_GAIN;
 }
 
+// How well a nebula's finest structure is resolved (set by main)
+float fineResolved = 1.0;
+
 // A supernova remnant's shell (as the Veil, or the Cygnus Loop): its front a few sheets of
 // filaments seen edge on, braided and limb-brightened, broken into arcs where it has met denser
 // gas and pushed in there, [O III] in thin sheets just outside the hydrogen and [S II] behind it,
@@ -345,7 +348,8 @@ vec3 ShellRemnant(vec2 uv, float r, float seed, LayeredNoise n)
     float oxygen = ProjectedShell(rs + 0.025 * (n.fine.g - 0.5), radius - 0.02, radius + 0.015);
     float hydrogen = ProjectedShell(rs + 0.03 * (n.fine.b - 0.5), radius - 0.06, radius - 0.025);
     float sulphur = ProjectedShell(rs + 0.04 * (n.mid.b - 0.5), radius - 0.13, radius - 0.07);
-    float filaments = 0.25 + 2.2 * (pow(Ridge(n.fine.r), 5.0) + 0.5 * pow(Ridge(n.mid.g), 8.0));
+    // (Evened out as they shrink under a pixel, or they would show as speckles)
+    float filaments = mix(0.9, 0.25 + 2.2 * (pow(Ridge(n.fine.r), 5.0) + 0.5 * pow(Ridge(n.mid.g), 8.0)), fineResolved);
     // (Face on, the sheets are broken and faint: most of their light is where they are seen edge on)
     // (and evened out, as the sheets in front and behind belong to different arcs)
     float edgeOn = smoothstep(0.72, 0.95, r / radius);
@@ -353,7 +357,7 @@ vec3 ShellRemnant(vec2 uv, float r, float seed, LayeredNoise n)
     vec3 light = strength * (oxygen * mix(0.5, 1.2, around.b) * NEBULA_OXYGEN + hydrogen * NEBULA_HYDROGEN +
                              0.6 * sulphur * mix(NEBULA_HYDROGEN, NEBULA_SULPHUR, 0.6) * (0.4 + aroundFine.g));
     // Faint wisps inside, and the hot gas filling it
-    light += 0.25 * pow(Ridge(n.mid.a), 10.0) * (1.0 - smoothstep(0.4, radius, r)) * NEBULA_OXYGEN;
+    light += 0.25 * mix(0.15, pow(Ridge(n.mid.a), 10.0), fineResolved) * (1.0 - smoothstep(0.4, radius, r)) * NEBULA_OXYGEN;
     light += 0.04 * exp(-2.0 * r * r) * NEBULA_HYDROGEN;
     return light * SHELL_GAIN;
 }
@@ -379,6 +383,7 @@ vec3 Nebula(vec2 uv, int shape, float seed)
 void main()
 {
     int pass = int(vShape.w + 0.5);
+    fineResolved = 1.0 - smoothstep(0.004, 0.02, length(fwidth(vUv)));
     int shape = int(vShape.x + 0.5);
     vec3 light;
     if (pass == PASS_GALAXY_POINTS || pass == PASS_NEBULA_POINTS)

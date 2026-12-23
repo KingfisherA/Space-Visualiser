@@ -78,6 +78,9 @@ namespace
 	const uint32_t kNebulaFrag[] =
 #include "Nebula.frag.inc"
 		;
+	const uint32_t kNebulaLightFrag[] =
+#include "NebulaLight.frag.inc"
+		;
 	const uint32_t kStarSystemFrag[] =
 #include "StarSystem.frag.inc"
 		;
@@ -150,6 +153,9 @@ namespace
 	const uint32_t kExposureMeterFrag[] =
 #include "ExposureMeter.frag.inc"
 		;
+	const uint32_t kTemporalFrag[] =
+#include "Temporal.frag.inc"
+		;
 	const uint32_t kExoplanetVert[] =
 #include "Exoplanet.vert.inc"
 		;
@@ -202,6 +208,7 @@ namespace
 		{ "CompactObject.frag", kCompactObjectFrag },
 		{ "SkyBake.frag", kSkyBakeFrag },
 		{ "Nebula.frag", kNebulaFrag },
+		{ "NebulaLight.frag", kNebulaLightFrag },
 		{ "StarSystem.frag", kStarSystemFrag },
 		{ "BloomComposite.frag", kBloomCompositeFrag },
 		{ "BloomDownsample.frag", kBloomDownsampleFrag },
@@ -226,6 +233,7 @@ namespace
 		{ "SkyLines.vert", kSkyLinesVert },
 		{ "SkyLines.frag", kSkyLinesFrag },
 		{ "ExposureMeter.frag", kExposureMeterFrag },
+		{ "Temporal.frag", kTemporalFrag },
 		{ "Exoplanet.vert", kExoplanetVert },
 		{ "Exoplanet.frag", kExoplanetFrag },
 		{ "Fullscreen.vert", kFullscreenVert },

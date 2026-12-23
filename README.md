@@ -24,7 +24,8 @@ proper motions from the HYG database), and the constellations' lines with them. 
 - The Sun's photosphere in visible light (limb darkening and reddening from its temperature,
   granulation, sunspots and faculae), or its chromosphere in extreme ultraviolet, and its corona,
   with a lens flare when it is far away
-- Earth's specular oceans, clouds and night lights
+- Earth's clouds and their shadows, the Sun's glint on its seas, and its city lights
+- Everything in one HDR scene, bloomed and tone mapped together (Settings > Planets > Glow)
 - Surface relief on the Moon, Mercury and Mars, from their elevation models, at the low sun angles
   near the terminator
 - Nine spacecraft on their real paths (Voyager 1 and 2, Pioneer 10 and 11, New Horizons, Cassini,
@@ -65,6 +66,10 @@ quality on (the default), their resolution is lowered while frames take longer t
 refresh, and raised again when there is time to spare. Settings > Display also has V-sync, a frame
 rate cap and a battery saver (30 frames a second, volumetric quality Low), and by default the frame
 rate drops to 30 while time is paused and nothing has moved for a few seconds.
+
+The ray-marched scenes are added up over frames, their rays moved a little in each, into an image at
+the display's full resolution, so they sharpen within a second of the camera coming to rest. Nebulae
+show finer detail close up at the Ultra and Maximum qualities, where they are much slower.
 
 The test scenes (a galaxy, black hole, pulsar, nebula or star system alone) and the camera and
 renderer details are in the Developer window (Menu > Developer, or `` ` ``). A splash screen shows
@@ -161,13 +166,17 @@ These are optional, as are the relief maps:
 
 ```
 Solar System/{Mercury,Mars}/{Mercury,Mars} 4096x2048.jpg
+Solar System/Earth/NASA/4096x2048/{Earth,Earth Night,Earth Specular Map}.jpg
+Solar System/Earth/NASA/Earth Normal 2048x1024.png
+Solar System/Jupiter/Jupiter Cassini 4096x2048.jpg
 Solar System/Earth/Moons/Moon 4096x2048.jpg
 Solar System/Jupiter/Moons/{Europa,Ganymede,Callisto} 4096x2048.jpg
 Solar System/{Mercury,Mars}/{Mercury,Mars} Normal 2048x1024.png
 Solar System/Earth/Moons/Moon Normal 2048x1024.png
 ```
 
-`Tools/Textures/` has the Python scripts used to prepare the textures (they need numpy and Pillow):
+`Tools/Textures/` has the Python scripts used to prepare the textures (they need numpy and Pillow, and
+`make_earth_maps.py` SciPy):
 
 - `make_moon_maps.py` downloads and builds the moon maps from NASA's 3D Resources and the USGS
   Astrogeology global mosaics made for NASA's Planetary Data System (about 1.5 GB of downloads).
@@ -176,6 +185,9 @@ Solar System/Earth/Moons/Moon Normal 2048x1024.png
   USGS mosaics, and `make_normal_maps.py` the relief maps of the Moon (LRO LOLA), Mercury
   (MESSENGER) and Mars (MGS MOLA) from their elevation models. Both read only the rows they need
   from the multi-gigabyte mosaics (`remote_tiff.py`), about 1.3 GB in all.
+- `make_earth_maps.py` builds the 4096x2048 maps of Earth (NASA Earth Observatory's Blue Marble and
+  Black Marble), its relief and seas (NOAA's ETOPO1) and Jupiter (Cassini, NASA/JPL/Space Science
+  Institute) from about 30 MB of downloads. It needs the 1536x768 maps beside them.
 - `make_saturn_map.py` builds the Saturn map from Cassini data, and `downscale_texture.py` resizes
   a texture.
 
@@ -184,6 +196,7 @@ python3 Tools/Textures/make_moon_maps.py <download cache> "Data Files/Textures"
 python3 Tools/Textures/make_moon_maps.py <download cache> "Data Files/Textures" --size 4096x2048 Moon Europa Ganymede Callisto
 python3 Tools/Textures/make_planet_maps.py <download cache> "Data Files/Textures"
 python3 Tools/Textures/make_normal_maps.py <download cache> "Data Files/Textures"
+python3 Tools/Textures/make_earth_maps.py <download cache> "Data Files/Textures"
 ```
 
 The other 435 moons have only been seen as points of light, and are drawn in plain colours.
@@ -215,6 +228,10 @@ Close up, the galaxy, nebula, black hole and pulsar renderers of the test scenes
   Flaming Star and Lagoon nebulae, and every other nebula, modelled from what the catalogues say of
   it (its kind, size and shape);
 - any black hole or neutron star you go to.
+
+One black hole test scene (Developer > Black hole > System) tears a star apart: a tidal disruption, told
+in about a minute, from the star's approach to its debris falling back, striking itself and settling into a
+disc that flares and fades. Its moments can be scrubbed through or held.
 
 The catalogues aren't in the repository. Space Visualiser loads them from `Data Files/Catalogues`
 by default (choose another folder with `-DSV_CATALOGUE_DIR=...` or `--catalogues <dir>`).
@@ -563,7 +580,10 @@ through the interface (`src/SV/Application/DebugHooks.hpp` has the details):
 | `SV_ZOOM=<distance>`               | At a distance: the body's radii, parsecs, or Schwarzschild radii |
 | `SV_TURN=<pitch>,<yaw>`            | With the camera turned (degrees)                              |
 | `SV_LANDMARK=<name>`               | At a landmark of the catalogues                               |
-| `SV_GALAXY`, `SV_COMPACT`, `SV_STARS=<index>` | In a test scene                                    |
+| `SV_GALAXY`, `SV_COMPACT`, `SV_NEBULA`, `SV_STARS=<index>` | In a test scene                       |
+| `SV_EXOPLANET=<index>`                        | With `SV_LANDMARK` at a planetary system: at this planet |
+| `SV_TIME=<seconds>`                           | With what is animated held at this moment          |
+| `SV_SPIN=<degrees>`                           | With the camera turning, this far a second         |
 | `SV_STAR_VIEW`, `SV_SKY_GRID=<index>` | With a star surface view, or the constellations and a sky grid |
 | `SV_UI=<list>`                     | With windows open (settings, help, browse, developer, events, tonight, hidden, search=<text>) |
 | `SV_TOUR=<index>`                  | Playing a tour                                                |

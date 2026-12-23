@@ -13,5 +13,5 @@ void main()
     const float gradient = 5.0;
 
     float distance = length(uFrame.cameraCentre.xz - vPosition.xz);
-    fragColour = vec4(1.0, 1.0, 1.0, uGrid.params.y * exp(-pow(distance / uGrid.params.x, gradient)));
+    fragColour = BlendedToScene(vec4(1.0, 1.0, 1.0, uGrid.params.y * exp(-pow(distance / uGrid.params.x, gradient))));
 }

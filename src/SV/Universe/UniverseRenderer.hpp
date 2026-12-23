@@ -151,6 +151,7 @@ namespace SV
 		{
 			sRef<DH::Buffer> buffer;
 			sRef<DH::BindGroup> group;
+			FrameUniforms uniforms; // What it holds
 		};
 		// An object with a test scene's preset, and the turn from its model's axes to the world's
 		struct Feature
@@ -222,7 +223,7 @@ namespace SV
 		[[nodiscard]] LocalFrame CreateLocalFrame() const;
 		// Sets a frame's camera for a model centred at `centre` (pc), turned by modelToWorld and in
 		// units of `unit` pc, where `extent` (in its units) takes in all of it
-		void UpdateLocalFrame(const LocalFrame& frame, const UniverseView& view, const glm::dmat3& modelToWorld, const glm::dvec3& centre,
+		void UpdateLocalFrame(LocalFrame& frame, const UniverseView& view, const glm::dmat3& modelToWorld, const glm::dvec3& centre,
 							  double unit, float extent, float aspect, const glm::vec4& times = glm::vec4(0.0f),
 							  const glm::vec4& display = glm::vec4(0.0f)) const;
 		// Whether a position is within the region a nebula close-up hides the other sprites of
@@ -237,7 +238,7 @@ namespace SV
 		[[nodiscard]] const StarPoint* FindStarAt(const glm::dvec3& centre) const;
 		// Draws a star close up over `target` (its surface, corona and flare), in its own frame
 		void RenderStarCloseUp(DH::CommandList& cmd, DH::Framebuffer& target, const UniverseView& view, const StarCloseUp& closeUp,
-							   const LocalFrame& frame, float aspect);
+							   LocalFrame& frame, float aspect);
 		// The galaxy or nebula with a close-up that is largest on screen, and its size (pixels)
 		[[nodiscard]] static const Feature* FindFeature(const std::vector<Feature>& features, const UniverseView& view, float pixelAngle,
 														float& radiusPixels);

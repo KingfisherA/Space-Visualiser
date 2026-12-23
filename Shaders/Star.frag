@@ -7,7 +7,6 @@
 #include "Photosphere.glsl"
 #include "StylisedStar.glsl"
 #include "HeliumStar.glsl"
-#include "Dither.glsl"
 
 layout(location = 0) in vec3 vVertex;
 layout(location = 1) in vec3 vCamVector;
@@ -219,12 +218,12 @@ void main()
         if (uStar.surface.w > 2.5)
             colour = HeliumSurface(p, mu, uStar.colour.rgb, time, flareActivity, pixelSize);
         else if (uStar.surface.w > 1.5)
-            colour = StylisedSurface(p, mu, uStar.colour.rgb, time, pixelSize);
+            colour = StylisedSurface(p, mu, normalize(transpose(mat3(uStar.transform)) * -direction), uStar.colour.rgb, GetStarStyle(uStar.surface.x, uStar.surface.y), time, pixelSize);
         else if (uStar.surface.w > 0.5)
             colour = UltravioletSurface(p, mu, flareActivity, octaves);
         else
             colour = VisibleSurface(p, mu, flareActivity);
     }
     // (Close-ups of the catalogue's stars fade in from black over their points.) Premultiplied.
-    fragColour = DitherDisplay(vec4(colour * uStar.properties.z * cover, cover));
+    fragColour = DisplayToScene(vec4(colour * uStar.properties.z * cover, cover));
 }

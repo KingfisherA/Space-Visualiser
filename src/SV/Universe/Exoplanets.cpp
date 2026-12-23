@@ -287,7 +287,7 @@ namespace SV
 			std::string name = shown->planets[i].name;
 			if (name.rfind(shown->host + " ", 0) == 0)
 				name = name.substr(shown->host.size() + 1);
-			labels.push_back({ name, shown->position + placed[i].position / AU_PER_PC });
+			labels.push_back({ name, shown->position + placed[i].position / AU_PER_PC, shown->planets[i].radius / EARTH_RADII_PER_AU });
 		}
 		return labels;
 	}

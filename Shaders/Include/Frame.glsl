@@ -23,10 +23,32 @@ layout(std140, set = 0, binding = 0) uniform FrameUniforms
     vec4 occluders[MAX_OCCLUDERS];
 } uFrame;
 
-// Maps scene radiance to display colour
-vec3 ToneMap(vec3 radiance)
+// The scene is drawn in light (HDR), times its exposure, and tone mapped once it is whole (Application's
+// final BloomCompositor). Scene radiance, as it is drawn:
+vec3 Exposed(vec3 radiance)
 {
-    return ApplyToneMap(radiance, uFrame.display.x, uFrame.display.w);
+    return max(radiance, vec3(0.0)) * uFrame.display.x;
+}
+
+// A display colour, as it is drawn: the light that is shown as it. Premultiplied and added colours are
+// converted whole, so over black they show exactly as they would drawn straight to the display.
+vec4 DisplayToScene(vec4 colour)
+{
+    return vec4(FromDisplay(colour.rgb, uFrame.display.w), colour.a);
+}
+
+// The same for a colour blended by its alpha (not premultiplied)
+vec4 BlendedToScene(vec4 colour)
+{
+    if (colour.a <= 0.0)
+        return vec4(0.0);
+    return vec4(FromDisplay(colour.rgb * colour.a, uFrame.display.w) / colour.a, colour.a);
+}
+
+// Light dimmed so that its colour on the display is this much darker
+vec3 DimmedOnDisplay(vec3 exposed, float factor)
+{
+    return factor >= 1.0 ? exposed : FromDisplay(ApplyToneMap(exposed, 1.0, uFrame.display.w) * factor, uFrame.display.w);
 }
 
 // Sunlight reaching `point` past the bodies between it and the Sun: 1 in full sunlight, falling

@@ -123,6 +123,110 @@ namespace SV
 			thread.join();
 		return data;
 	}
+
+	constexpr uint32_t DETAIL_SIZE = 64;
+
+	std::vector<unsigned char> CreateDetailNoiseData()
+	{
+		constexpr uint32_t N = DETAIL_SIZE;
+		auto Mix = [](uint32_t h)
+		{
+			h ^= h >> 16;
+			h *= 0x7feb352du;
+			h ^= h >> 15;
+			h *= 0x846ca68bu;
+			return h ^ (h >> 16);
+		};
+		// Random numbers of a lattice point, wrapping every `period`
+		auto LatticeHash = [&](const glm::ivec3& cell, const int period, const uint32_t seed)
+		{
+			const glm::ivec3 c = ((cell % period) + period) % period;
+			return Mix((uint32_t)((c.z * period + c.y) * period + c.x) ^ Mix(seed));
+		};
+		auto Gradient = [&](const glm::vec3& p, const int period, const uint32_t seed)
+		{
+			const glm::vec3 base = glm::floor(p);
+			const glm::vec3 f = p - base;
+			const glm::vec3 w = f * f * f * (f * (f * 6.0f - 15.0f) + 10.0f);
+			float corners[8];
+			for (int corner = 0; corner < 8; corner++)
+			{
+				const glm::ivec3 offset(corner & 1, (corner >> 1) & 1, corner >> 2);
+				const uint32_t h = LatticeHash(glm::ivec3(base) + offset, period, seed);
+				const float z = (float)(h & 0xffffu) / 65535.0f * 2.0f - 1.0f;
+				const float angle = (float)(h >> 16) / 65535.0f * 2.0f * PI;
+				const float radius = std::sqrt(std::max(1.0f - z * z, 0.0f));
+				corners[corner] = glm::dot(glm::vec3(radius * std::cos(angle), radius * std::sin(angle), z), f - glm::vec3(offset));
+			}
+			const float y0 = glm::mix(glm::mix(corners[0], corners[1], w.x), glm::mix(corners[2], corners[3], w.x), w.y);
+			const float y1 = glm::mix(glm::mix(corners[4], corners[5], w.x), glm::mix(corners[6], corners[7], w.x), w.y);
+			return glm::mix(y0, y1, w.z);
+		};
+		// The distance to the nearest of a jittered grid of points
+		auto Cells = [&](const glm::vec3& p, const int period, const uint32_t seed)
+		{
+			const glm::ivec3 base(glm::floor(p));
+			float nearest = 9.0f;
+			for (int i = 0; i < 27; i++)
+			{
+				const glm::ivec3 cell = base + glm::ivec3(i % 3 - 1, (i / 3) % 3 - 1, i / 9 - 1);
+				const uint32_t h = LatticeHash(cell, period, seed);
+				const glm::vec3 jitter((float)(h & 1023u) / 1023.0f, (float)((h >> 10) & 1023u) / 1023.0f, (float)((h >> 20) & 1023u) / 1023.0f);
+				const glm::vec3 offset = glm::vec3(cell) + jitter - p;
+				nearest = std::min(nearest, glm::dot(offset, offset));
+			}
+			return std::sqrt(nearest);
+		};
+
+		std::vector<unsigned char> data((size_t)N * N * N * 4);
+		auto Slices = [&](const uint32_t first, const uint32_t last)
+		{
+			for (uint32_t z = first; z < last; z++)
+				for (uint32_t y = 0; y < N; y++)
+					for (uint32_t x = 0; x < N; x++)
+					{
+						const glm::vec3 p = glm::vec3((float)x, (float)y, (float)z) / (float)N;
+						float ridges = 0.0f, billows = 0.0f, fbm1 = 0.0f, fbm2 = 0.0f, amplitude = 0.5f;
+						for (int octave = 0; octave < 3; octave++)
+						{
+							const int period = 4 << octave;
+							const glm::vec3 q = p * (float)period;
+							const uint32_t seed = 101u + 7u * (uint32_t)octave;
+							const float ridge = 1.0f - std::min(3.0f * std::abs(Gradient(q, period, seed)), 1.0f);
+							ridges += amplitude * ridge * ridge;
+							billows += amplitude * std::max(1.0f - Cells(q, period, seed + 1u), 0.0f);
+							fbm1 += amplitude * Gradient(q, period, seed + 2u);
+							fbm2 += amplitude * Gradient(q, period, seed + 3u);
+							amplitude *= 0.5f;
+						}
+						unsigned char* texel = &data[(((size_t)z * N + y) * N + x) * 4];
+						auto Byte = [](const float value) { return (unsigned char)std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f); };
+						texel[0] = Byte(ridges / 0.875f);
+						texel[1] = Byte(billows / 0.875f);
+						texel[2] = Byte(0.5f + 1.1f * fbm1);
+						texel[3] = Byte(0.5f + 1.1f * fbm2);
+					}
+		};
+		std::array<std::thread, 4> threads;
+		for (uint32_t t = 0; t < 4; t++)
+			threads[t] = std::thread(Slices, N * t / 4, N * (t + 1) / 4);
+		for (std::thread& thread : threads)
+			thread.join();
+		return data;
+	}
+	}
+
+	sRef<DH::Texture3D> GetDetailNoiseVolume()
+	{
+		static std::weak_ptr<DH::Texture3D> shared;
+		sRef<DH::Texture3D> volume = shared.lock();
+		if (volume == nullptr)
+		{
+			const std::vector<unsigned char> data = CreateDetailNoiseData();
+			volume = DH::Texture3D::Create({ DETAIL_SIZE, DETAIL_SIZE, DETAIL_SIZE }, data.data(), DH::Format::RGBA8);
+			shared = volume;
+		}
+		return volume;
 	}
 
 	sRef<DH::Texture3D> GetNoiseVolume()

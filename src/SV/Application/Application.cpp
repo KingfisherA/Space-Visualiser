@@ -188,7 +188,7 @@ namespace SV
 		splashScreen = umake<SplashScreen>();
 
 		// Shared scene resources
-		sceneContext.targetLayout = mViewportFramebuffer->GetLayout();
+		sceneContext.targetLayout = BloomCompositor::GetDisplaySceneLayout();
 
 		const FrameUniforms frameUniforms{};
 		frameUniformBuffer =
@@ -216,6 +216,11 @@ namespace SV
 		sceneContext.ringSampler = DH::Sampler::Create(ringSampler);
 
 		sceneContext.clampSampler = DH::Sampler::Create(DH::SamplerDesc{});
+
+		// The scene onto the viewport
+		SceneContext displayContext = sceneContext;
+		displayContext.targetLayout = mViewportFramebuffer->GetLayout();
+		finalCompositor = umake<BloomCompositor>(displayContext, true);
 
 		const unsigned char black[4] = { 0, 0, 0, 255 };
 		sceneContext.blackTexture =
@@ -598,6 +603,8 @@ namespace SV
 			camera.SetZoom(std::clamp(camera.GetZoom(), GetMinZoom(), GetMaxZoom()));
 		}
 
+		if (const std::optional<double> spin = GetDebugHooks().spin)
+			TurnCamera(camera, 0.0f, (float)*spin * deltaTime);
 		camera.UpdateCamera(deltaTime);
 
 		// Back in the solar system, its own coordinates are precise enough (and the
@@ -610,8 +617,13 @@ namespace SV
 
 	void Application::ClearViewport(DH::CommandList& cmd)
 	{
+		ClearTarget(cmd, *mViewportFramebuffer);
+	}
+
+	void Application::ClearTarget(DH::CommandList& cmd, DH::Framebuffer& target)
+	{
 		DH::RenderPassDesc pass;
-		pass.target = mViewportFramebuffer.get();
+		pass.target = &target;
 		pass.clearColour = { 0.0f, 0.0f, 0.0f, 1.0f };
 		cmd.BeginRenderPass(pass);
 		cmd.EndRenderPass();
@@ -666,7 +678,7 @@ namespace SV
 		display.rayMarched = false;
 	}
 
-	void Application::OnRender(DH::CommandList& cmd)
+	bool Application::RenderFrame(DH::CommandList& cmd)
 	{
 		PaceFrame();
 		GetProfiler().BeginFrame(mDeltaTime * 1000.0);
@@ -688,13 +700,13 @@ namespace SV
 			case LoadStage::Start:
 				loadStage = LoadStage::CreateScene;
 				ClearViewport(cmd);
-				return;
+				return false;
 			case LoadStage::CreateScene:
 				CreateScene();
 				LogLoadTime("Created the scene");
 				loadStage = LoadStage::Precompute;
 				ClearViewport(cmd);
-				return;
+				return false;
 			case LoadStage::Precompute:
 				// PlanetRenderer::Prepare precomputes the atmospheres in this frame
 				loadStage = LoadStage::LoadTextures;
@@ -750,7 +762,17 @@ namespace SV
 		// makes a long frame; clamp so the camera and simulation don't jump
 		const double frameTime = std::min(mDeltaTime, MAX_FRAME_TIME);
 		const float deltaTime = (float)frameTime;
-		animationTime += ANIMATION_SPEED * frameTime;
+		// What is only animated (not simulated) moves on by the frame's time, or is held at the
+		// debug hook's
+		double animationStep = frameTime;
+		if (const std::optional<double> held = GetDebugHooks().time)
+		{
+			animationStep = heldAnimation ? 0.0 : *held;
+			heldAnimation = true;
+			animationTime = ANIMATION_SPEED * *held;
+		}
+		else
+			animationTime += ANIMATION_SPEED * frameTime;
 
 		// The simulation first, so the camera follows a body to where it is this
 		// frame
@@ -761,7 +783,7 @@ namespace SV
 								SECONDS_PER_DAY);
 		}
 		if (sceneMode == SceneMode::Stars)
-			starSystemRenderer->Update(frameTime);
+			starSystemRenderer->Update(animationStep);
 		UpdateCamera(deltaTime);
 		UpdateExposureAdaptation(deltaTime);
 		if (sceneMode == SceneMode::SolarSystem)
@@ -794,25 +816,25 @@ namespace SV
 		{
 			const GpuScope scope(cmd, "Galaxy test");
 			RenderGalaxyTest(cmd, frame);
-			return;
+			return true;
 		}
 		if (sceneMode == SceneMode::BlackHole || sceneMode == SceneMode::Pulsar)
 		{
 			const GpuScope scope(cmd, "Compact object test");
-			RenderCompactObjectTest(cmd, frame, frameTime);
-			return;
+			RenderCompactObjectTest(cmd, frame, animationStep);
+			return true;
 		}
 		if (sceneMode == SceneMode::Nebula)
 		{
 			const GpuScope scope(cmd, "Nebula test");
-			RenderNebulaTest(cmd, frame, frameTime);
-			return;
+			RenderNebulaTest(cmd, frame, animationStep);
+			return true;
 		}
 		if (sceneMode == SceneMode::Stars)
 		{
 			const GpuScope scope(cmd, "Star test");
 			RenderStarTest(cmd, frame);
-			return;
+			return true;
 		}
 		SetOccluders(frame);
 		frameUniformBuffer->Update(&frame, sizeof(frame));
@@ -861,22 +883,22 @@ namespace SV
 		}
 		const bool drawUniverse = showUniverse && universeRenderer != nullptr;
 		if (drawUniverse)
-			RenderUniverse(cmd, frameTime);
+			RenderUniverse(cmd, animationStep);
 		if (!IsSolarSystemShown())
 		{
 			if (!drawUniverse)
-				ClearViewport(cmd);
+				ClearTarget(cmd, GetSceneTarget());
 			if (GetSkyLinesPresence() > 0.0f)
 			{
 				DH::RenderPassDesc linesPass;
-				linesPass.target = mViewportFramebuffer.get();
+				linesPass.target = &GetSceneTarget();
 				linesPass.colourLoadOp = DH::LoadOp::Load;
 				const GpuScope scope(cmd, "Sky lines");
 				cmd.BeginRenderPass(linesPass);
 				RenderSkyLines(cmd);
 				cmd.EndRenderPass();
 			}
-			return;
+			return true;
 		}
 
 		const glm::vec3& cameraPosition = camera.GetActualPosition();
@@ -884,14 +906,14 @@ namespace SV
 		starRenderer->PopulateDistanceCache(cameraPosition);
 
 		DH::RenderPassDesc pass;
-		pass.target = mViewportFramebuffer.get();
+		pass.target = &GetSceneTarget();
 		pass.clearColour = { 0.0f, 0.0f, 0.0f, 1.0f };
 		// Over the universe
 		pass.colourLoadOp = drawUniverse ? DH::LoadOp::Load : DH::LoadOp::Clear;
 		// Profiling, the pass may be split where its parts are drawn, so each is timed (each part
 		// loading what the last stored: not with a multisampled viewport, whose depth isn't kept)
 		const bool split = GetProfiler().IsEnabled() && profileSceneParts &&
-						   !mViewportFramebuffer->IsMultisampled();
+						   !GetSceneTarget().IsMultisampled();
 		std::optional<GpuScope> part;
 		part.emplace(cmd, split ? "Sky lines and grid" : "Solar system");
 		auto Part = [&](const char* name)
@@ -909,7 +931,6 @@ namespace SV
 		};
 		cmd.BeginRenderPass(pass);
 
-		// (Before the frame uniforms are bound: the sky's lines need none)
 		RenderSkyLines(cmd);
 		cmd.BindGroup(0, *sceneContext.frameGroup);
 
@@ -1002,6 +1023,25 @@ namespace SV
 
 		cmd.EndRenderPass();
 		part.reset();
+		return true;
+	}
+
+	DH::Framebuffer& Application::GetSceneTarget()
+	{
+		return finalCompositor->GetSceneTarget(mViewportFramebuffer->GetWidth(), mViewportFramebuffer->GetHeight(), 1.0f);
+	}
+
+	void Application::OnRender(DH::CommandList& cmd)
+	{
+		if (!RenderFrame(cmd))
+			return;
+		// The scene, drawn in light, bloomed and tone mapped onto the display. (Nebulae, black holes and the
+		// star test have a bloom of their own.)
+		const float bloom = sceneMode == SceneMode::SolarSystem ? sceneBloom
+							: sceneMode == SceneMode::Galaxy	? GALAXY_TEST_BLOOM
+																: 0.0f;
+		const GpuScope scope(cmd, "Bloom and tone mapping");
+		finalCompositor->Composite(cmd, *mViewportFramebuffer, 1.0f, bloom);
 	}
 
 	void Application::UpdateExposureAdaptation(const float deltaTime)
@@ -1361,6 +1401,21 @@ namespace SV
 	{
 		universeTime += deltaTime;
 		MoveLandmarks();
+		// (A debug hook: once its system is reached and its planets are placed)
+		if (const std::optional<int> index = GetDebugHooks().exoplanet; index && !exoplanetHookDone && !isTravelling)
+		{
+			if (const ExoplanetRenderer* exoplanets = universeRenderer->GetExoplanets(); exoplanets != nullptr)
+			{
+				const std::vector<ExoplanetRenderer::Label> planets = exoplanets->GetLabels();
+				if (*index >= 0 && (size_t)*index < planets.size())
+				{
+					MoveTo(lightSource->GetPosition() + planets[(size_t)*index].position * PARSEC_IN_UNITS,
+						   (float)(3.2 * planets[(size_t)*index].radius * Universe::AU_IN_UNITS));
+					exoplanetHookDone = true;
+					std::cout << "Going on to " << planets[(size_t)*index].name << ", " << planets[(size_t)*index].radius << " AU in radius" << std::endl;
+				}
+			}
+		}
 		// In parsecs from the Sun
 		UniverseView& view = universeView;
 		view.origin = GetUniverseCentre();
@@ -1382,7 +1437,7 @@ namespace SV
 										(SOLAR_SYSTEM_EXTENT - SUN_POINT_START),
 									0.0, 1.0);
 		view.sunVisibility = (float)(t * t * (3.0 - 2.0 * t));
-		universeRenderer->Render(cmd, *mViewportFramebuffer, view);
+		universeRenderer->Render(cmd, GetSceneTarget(), view);
 	}
 
 	void Application::GoToLandmark(const CatalogueLandmark& landmark)

@@ -4,7 +4,6 @@
 #include "Frame.glsl"
 #include "CometPushConstants.glsl"
 #include "CometNucleus.glsl"
-#include "Dither.glsl"
 
 layout(location = 0) in vec3 vWorldPosition;
 
@@ -79,5 +78,5 @@ void main()
     float comaShine = 0.03 * uComet.body.w * (0.4 + 0.6 * viewCosine);
     vec3 radiance = tint * albedo * uComet.colour.a * (sunlight + comaShine);
     float opacity = uComet.axis.w; // (The solar system's presence)
-    fragColour = DitherDisplay(vec4(ToneMap(radiance) * opacity, opacity));
+    fragColour = vec4(Exposed(radiance) * opacity, opacity);
 }

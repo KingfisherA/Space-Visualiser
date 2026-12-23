@@ -89,6 +89,8 @@ namespace SV
 		litSurface = true;
 		// Bond albedo 0.76
 		surfaceAlbedo = 0.85f;
+		softBands = 0.06f;
+		brightnessFilter = 0.6f;
 	}
 
 	Earth::Earth() : Planet(5.9722E24, make<SV::Atmosphere::EarthAtmosphere>())
@@ -98,6 +100,11 @@ namespace SV
 		specularMap = make<AsyncTexture>("Solar System/Earth/NASA/1536x768/Earth Specular Map.jpg");
 		cloudsMap = make<AsyncTexture>("Solar System/Earth/NASA/1536x768/Earth Clouds.jpg");
 		nightMap = make<AsyncTexture>("Solar System/Earth/NASA/1536x768/Earth Night.jpg");
+		normalMap = LoadOptionalMap("Solar System/Earth/NASA/Earth Normal 2048x1024.png");
+		litSurface = true;
+		// (Blue Marble's white, its freshest snow, reflects about this much)
+		surfaceAlbedo = 0.85f;
+		brightnessFilter = 0.38f;
 		// WGS 84: 6378.137 km equatorial, 6356.752 km polar
 		polarRatio = 6356.752f / 6378.137f;
 		// About the geomagnetic poles (80.7 N, 72.7 W), at 67 degrees magnetic latitude at midnight
@@ -216,6 +223,9 @@ namespace SV
 		polarRatio = 24973.0f / (float)RADIUS_KM;
 		litSurface = true;
 		surfaceAlbedo = 0.6f;
+		softBands = 0.07f;
+		highClouds = 0.12f;
+		brightnessFilter = 1.3f;
 
 		// Uranus' main rings: narrow, dense and as dark as coal (particle albedo about 0.03), found by
 		// stellar occultation in 1977. Radii, widths and optical depths from Voyager 2 and later
@@ -266,6 +276,9 @@ namespace SV
 		polarRatio = 24341.0f / (float)RADIUS_KM;
 		litSurface = true;
 		surfaceAlbedo = 0.55f;
+		softBands = 0.14f;
+		highClouds = 1.6f;
+		brightnessFilter = 1.9f;
 
 		// Neptune's rings are faint, dusty and red (Voyager 2; de Pater et al. 2018): the narrow Le
 		// Verrier and Adams rings, and the broad Galle, Lassell and Arago rings. The Adams ring's arcs
@@ -396,12 +409,12 @@ namespace SV
 		// frame to frame
 		struct PlanetUniforms
 		{
-			glm::vec4 shape;       // x = polar ratio, y, z = ring inner and outer radii
+			glm::vec4 shape;       // x = polar ratio, y, z = ring inner and outer radii, w = soft bands
 			glm::vec4 auroraPole;  // x = magnetic tilt, y = magnetic longitude, z = oval colatitude, w = oval width
 			glm::vec4 auroraShell; // x = base height, y = thickness, z = strength, w = day-night asymmetry
 			glm::vec4 auroraLow;   // rgb, w = fringe strength
 			glm::vec4 auroraHigh;  // rgb
-			glm::vec4 mesh;        // x = the sky mesh's radius over the atmosphere's top
+			glm::vec4 mesh;        // x = the sky mesh's radius over the atmosphere's top, y = high clouds, z = brightness filter
 		};
 		static_assert(sizeof(PlanetUniforms) == 96);
 
@@ -717,12 +730,12 @@ namespace SV
 		bindings.meshScale = aurora.strength > 0.0f ? std::max(1.0f, 1.02f * (1.0f + aurora.baseHeight + aurora.thickness) / skyRadius) : 1.0f;
 
 		const PlanetUniforms uniforms{
-			glm::vec4(planet.GetPolarRatio(), rings.innerRadius, rings.outerRadius, 0.0f),
+			glm::vec4(planet.GetPolarRatio(), rings.innerRadius, rings.outerRadius, planet.GetSoftBands()),
 			glm::vec4(aurora.magneticTilt, aurora.magneticLongitude, aurora.ovalColatitude, aurora.ovalWidth),
 			glm::vec4(aurora.baseHeight, aurora.thickness, aurora.strength, aurora.dayNightAsymmetry),
 			glm::vec4(aurora.lowColour, aurora.fringe),
 			glm::vec4(aurora.highColour, 0.0f),
-			glm::vec4(bindings.meshScale, 0.0f, 0.0f, 0.0f)
+			glm::vec4(bindings.meshScale, planet.GetHighClouds(), planet.GetBrightnessFilter(), 0.0f)
 		};
 		const float* values = &uniforms.shape.x;
 		PlanetGroup& shared = planetGroups[std::vector<float>(values, values + sizeof(PlanetUniforms) / sizeof(float))];

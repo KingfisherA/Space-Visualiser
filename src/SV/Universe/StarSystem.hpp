@@ -8,6 +8,7 @@
 #include "Dahlia/Utilities/Memory.h"
 #include "SV/Graphics/BloomCompositor.hpp"
 #include "SV/Graphics/SceneContext.hpp"
+#include "SV/Graphics/TemporalAccumulator.hpp"
 
 namespace DH
 {
@@ -115,6 +116,8 @@ namespace SV
 		glm::dvec3 origin{ 0.0 };
 		// The angle one pixel of the viewport subtends (radians)
 		float pixelAngle = 1e-3f;
+		// The frame's uniforms (as bound at set 0), to add up its frames over time (null not to)
+		const FrameUniforms* frame = nullptr;
 	};
 
 	// Draws a star system into a viewport framebuffer. A full screen pass traces each pixel's ray to
@@ -166,6 +169,7 @@ namespace SV
 
 		SceneContext context;
 		BloomCompositor compositor;
+		TemporalAccumulator accumulator;
 		StarSystemPreset system;
 		double days = 0.0;
 		double seconds = 0.0;

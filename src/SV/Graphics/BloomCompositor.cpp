@@ -29,11 +29,12 @@ namespace SV
 		{
 			glm::vec4 params; // x = exposure, y = bloom, zw = 1 / the target's size
 			glm::vec4 blend;  // x = alpha, y = colour scale, z = tone map operator, w = 1 for auto exposure
-			glm::vec4 levels; // xyz = each bloom level's weight
+			glm::vec4 levels; // xyz = each bloom level's weight, w = 1 to hide what is behind by the scene's alpha
 			glm::vec4 tint;   // rgb = the bloom's colour
 		};
 
 		constexpr DH::Format HDR_FORMAT = DH::Format::RGBA16F;
+		constexpr DH::Format DEPTH_FORMAT = DH::Format::D24S8;
 		// Each bloom level is a quarter of the size (across and down) of the one above
 		constexpr size_t BLOOM_REDUCTION = 4;
 		// Each level is blurred (across then down) this many times, for a wider, softer glow. (The
@@ -51,8 +52,16 @@ namespace SV
 		return layout;
 	}
 
-	BloomCompositor::BloomCompositor(const SceneContext& contextIn) :
-		context(contextIn)
+	DH::RenderTargetLayout BloomCompositor::GetDisplaySceneLayout()
+	{
+		DH::RenderTargetLayout layout = GetSceneLayout();
+		layout.depthFormat = DEPTH_FORMAT;
+		return layout;
+	}
+
+	BloomCompositor::BloomCompositor(const SceneContext& contextIn, const bool forDisplayIn) :
+		context(contextIn),
+		forDisplay(forDisplayIn)
 	{
 		// Set 0 of the bloom passes: their source
 		textureLayout = DH::BindGroupLayout::Create({ { 0, DH::ShaderResourceType::CombinedTextureSampler, DH::ShaderStage::Fragment } });
@@ -92,6 +101,9 @@ namespace SV
 			compositeDesc.blend = blend;
 			compositePipelines[(size_t)mode] = DH::GraphicsPipeline::Create(compositeDesc);
 		}
+		// Premultiplied
+		compositeDesc.blend = DH::BlendState(DH::BlendFactor::One, DH::BlendFactor::OneMinusSrcAlpha);
+		compositePipelines[(size_t)CompositeMode::Over] = DH::GraphicsPipeline::Create(compositeDesc);
 	}
 
 	BloomCompositor::~BloomCompositor() = default;
@@ -118,7 +130,11 @@ namespace SV
 			return DH::BindGroup::Create(textureLayout, { DH::BindGroupEntry::TextureSampler(0, source->GetAttachmentTexture(0), context.clampSampler) });
 		};
 
-		sceneTarget = CreateTarget((size_t)std::ceil((float)width * scale), (size_t)std::ceil((float)height * scale));
+		const size_t sceneWidth = std::max<size_t>((size_t)std::ceil((float)width * scale), 1);
+		const size_t sceneHeight = std::max<size_t>((size_t)std::ceil((float)height * scale), 1);
+		sceneTarget = forDisplay ? DH::Framebuffer::Create(DH::FramebufferSpecification{
+									   sceneWidth, sceneHeight, 1, { DH::FramebufferAttachment(HDR_FORMAT), DH::FramebufferAttachment(DEPTH_FORMAT) } })
+								 : CreateTarget(sceneWidth, sceneHeight);
 		sceneGroup = CreateGroup(sceneTarget);
 		size_t levelWidth = sceneTarget->GetWidth(), levelHeight = sceneTarget->GetHeight();
 		for (BloomLevel& level : bloomLevels)
@@ -131,17 +147,40 @@ namespace SV
 			level.acrossGroup = CreateGroup(level.across);
 		}
 
-		std::vector<DH::BindGroupEntry> compositeEntries = { DH::BindGroupEntry::TextureSampler(0, sceneTarget->GetAttachmentTexture(0), context.clampSampler) };
-		for (size_t i = 0; i < BLOOM_LEVELS; i++)
-			compositeEntries.push_back(DH::BindGroupEntry::TextureSampler((uint32_t)i + 1, bloomLevels[i].result->GetAttachmentTexture(0), context.clampSampler));
-		compositeEntries.push_back(DH::BindGroupEntry::TextureSampler((uint32_t)BLOOM_LEVELS + 1, adapted->GetAttachmentTexture(0), context.clampSampler));
-		compositeGroup = DH::BindGroup::Create(compositeLayout, compositeEntries);
+		compositeGroup = CreateCompositeGroup(sceneTarget);
+		resolvedGroups = {};
 		return *sceneTarget;
 	}
 
-	void BloomCompositor::Composite(DH::CommandList& cmd, DH::Framebuffer& target, const float exposure, const float bloom,
-									const CompositeMode mode, const float opacity, const BloomShape& shape)
+	sRef<DH::BindGroup> BloomCompositor::CreateCompositeGroup(const sRef<DH::Framebuffer>& scene) const
 	{
+		std::vector<DH::BindGroupEntry> compositeEntries = { DH::BindGroupEntry::TextureSampler(0, scene->GetAttachmentTexture(0), context.clampSampler) };
+		for (size_t i = 0; i < BLOOM_LEVELS; i++)
+			compositeEntries.push_back(DH::BindGroupEntry::TextureSampler((uint32_t)i + 1, bloomLevels[i].result->GetAttachmentTexture(0), context.clampSampler));
+		compositeEntries.push_back(DH::BindGroupEntry::TextureSampler((uint32_t)BLOOM_LEVELS + 1, adapted->GetAttachmentTexture(0), context.clampSampler));
+		return DH::BindGroup::Create(compositeLayout, compositeEntries);
+	}
+
+	void BloomCompositor::Composite(DH::CommandList& cmd, DH::Framebuffer& target, const float exposure, const float bloom,
+									const CompositeMode mode, const float opacity, const BloomShape& shape,
+									const sRef<DH::Framebuffer>& resolved)
+	{
+		const DH::BindGroup* shown = compositeGroup.get();
+		if (resolved != nullptr)
+		{
+			const auto found = std::find_if(resolvedGroups.begin(), resolvedGroups.end(), [&](const ResolvedGroup& g) { return g.image == resolved; });
+			ResolvedGroup& entry = found != resolvedGroups.end() ? *found : resolvedGroups[nextResolved];
+			if (found == resolvedGroups.end())
+			{
+				// (The image it was for may still be drawing)
+				if (entry.group != nullptr)
+					DH::GPUContext::Get()->WaitIdle();
+				entry = { resolved, CreateCompositeGroup(resolved) };
+				nextResolved = 1 - nextResolved;
+			}
+			shown = entry.group.get();
+		}
+
 		DH::RenderPassDesc pass;
 		pass.clearColour = glm::vec4(0.0f);
 		pass.depthLoadOp = DH::LoadOp::DontCare;
@@ -159,8 +198,12 @@ namespace SV
 		};
 		DH::Framebuffer* source = sceneTarget.get();
 		DH::BindGroup* sourceGroup = sceneGroup.get();
+		// (Not needed with no bloom and nothing to meter)
+		const bool blooms = bloom > 0.0f || (GetDisplaySettings().autoExposure && !forDisplay);
 		for (BloomLevel& level : bloomLevels)
 		{
+			if (!blooms)
+				break;
 			Pass(*level.result, *downsamplePipeline, *sourceGroup, 1.0f / glm::vec2((float)source->GetWidth(), (float)source->GetHeight()));
 			const glm::vec2 texel = 1.0f / glm::vec2((float)level.result->GetWidth(), (float)level.result->GetHeight());
 			for (int blur = 0; blur < BLUR_PASSES; blur++)
@@ -174,7 +217,7 @@ namespace SV
 
 		// Its brightness, metered for auto exposure (eased towards each frame's)
 		const DisplaySettings& display = GetDisplaySettings();
-		if (display.autoExposure)
+		if (display.autoExposure && !forDisplay)
 		{
 			const auto now = std::chrono::steady_clock::now();
 			const float elapsed = std::clamp(std::chrono::duration<float>(now - lastMetered).count(), 0.0f, 0.5f);
@@ -201,14 +244,14 @@ namespace SV
 		pass.depthLoadOp = DH::LoadOp::Clear;
 		cmd.BeginRenderPass(pass);
 		cmd.BindPipeline(*compositePipelines[(size_t)mode]);
-		cmd.BindGroup(0, *compositeGroup);
+		cmd.BindGroup(0, *shown);
 		glm::vec4 output = mode == CompositeMode::Blend ? glm::vec4(opacity, 1.0f, 0.0f, 0.0f)
-						   : mode == CompositeMode::Add ? glm::vec4(1.0f, opacity, 0.0f, 0.0f)
+						   : mode == CompositeMode::Add || mode == CompositeMode::Over ? glm::vec4(opacity, opacity, 0.0f, 0.0f)
 														: glm::vec4(1.0f, 1.0f, 0.0f, 0.0f);
-		output.z = (float)display.toneMap;
-		output.w = display.autoExposure ? 1.0f : 0.0f;
+		output.z = forDisplay ? (float)display.toneMap : -1.0f;
+		output.w = display.autoExposure && !forDisplay ? 1.0f : 0.0f;
 		cmd.PushConstants(CompositePushConstants{ glm::vec4(exposure, bloom, 1.0f / (float)target.GetWidth(), 1.0f / (float)target.GetHeight()), output,
-														glm::vec4(shape.weights, 0.0f), glm::vec4(shape.tint, 0.0f) });
+														glm::vec4(shape.weights, mode == CompositeMode::Over ? 1.0f : 0.0f), glm::vec4(shape.tint, 0.0f) });
 		cmd.Draw(3);
 		cmd.EndRenderPass();
 	}

@@ -133,6 +133,7 @@ namespace SV
 		Bool("display.batterySaver", &display.batterySaver);
 		Bool("display.idleThrottle", &display.idleThrottle);
 		Float("exposure", &exposure, 0.0f, 100.0f);
+		Float("sceneBloom", &sceneBloom, 0.0f, 1.0f);
 		Float("auroraBrightness", &auroraBrightness, 0.0f, 5.0f);
 		Bool("showGrid", &showGrid);
 		Bool("showLabels", &showLabels);

@@ -51,6 +51,7 @@ namespace SV
 		{
 			std::string name;
 			glm::dvec3 position{ 0.0 };
+			double radius = 0.0; // AU
 		};
 		[[nodiscard]] std::vector<Label> GetLabels() const;
 

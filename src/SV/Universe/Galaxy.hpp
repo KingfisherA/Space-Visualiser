@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -8,6 +9,7 @@
 
 #include "Dahlia/Utilities/Memory.h"
 #include "SV/Graphics/SceneContext.hpp"
+#include "SV/Graphics/TemporalAccumulator.hpp"
 
 namespace DH
 {
@@ -237,6 +239,8 @@ namespace SV
 		// for the Milky Way seen from inside it, where the camera hardly moves through the galaxy
 		bool cacheGlow = false;
 		glm::vec3 camera{ 0.0f };
+		// The frame's uniforms (as bound at set 0), to add up its frames over time (null not to)
+		const FrameUniforms* frame = nullptr;
 	};
 
 	// Draws the galaxy into a viewport framebuffer in three passes:
@@ -282,6 +286,7 @@ namespace SV
 		void UpdateExtinction(DH::CommandList& cmd, const std::vector<uint8_t>& key, const glm::vec3& camera);
 
 		SceneContext context;
+		TemporalAccumulator accumulator; // Of the glow
 
 		sRef<DH::GPUMesh> quadMesh;
 		sRef<DH::Buffer> starBuffer;
@@ -300,6 +305,7 @@ namespace SV
 
 		sRef<DH::Buffer> uniformBuffer;
 		sRef<DH::Texture3D> noiseTexture;
+		sRef<DH::Texture3D> detailTexture;
 		sRef<DH::Sampler> noiseSampler;
 		sRef<DH::BindGroupLayout> galaxyLayout;
 		sRef<DH::BindGroup> galaxyGroup;
@@ -309,6 +315,11 @@ namespace SV
 		sRef<DH::Framebuffer> starTarget;
 		sRef<DH::BindGroupLayout> compositeLayout;
 		sRef<DH::BindGroup> compositeGroup;
+		// The composite's group for a glow (the glow target, or the accumulator's images of it)
+		[[nodiscard]] sRef<DH::BindGroup> CreateCompositeGroup(const sRef<DH::Framebuffer>& glow) const;
+		std::array<sRef<DH::Framebuffer>, 2> resolvedImages;
+		std::array<sRef<DH::BindGroup>, 2> resolvedGroups;
+		sRef<DH::BindGroup> shownGroup;
 
 		sRef<DH::GraphicsPipeline> glowPipeline;
 		// The glow's map of the sky, the strips of it drawn, and what it was drawn for

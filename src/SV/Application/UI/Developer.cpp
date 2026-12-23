@@ -206,11 +206,40 @@ namespace SV
 		}
 		ImGui::Checkbox("Show labels (L)", &showLabels);
 
+		// The tidal disruption's story
+		if (p.tidalDisruption)
+		{
+			CompactObjectRenderer& renderer = GetCompactObjectRenderer();
+			const char* chapter = TIDAL_CHAPTERS.front().name;
+			for (const TidalChapter& c : TIDAL_CHAPTERS)
+			{
+				if (renderer.tidalSeconds >= c.start)
+					chapter = c.name;
+			}
+			ImGui::TextDisabled("%s", chapter);
+			float seconds = (float)renderer.tidalSeconds;
+			if (ImGui::SliderFloat("Moment", &seconds, 0.0f,
+								   (float)TIDAL_STORY_LENGTH - 0.01f, "%.1f s"))
+				renderer.tidalSeconds = seconds;
+			ImGui::SetItemTooltip(
+				"How far into the star's end: it is told in about a minute, over and "
+				"over, though it takes days to months. The star is larger, and its "
+				"debris returns sooner, than a real star's, so it fits in one view.");
+			ImGui::Checkbox("Hold this moment", &renderer.holdTidal);
+			ImGui::SliderFloat("Star's radius", &p.tidal.starRadius, 0.5f, 5.0f,
+							   "%.1f r_s");
+			ImGui::SliderFloat("Nearest approach", &p.tidal.pericentre, 8.0f, 25.0f,
+							   "%.1f r_s");
+		}
+
 		ImGui::SliderFloat("Brightness", &p.brightness, 0.05f, 20.0f, "%.2f",
 						   ImGuiSliderFlags_Logarithmic);
 		ImGui::SliderFloat("Bloom", &p.bloom, 0.0f, 2.0f);
 		ImGui::SetItemTooltip(
 			"The glow around the brightest light, as scattered in a camera's lens");
+		ImGui::SliderFloat("Lens flare", &p.lensFlare, 0.0f, 3.0f, "%.2f");
+		ImGui::SetItemTooltip("A streak across the view through the disc's bright "
+							  "middle, as an anamorphic lens draws it");
 		ImGui::SliderFloat("Bloom spread", &p.bloomSpread, 0.0f, 1.0f);
 		ImGui::SetItemTooltip(
 			"0 keeps the glow tight around the light, 1 spreads it into a wide halo");

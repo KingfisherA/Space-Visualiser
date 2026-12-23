@@ -276,5 +276,5 @@ void main()
         light = Coma(origin, direction, limit, jitter);
     else
         light = uComet.colour.rgb * (1.0 - exp(-uComet.colour.a * Tail(origin, direction, limit, jitter, part == PART_DUST_TAIL)));
-    fragColour = DitherDisplay(vec4(light, 0.0));
+    fragColour = DisplayToScene(vec4(light, 0.0));
 }

@@ -14,5 +14,5 @@ const float TRAIL_END = 0.15;
 void main()
 {
     float trail = mix(1.0, TRAIL_END, vAlong);
-    fragColour = vec4(uOrbit.colour.rgb, uOrbit.majorAxis.w * trail);
+    fragColour = BlendedToScene(vec4(uOrbit.colour.rgb, uOrbit.majorAxis.w * trail));
 }

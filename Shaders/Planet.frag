@@ -35,11 +35,6 @@ layout(location = 2) in vec2 vTexCoord;
 // of what is behind them they hide
 layout(location = 0) out vec4 pixColour;
 
-float ApproximateLuminance(vec3 colour)
-{
-    return 0.2126 * colour.r + 0.7152 * colour.g + 0.0722 * colour.b;
-}
-
 // Distance along the ray to its first intersection with a sphere at the origin, if it hits it in
 // front of the origin
 bool IntersectSphere(vec3 origin, vec3 direction, float radius, out float distance)
@@ -49,95 +44,6 @@ bool IntersectSphere(vec3 origin, vec3 direction, float radius, out float distan
     float discriminant = b * b - c;
     distance = -b - sqrt(max(discriminant, 0.0));
     return discriminant >= 0.0 && distance > 0.0;
-}
-
-void SpecularPhong(float specReflectivity, vec3 unitNormal, vec3 unitToCameraVector, vec3 unitSunVector,
-                   vec3 lightColour, float shineDamper, inout vec3 surfaceMapColour)
-{
-    if (specReflectivity > 0.0)
-    {
-        vec3 reflectedLightVector = reflect(-unitSunVector, unitNormal);
-        float specularFactor = max(dot(reflectedLightVector, unitToCameraVector), 0.0);
-        surfaceMapColour += pow(specularFactor, shineDamper) * specReflectivity * lightColour;
-    }
-}
-
-// Earth: the original stylised shading, where the surface takes its brightness from the sky.
-// Positions are in the atmosphere's sphere space (km). The maps are sampled at uv (the surface
-// point's longitude and latitude), with the derivatives uvDx and uvDy.
-vec4 ShadeEarthLike(vec3 camera, vec3 viewRay, vec3 skyPoint, vec3 sunDirection, vec3 toCamera, int flags, vec3 eclipse,
-                    vec2 uv, vec2 uvDx, vec2 uvDy)
-{
-    AtmosphereParameters atmosphere = ATMOSPHERE;
-    float externalAtmoIntensity = uPlanet.axes[0].w;
-    vec3 unitNormal = normalize(vNormal);
-
-    vec3 transmittance;
-    vec3 radiance = ToneMap(GetSkyRadianceNew(atmosphere, transmittanceTexture, scatteringTexture, scatteringTexture,
-                                              camera, viewRay, skyPoint, sunDirection, transmittance));
-    float alpha = exp(ApproximateLuminance(radiance)) - 1.0;
-    vec3 nightColour = vec3(0.0);
-
-    float groundDistance;
-    if (IntersectSphere(camera, viewRay, atmosphere.bottom_radius, groundDistance))
-    {
-        vec2 offsetCoords = uv;
-        vec3 surfaceMapColour = textureGrad(uDiffuseMap, offsetCoords, uvDx, uvDy).rgb * 0.5;
-
-        if ((flags & PLANET_HAS_SPECULAR) != 0)
-        {
-            const float damper = 80.0;
-            float specReflectivity = textureGrad(uSpecularMap, offsetCoords, uvDx, uvDy).r * 8.0;
-            SpecularPhong(specReflectivity, unitNormal, toCamera, sunDirection, vec3(0.1), damper, surfaceMapColour);
-        }
-
-        float dotResult = dot(unitNormal, sunDirection);
-        vec3 diffuseColour = dotResult * vec3(1.3);
-        // What reflects the aurorae's light at night: the ground, or the clouds over it
-        vec3 reflectance = surfaceMapColour;
-
-        if ((flags & PLANET_HAS_CLOUDS) != 0)
-        {
-            // The clouds drift slowly eastwards over the surface
-            vec2 cloudTexCoords = uv - vec2(uFrame.times.z, 0.0);
-
-            const float shadowOffset = 0.015;
-            const float shadowDarkness = 0.02;
-            vec4 cloudsMapColour = textureGrad(uCloudsMap, cloudTexCoords, uvDx, uvDy);
-            float cloudShadowOffset = -((1.0 - dotResult) * shadowOffset);
-
-            vec4 cloudsShadowColour = textureGrad(uCloudsMap, cloudTexCoords + vec2(cloudShadowOffset), uvDx, uvDy);
-            // Cloud shadows
-            surfaceMapColour *= max(1.0 - cloudsShadowColour.r, shadowDarkness);
-            // Clouds
-            surfaceMapColour *= 1.0 - cloudsMapColour.r;
-            surfaceMapColour += cloudsMapColour.rgb * cloudsMapColour.r * diffuseColour;
-            reflectance = mix(reflectance, cloudsMapColour.rgb, cloudsMapColour.r);
-        }
-
-        float luminance = clamp(abs(ApproximateLuminance(radiance)), 0.0, 1.0);
-        surfaceMapColour *= luminance;
-
-        radiance = radiance * externalAtmoIntensity + surfaceMapColour;
-
-        if ((flags & PLANET_HAS_NIGHT) != 0)
-        {
-            const float spreadFactor = 6.0;
-            const float offsetFactor = 0.13;
-            float invLuminance = smoothstep(0.0, 1.0, max(1.0 - (dotResult + offsetFactor) * spreadFactor, 0.0));
-            nightColour = textureGrad(uNightMap, offsetCoords, uvDx, uvDy).rgb * invLuminance;
-        }
-
-        // The aurorae's glow on the night side below them
-        vec3 auroraGround = AuroraGroundLight(normalize(camera + viewRay * groundDistance), sunDirection);
-        if (any(greaterThan(auroraGround, vec3(0.0))))
-            nightColour += ToneMap(auroraGround * reflectance);
-
-        alpha = 1.0;
-    }
-
-    // A moon's shadow darkens the sky and the surface, but not the city lights
-    return vec4(radiance * eclipse + nightColour, alpha);
 }
 
 // The diffuse map's display colour at uv, filtered over the pixel's footprint (whose sides on the
@@ -183,14 +89,30 @@ vec3 ReliefNormal(vec3 normal, vec3 direction, vec2 uv, vec2 uvDx, vec2 uvDy)
     return normalize(local.x * east + local.y * north + local.z * normal);
 }
 
-// Banded cloud tops: fine streaks drawn out along the zonal winds, finer than the diffuse map
-// (whose texels are a few hundred km across), as Cassini's close views of Jupiter and Saturn show.
-// Returns a factor on the albedo, 1 on average. `uv` is the map coordinate (turning with the
-// planet), `texelsPerPixel` the map's magnification, and `time` slowly evolves the streaks.
+// Map coordinates of a direction from the planet's centre
+vec2 MapCoordinates(vec3 direction)
+{
+    return vec2((atan(direction.x, direction.z) + PI) / (2.0 * PI), acos(clamp(direction.y, -1.0, 1.0)) / PI);
+}
+
+// The point of a map's coordinates, its longitude sheared by `shear`
+vec3 MapDirection(vec2 uv, float shear)
+{
+    float longitude = uv.x * 2.0 * PI - PI + shear;
+    float latitude = 0.5 * PI - uv.y * PI;
+    return vec3(cos(latitude) * sin(longitude), sin(latitude), cos(latitude) * cos(longitude));
+}
+
+// Banded cloud tops: fine streaks drawn out along the zonal winds and rolled up into eddies where the
+// winds shear, finer than the diffuse map (whose texels are a hundred km or more across), as Juno's and
+// Cassini's close views of Jupiter and Saturn show. Returns a factor on the albedo, 1 on average. `uv`
+// is the map coordinate (turning with the planet), `texelsPerPixel` the map's magnification, and
+// `time` slowly evolves the streaks.
 float CloudStreaks(vec2 uv, float texelsPerPixel, float mapWidth, float time)
 {
-    const float STRENGTH = 0.07;  // Of the albedo
-    const float STRETCH = 7.0;    // Streaks are this many times longer than they are wide
+    const float STRENGTH = 0.11;  // Of the albedo
+    const float STRETCH = 4.5;    // Streaks are this many times longer than they are wide
+    const float CURL = 1.1;       // How far the eddies fold them (of their own size)
     const int OCTAVES = 4;
 
     // Only where the map is magnified, so the planet looks as before from further away
@@ -199,32 +121,117 @@ float CloudStreaks(vec2 uv, float texelsPerPixel, float mapWidth, float time)
         return 1.0;
 
     // The direction in the map's frame, sheared in longitude by the alternating jets
-    float longitude = uv.x * 2.0 * PI - PI;
     float latitude = 0.5 * PI - uv.y * PI;
-    longitude += 0.12 * sin(latitude * 13.0) + 0.05 * sin(latitude * 31.0 + 1.3);
-    vec3 direction = vec3(cos(latitude) * sin(longitude), sin(latitude), cos(latitude) * cos(longitude));
-    vec3 stretched = vec3(direction.x, direction.y * STRETCH, direction.z);
+    vec3 direction = MapDirection(uv, 0.12 * sin(latitude * 13.0) + 0.05 * sin(latitude * 31.0 + 1.3));
 
     // A pixel, in radians on the sphere; the first octave's streaks are about two texels across
     float pixelAngle = texelsPerPixel * 2.0 * PI / mapWidth;
     float frequency = mapWidth / (4.0 * PI) / STRETCH;
+    // Eddies: strongest between the jets, where the winds shear
+    float shear = 0.35 + 0.65 * abs(cos(latitude * 13.0));
+    vec3 eddy = vec3(snoise(vec4(direction * frequency * 0.6, time * 0.01)), snoise(vec4(direction * frequency * 0.6 + 19.0, time * 0.01)),
+                     snoise(vec4(direction * frequency * 0.6 + 43.0, time * 0.01)));
+    vec3 folded = direction + eddy * (CURL * shear / frequency);
+    vec3 stretched = vec3(folded.x, folded.y * STRETCH, folded.z);
     float amplitude = 0.5;
     float streaks = 0.0;
     for (int i = 0; i < OCTAVES; i++)
     {
         float resolved = 1.0 - smoothstep(0.3, 0.8, frequency * STRETCH * pixelAngle);
-        streaks += snoise(vec4(stretched * frequency, time * 0.02 + float(i) * 5.3)) * amplitude * resolved;
+        // (Each folded by the one before, so they curl over one another)
+        float n = snoise(vec4(stretched * frequency, time * 0.02 + float(i) * 5.3));
+        streaks += n * amplitude * resolved;
+        stretched += eddy.zxy * (0.4 * n / frequency);
         frequency *= 2.0;
         amplitude *= 0.55;
     }
     return 1.0 + STRENGTH * magnified * streaks;
 }
 
+// The faint bands and bright, high clouds of planets whose maps show little (Venus, Uranus and
+// Neptune): a factor on the albedo, about 1 on average
+float SoftBands(vec2 uv, float bands, float wisps, float pixelAngle, float time)
+{
+    float latitude = 0.5 * PI - uv.y * PI;
+    vec3 direction = MapDirection(uv, 0.25 * sin(latitude * 5.0));
+    float warp = snoise(vec4(direction * vec3(1.5, 3.0, 1.5), time * 0.004));
+    float wave = 0.5 * sin(latitude * 9.0 + 0.9 * warp) + 0.3 * sin(latitude * 21.0 + 1.7 * warp + 2.0);
+    float streaks = 0.6 * snoise(vec4(direction * vec3(3.0, 22.0, 3.0) + 0.4 * warp, 7.0)) +
+                    0.4 * snoise(vec4(direction * vec3(8.0, 60.0, 8.0) + 0.8 * warp, 11.0)) * (1.0 - smoothstep(0.2, 0.6, 60.0 * pixelAngle));
+    float result = 1.0 + bands * (wave + 0.7 * streaks);
+    if (wisps > 0.0)
+    {
+        // Drawn out along the winds, in a few belts
+        float belts = exp(-pow((abs(latitude) - 0.55) / 0.16, 2.0)) + 0.4 * exp(-pow((latitude + 1.1) / 0.1, 2.0));
+        float cloud = snoise(vec4(direction * vec3(2.5, 14.0, 2.5) + 0.5 * warp, 23.0 + time * 0.003)) +
+                      0.4 * snoise(vec4(direction * vec3(9.0, 50.0, 9.0) + warp, 31.0));
+        result += wisps * belts * smoothstep(0.35, 1.05, cloud);
+    }
+    return result;
+}
+
+// Rocky ground finer than its maps: how high it is (about -1 to 1) at a direction from the centre
+float FineGround(vec3 direction, float frequency, float pixelAngle)
+{
+    float height = 0.0, amplitude = 0.6;
+    for (int i = 0; i < 3; i++)
+    {
+        float resolved = 1.0 - smoothstep(0.2, 0.6, frequency * pixelAngle);
+        float n = snoise(vec4(direction * frequency, 3.7 * float(i)));
+        height += amplitude * resolved * (i == 0 ? n : 1.0 - 2.0 * abs(n));
+        frequency *= 2.3;
+        amplitude *= 0.5;
+    }
+    return height;
+}
+
+// Earth's clouds
+const float CLOUD_HEIGHT = 0.0032;     // Equatorial radii (higher than they are, so their shadows show)
+const float CLOUD_SHADOW = 0.75;       // The share of sunlight the thickest take
+const float CLOUD_ALBEDO = 0.85;
+const float CLOUD_RELIEF = 2.2;        // How strongly their sides are lit and shaded
+// The sea: how rough the wind makes it (the glint's width), and its reflectance looking straight down
+const float SEA_ROUGHNESS = 0.24;
+const float SEA_REFLECTANCE = 0.02;
+// City lights: their colour, and how bright they show (on the display, whatever the exposure)
+const vec3 CITY_LIGHTS = vec3(1.0, 0.66, 0.32);
+const float CITY_BRIGHTNESS = 1.2;
+
+// How thick the clouds are over a point (0 to 1), with finer structure than their map's where it is
+// magnified (`magnified`, 0 to 1)
+float CloudCover(vec3 direction, vec2 uvDx, vec2 uvDy, float magnified, float pixelAngle)
+{
+    // They drift slowly eastwards over the surface
+    vec2 uv = MapCoordinates(direction) - vec2(uFrame.times.z, 0.0);
+    float cover = textureGrad(uCloudsMap, uv, uvDx, uvDy).r;
+    if (magnified > 0.0 && cover > 0.01)
+    {
+        vec3 inMap = MapDirection(uv, 0.0);
+        float detail = 0.0, amplitude = 0.55, frequency = 170.0;
+        for (int i = 0; i < 3; i++)
+        {
+            detail += amplitude * snoise(vec4(inMap * frequency + 3.0 * detail, float(i) * 9.0)) * (1.0 - smoothstep(0.2, 0.6, frequency * pixelAngle));
+            frequency *= 2.4;
+            amplitude *= 0.55;
+        }
+        // (Most at their edges)
+        cover = clamp(cover + magnified * detail * 1.1 * cover * (1.15 - cover), 0.0, 1.0);
+    }
+    return cover;
+}
+
+// The share of the air's own light drawn in front of the ground: thinner than it is, so that the
+// ground's colours show through
+const float AIR_CLARITY = 0.36;
+
+// How steep the ground finer than the relief map is drawn
+const float FINE_RELIEF = 0.5;
+
 // The fraction of the drawn disc the body covers: below 1 when a body smaller than a pixel is drawn
 // inflated (see PlanetRenderer::Render)
 float coverage = 1.0;
 // The aurorae's light along the view ray, added over the planet (they glow, hiding nothing), and
-// whether it is already in the planet's light (added before tone mapping)
+// whether it is already in the planet's light (added before its exposure)
 vec3 auroraLight = vec3(0.0);
 bool auroraInRadiance = false;
 
@@ -233,6 +240,7 @@ void ShadePlanet()
     AtmosphereParameters atmosphere = ATMOSPHERE;
     int flags = int(uPlanet.axes[1].w + 0.5);
     float polarRatio = uPlanetUniforms.shape.x;
+    float brightnessFilter = uPlanetUniforms.mesh.z;
 
     // Planet space: centred on the planet, y along its axis, in equatorial radii
     mat3 toPlanet = transpose(GetPlanetRotation());
@@ -289,11 +297,6 @@ void ShadePlanet()
     vec3 viewRayS = normalize(skyPointS - cameraS);
     vec3 sunDirectionS = normalize(ToSphereSpace(toSun, polarRatio));
 
-    // Eclipses: the sunlight reaching the point below this one on the surface, past the moons and
-    // planets that can cast shadows here
-    vec3 surfaceBelow = normalize(ToSphereSpace(skyPoint, polarRatio));
-    vec3 eclipse = SunVisibility(centre + GetPlanetRotation() * FromSphereSpace(surfaceBelow, polarRatio) * unitsPerRadius, centre);
-
     // The surface point the view ray reaches (or, for rays that miss, the nearest point to it)
     float groundDistance;
     bool hitsGround = IntersectSphere(cameraS, viewRayS, atmosphere.bottom_radius, groundDistance);
@@ -327,14 +330,6 @@ void ShadePlanet()
     float ringRadius = length(ringPoint.xz);
     float ringRadiusWidth = fwidth(ringRadius);
 
-    if ((flags & PLANET_LIT_SURFACE) == 0)
-    {
-        vec4 colour = ShadeEarthLike(cameraS, viewRayS, skyPointS, sunDirectionS, normalize(camera - skyPoint), flags, eclipse,
-                                     uv, uvDx, uvDy);
-        float alpha = clamp(colour.a, 0.0, 1.0);
-        pixColour = vec4(colour.rgb * alpha, alpha); // Premultiplied
-        return;
-    }
     // From here the aurorae's light is added to the planet's before tone mapping
     auroraInRadiance = true;
 
@@ -379,8 +374,8 @@ void ShadePlanet()
         // The air adds its light and hides what is behind it by its opacity along the ray (faint
         // glows stay visible, unlike with an opacity derived from their brightness)
         float opacity = 1.0 - dot(transmittance, vec3(1.0 / 3.0));
-        radiance += auroraLight;
-        skyColour = vec4(ToneMap(ringLight.rgb + (1.0 - ringLight.a) * radiance),
+        radiance = radiance * brightnessFilter + auroraLight;
+        skyColour = vec4(Exposed(ringLight.rgb + (1.0 - ringLight.a) * radiance),
                          1.0 - (1.0 - ringLight.a) * (1.0 - opacity));
     }
 
@@ -400,14 +395,32 @@ void ShadePlanet()
         // little past the terminator (peaks catching the last light), fading out as the Sun sets
         // for the spheroid as a whole.
         vec3 litNormal = normal;
+        float fineAlbedo = 1.0;
+        // How far away the point is (equatorial radii), for how fine a detail a pixel shows on it
+        float viewDistance = length(camera - ground);
         if ((flags & PLANET_HAS_NORMAL) != 0)
         {
             litNormal = ReliefNormal(normal, groundDirection, uv, uvDx, uvDy);
+            // Finer ground than the map's, where it is magnified (not Earth's, most of it sea)
+            vec2 reliefSize = vec2(textureSize(uNormalMap, 0));
+            float reliefMagnified = 1.0 - smoothstep(0.35, 0.9, max(length(uvDx * reliefSize), length(uvDy * reliefSize)));
+            if (reliefMagnified > 0.0 && (flags & PLANET_HAS_CLOUDS) == 0)
+            {
+                float frequency = reliefSize.x / 9.0;
+                float step = 0.35 / frequency;
+                vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0), groundDirection) + vec3(1e-6, 0.0, 0.0));
+                vec3 north = cross(groundDirection, east);
+                float here = FineGround(groundDirection, frequency, pixelAngle * viewDistance);
+                float slopeEast = FineGround(normalize(groundDirection + east * step), frequency, pixelAngle * viewDistance) - here;
+                float slopeNorth = FineGround(normalize(groundDirection + north * step), frequency, pixelAngle * viewDistance) - here;
+                litNormal = normalize(litNormal - FINE_RELIEF * reliefMagnified * (slopeEast * east + slopeNorth * north));
+                fineAlbedo = 1.0 + 0.1 * reliefMagnified * here;
+            }
             litNormal = normalize(mix(normal, litNormal, smoothstep(-0.1, 0.05, dot(normal, toSun))));
         }
-        vec3 sunlight = atmosphere.solar_irradiance *
-                        GetTransmittanceToSun(atmosphere, transmittanceTexture, r, dot(groundS, sunDirectionS) / r) *
-                        max(dot(litNormal, toSun), 0.0) * shadow;
+        vec3 beam = atmosphere.solar_irradiance *
+                    GetTransmittanceToSun(atmosphere, transmittanceTexture, r, dot(groundS, sunDirectionS) / r) * shadow;
+        vec3 sunlight = beam * max(dot(litNormal, toSun), 0.0);
         vec3 ringshine = vec3(0.0);
         if ((flags & PLANET_HAS_RINGS) != 0)
         {
@@ -417,28 +430,91 @@ void ShadePlanet()
 
         // The diffuse map is a display image normalised to its brightest point: scale it to the
         // planet's reflectance
-        vec3 albedo = pow(SampleDiffuse(uv, uvDx, uvDy), vec3(2.2)) * uPlanet.axes[0].w;
+        vec3 albedo = pow(SampleDiffuse(uv, uvDx, uvDy), vec3(2.2)) * uPlanet.axes[0].w * fineAlbedo;
         if ((flags & PLANET_BANDED_CLOUDS) != 0)
         {
             vec2 mapSize = vec2(textureSize(uDiffuseMap, 0));
             float texelsPerPixel = max(length(uvDx * mapSize), length(uvDy * mapSize));
             albedo *= CloudStreaks(uv, texelsPerPixel, mapSize.x, uFrame.times.x);
         }
+        if (uPlanetUniforms.shape.w > 0.0 || uPlanetUniforms.mesh.y > 0.0)
+            albedo *= SoftBands(uv, uPlanetUniforms.shape.w, uPlanetUniforms.mesh.y, pixelAngle * viewDistance, uFrame.times.x);
         vec3 surface = albedo / PI * (sunlight + ringshine);
-        vec3 radiance = surface * viewTransmittance + inScattered * shadow + auroraLight;
-        groundColour = vec4(ToneMap(ringLight.rgb + (1.0 - ringLight.a) * radiance), 1.0);
+        vec3 cityLights = vec3(0.0);
+        if ((flags & PLANET_HAS_CLOUDS) != 0)
+        {
+            // Earth: its sea, its clouds and their shadows, and its city lights
+            float mu = dot(normal, toSun);
+            vec2 cloudSize = vec2(textureSize(uCloudsMap, 0));
+            float magnified = 1.0 - smoothstep(0.4, 1.0, max(length(uvDx * cloudSize), length(uvDy * cloudSize)));
+            float fine = pixelAngle * viewDistance;
+            float cover = CloudCover(groundDirection, uvDx, uvDy, magnified, fine);
+            // Across the ground towards the Sun: where the clouds shading this point are, and which way
+            // the clouds' lit sides face
+            vec3 across = toSun - normal * mu;
+            float acrossLength = length(across);
+            across /= max(acrossLength, 1e-4);
+            float reach = CLOUD_HEIGHT * acrossLength / max(mu, 0.12);
+            float shading = CloudCover(normalize(groundDirection + across * reach), uvDx, uvDy, 0.0, fine);
+            float daylight = smoothstep(-0.02, 0.1, mu);
+            vec3 underClouds = vec3(1.0 - CLOUD_SHADOW * shading * daylight);
+            // Skylight: the blue of the sky, on the ground and the clouds alike
+            vec3 skylight = atmosphere.solar_irradiance * shadow * vec3(0.045, 0.07, 0.11) * smoothstep(-0.12, 0.35, mu);
+            surface = albedo / PI * (sunlight * underClouds + skylight);
+            if ((flags & PLANET_HAS_SPECULAR) != 0)
+            {
+                // The Sun's glint on the waves (GGX), the wider the rougher they are, and stronger at
+                // a glancing angle (Schlick)
+                float water = textureGrad(uSpecularMap, uv, uvDx, uvDy).r;
+                vec3 toCamera = normalize(camera - ground);
+                vec3 halfway = normalize(toCamera + toSun);
+                float nh = max(dot(normal, halfway), 0.0), nv = max(dot(normal, toCamera), 0.05);
+                float a2 = SEA_ROUGHNESS * SEA_ROUGHNESS * SEA_ROUGHNESS * SEA_ROUGHNESS;
+                a2 = max(a2, 0.004);
+                float d = nh * nh * (a2 - 1.0) + 1.0;
+                float fresnel = SEA_REFLECTANCE + (1.0 - SEA_REFLECTANCE) * pow(1.0 - max(dot(halfway, toCamera), 0.0), 5.0);
+                float glint = a2 / (PI * d * d) * fresnel / (4.0 * max(nv, 0.2));
+                surface += water * underClouds * beam * smoothstep(0.0, 0.15, mu) * min(glint, 1.2);
+            }
+            // The clouds, their sides towards the Sun bright and the others shaded, the more so the lower it is
+            float towards = CloudCover(normalize(groundDirection + across * max(1.2 * CLOUD_HEIGHT, 1.5 * fine)), uvDx, uvDy, 0.0, fine);
+            // (Compared on their map: their finer structure is shaded by how thick it is)
+            float mapped = magnified > 0.0 ? CloudCover(groundDirection, uvDx, uvDy, 0.0, fine) : cover;
+            float relief = clamp(1.0 + CLOUD_RELIEF * (mapped - towards) * smoothstep(0.0, 0.6, acrossLength) + 0.5 * (cover - mapped), 0.35, 1.5);
+            // (High up, they catch the last light a little after the ground has lost it)
+            vec3 onClouds = beam * smoothstep(-0.06, 0.25, mu + 0.03) * max(mu, 0.06) * relief;
+            vec3 clouds = CLOUD_ALBEDO / PI * (onClouds + skylight);
+            float opacity = smoothstep(0.02, 0.95, cover);
+            surface = mix(surface, clouds, opacity);
+            if ((flags & PLANET_HAS_NIGHT) != 0)
+            {
+                // City lights, seen through thin cloud, and glowing in what is over them
+                float night = 1.0 - smoothstep(-0.16, 0.02, mu);
+                float lights = textureGrad(uNightMap, uv, uvDx, uvDy).r;
+                float glow = textureGrad(uNightMap, uv, uvDx * 3.0 + vec2(0.0008, 0.0), uvDy * 3.0 + vec2(0.0, 0.0008)).r;
+                float seen = lights * (1.0 - 0.85 * opacity) + glow * (0.07 + 0.5 * opacity);
+                cityLights = night * CITY_BRIGHTNESS / uFrame.display.x * seen * mix(CITY_LIGHTS, vec3(1.0, 0.9, 0.75), lights * lights);
+            }
+            // The aurorae's glow on what is below them
+            vec3 reflectance = mix(albedo, vec3(CLOUD_ALBEDO), opacity);
+            surface += AuroraGroundLight(groundDirection, toSun) * reflectance;
+        }
+        // (As through a filter for planets too bright for the exposure the rest are seen at; what
+        // glows by itself is not dimmed)
+        vec3 radiance = (surface * viewTransmittance + AIR_CLARITY * inScattered * shadow) * brightnessFilter + cityLights * viewTransmittance + auroraLight;
+        groundColour = vec4(Exposed(ringLight.rgb + (1.0 - ringLight.a) * radiance), 1.0);
     }
 
-    // (Premultiplied: coverage is mixed in display colour, as the target blends it)
+    // (Premultiplied)
     pixColour = mix(skyColour, groundColour, groundCover);
 }
 
 void main()
 {
     ShadePlanet();
-    // Otherwise the aurorae are screened over the display colour (Earth's stylised shading, or the
-    // sky past the atmosphere), brightening it without clipping
+    // Otherwise (past the atmosphere) there are only the aurorae
     if (!auroraInRadiance && any(greaterThan(auroraLight, vec3(0.0))))
-        pixColour.rgb += ToneMap(auroraLight) * max(vec3(1.0) - pixColour.rgb, 0.0);
-    pixColour = DitherDisplay(pixColour * coverage); // Premultiplied
+        pixColour.rgb += Exposed(auroraLight);
+    // Premultiplied (and as dim on the display as the share of the disc it covers)
+    pixColour = vec4(DimmedOnDisplay(pixColour.rgb, coverage), pixColour.a * coverage);
 }

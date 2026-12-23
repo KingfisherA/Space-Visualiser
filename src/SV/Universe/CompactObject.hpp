@@ -10,6 +10,8 @@
 #include "Dahlia/Utilities/Memory.h"
 #include "SV/Graphics/BloomCompositor.hpp"
 #include "SV/Graphics/SceneContext.hpp"
+#include "SV/Graphics/TemporalAccumulator.hpp"
+#include "TidalDisruption.hpp"
 
 namespace DH
 {
@@ -37,8 +39,8 @@ namespace SV
 
 	// Up to this many companion stars are drawn (MAX_COMPANIONS in Shaders/CompactObject.frag)
 	constexpr size_t MAX_COMPANION_STARS = 3;
-	// The points along the stream of gas from a donor star to the disc (STREAM_POINTS there)
-	constexpr size_t STREAM_POINTS = 24;
+	// The points along the stream of gas from a donor star to the disc (of STREAM_POINTS)
+	constexpr size_t DONOR_STREAM_POINTS = 24;
 
 	// A star orbiting the black hole or neutron star. The companions form a hierarchy: the first
 	// orbits the compact object, and each later one orbits the centre of mass of the compact object
@@ -195,6 +197,12 @@ namespace SV
 		bool showCorona = false;
 		float coronaBrightness = 1.0f;
 		float coronaSize = 4.0f;
+		// A star torn apart by a black hole's tide (TidalDisruption.hpp), told over and over: its debris
+		// is drawn with the stream's look, and feeds the disc, jets and corona, which grow and fade
+		bool tidalDisruption = false;
+		TidalParameters tidal;
+		// A lens flare: a streak across the view through the disc's bright middle (0 for none)
+		float lensFlare = 0.0f;
 
 		// The sky behind: sharp stars over the Milky Way, its dust and nebulae, and distant galaxies
 		float starFieldBrightness = 1.0f;
@@ -233,6 +241,8 @@ namespace SV
 		NeutronStarHighMassBinary, // Feeding on a blue giant's wind and overflow (like Centaurus X-3)
 		BinaryPulsar,           // A millisecond pulsar with the white dwarf that spun it up
 		TriplePulsar,           // PSR J0337+1715: a millisecond pulsar with two white dwarfs
+		// Black holes again (last, so the others keep their numbers)
+		BlackHoleTidalDisruption, // Tearing a star apart
 		Count
 	};
 
@@ -246,7 +256,7 @@ namespace SV
 	};
 
 	[[nodiscard]] const CompactSystemPreset& GetCompactSystemPreset(CompactSystemType type);
-	[[nodiscard]] inline bool IsBlackHoleSystem(const CompactSystemType type) { return type <= CompactSystemType::BlackHoleTriple; }
+	[[nodiscard]] inline bool IsBlackHoleSystem(const CompactSystemType type) { return type <= CompactSystemType::BlackHoleTriple || type == CompactSystemType::BlackHoleTidalDisruption; }
 
 	// Where each companion is (Schwarzschild radii, from the compact object) at a time into their
 	// orbits (in the time light takes to cross one)
@@ -300,6 +310,8 @@ namespace SV
 		glm::vec3 centre{ 0.0f };
 		// The angle one pixel of the viewport subtends (radians)
 		float pixelAngle = 1e-3f;
+		// The frame's uniforms (as bound at set 0), to add up its frames over time (null not to)
+		const FrameUniforms* frame = nullptr;
 	};
 
 	// Draws a black hole or a neutron star into a viewport framebuffer. A full screen pass follows
@@ -316,13 +328,17 @@ namespace SV
 		// deltaTime real seconds
 		void Update(double deltaTime);
 		// The companions' orbits start again (as they do when a system is shown)
-		void ResetOrbits() { orbitTime = 0.0; }
+		void ResetOrbits() { orbitTime = 0.0; tidalSeconds = 0.0; }
 		// Where each companion is now (Schwarzschild radii, from the compact object)
 		[[nodiscard]] std::vector<glm::vec3> GetCompanionPositions() const;
 
 		// Outside a render pass; ends with `target` rendered. Uses the frame uniforms (set 0) for
 		// the camera.
 		void Render(DH::CommandList& cmd, DH::Framebuffer& target, const CompactObjectView& view);
+
+		// The tidal disruption's story: how far into it (seconds, of TIDAL_STORY_LENGTH), and whether it is held there
+		double tidalSeconds = 0.0;
+		bool holdTidal = false;
 
 		CompactObjectParameters parameters;
 		// How it is composited into the target (over the universe, as a close-up)
@@ -332,6 +348,7 @@ namespace SV
 	private:
 		SceneContext context;
 		BloomCompositor compositor;
+		TemporalAccumulator accumulator;
 		sRef<SkyMap> skyMap;
 		double time = 0.0;
 		double spinAngle = 0.0;
@@ -349,7 +366,7 @@ namespace SV
 			float backRadius = 0.0f;    // From the donor's centre to its back (separations)
 			// The stream, from L1 (x towards the donor, y along the orbit, from the compact object,
 			// in separations)
-			std::array<glm::vec2, STREAM_POINTS> stream{};
+			std::array<glm::vec2, DONOR_STREAM_POINTS> stream{};
 		};
 		RocheGeometry roche;
 		void UpdateRocheGeometry();

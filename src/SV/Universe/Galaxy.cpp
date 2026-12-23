@@ -51,6 +51,7 @@ namespace SV
 			glm::vec4 spurShape;
 			glm::vec4 warp;
 			glm::vec4 noise;
+			glm::vec4 jitter; // TemporalAccumulator::Begin's
 			std::array<glm::vec4, MAX_COMPANIONS> companionCentre;
 			std::array<glm::vec4, MAX_COMPANIONS> companionStretch;
 			std::array<glm::vec4, MAX_COMPANIONS> companionColour;
@@ -59,7 +60,7 @@ namespace SV
 		// Mirrors CompositePushConstants in Shaders/GalaxyComposite.frag
 		struct CompositePushConstants
 		{
-			glm::vec4 params; // x = exposure, y = 1 to add to an HDR target, z = tone map operator
+			glm::vec4 params; // x = exposure, y = 1 to add to the target
 		};
 
 		// One star, as GalaxyStars.vert reads it (per instance)
@@ -71,6 +72,14 @@ namespace SV
 		static_assert(sizeof(GalaxyStar) == 32);
 
 		constexpr float PI = std::numbers::pi_v<float>;
+
+		// A colour (of luminance 1) made more vivid, as photographs of galaxies are processed to be: their
+		// warm middles and blue arms are only faintly coloured to the eye
+		glm::vec3 Vivid(const glm::vec3& colour, const float saturation)
+		{
+			const glm::vec3 vivid = glm::pow(glm::max(colour, glm::vec3(1e-4f)), glm::vec3(saturation));
+			return vivid / std::max(glm::dot(vivid, glm::vec3(0.2126f, 0.7152f, 0.0722f)), 1e-4f);
+		}
 
 		// The glow is smooth, so it is raymarched at this fraction of the viewport's resolution
 		constexpr float GLOW_RESOLUTION = 0.5f;
@@ -341,7 +350,8 @@ namespace SV
 
 	GalaxyRenderer::GalaxyRenderer(const SceneContext& contextIn, const GalaxyParameters& parametersIn) :
 		parameters(parametersIn),
-		context(contextIn)
+		context(contextIn),
+		accumulator(contextIn)
 	{
 		quadMesh = DH::GPUMesh::Create(DH::Geometry::CreateQuad());
 
@@ -354,10 +364,13 @@ namespace SV
 		// Set 1 of the glow and star shaders: the galaxy's parameters and the noise
 		galaxyLayout = DH::BindGroupLayout::Create({
 			{ 0, DH::ShaderResourceType::UniformBuffer, DH::ShaderStage::AllGraphics },
-			{ 1, DH::ShaderResourceType::CombinedTextureSampler3D, DH::ShaderStage::AllGraphics } });
+			{ 1, DH::ShaderResourceType::CombinedTextureSampler3D, DH::ShaderStage::AllGraphics },
+			{ 2, DH::ShaderResourceType::CombinedTextureSampler3D, DH::ShaderStage::AllGraphics } });
+		detailTexture = GetDetailNoiseVolume();
 		galaxyGroup = DH::BindGroup::Create(galaxyLayout, {
 			DH::BindGroupEntry::UniformBuffer(0, uniformBuffer),
-			DH::BindGroupEntry::TextureSampler(1, noiseTexture, noiseSampler) });
+			DH::BindGroupEntry::TextureSampler(1, noiseTexture, noiseSampler),
+			DH::BindGroupEntry::TextureSampler(2, detailTexture, noiseSampler) });
 		// Set 1 of the composite: the glow and the stars
 		compositeLayout = DH::BindGroupLayout::Create({
 			{ 0, DH::ShaderResourceType::CombinedTextureSampler, DH::ShaderStage::Fragment },
@@ -724,7 +737,9 @@ namespace SV
 
 	void GalaxyRenderer::EnsureTargets(const size_t width, const size_t height, const bool adaptive)
 	{
-		const float glowScale = RayMarchScale(GLOW_RESOLUTION, adaptive);
+		// (At the finest qualities, in full)
+		const bool fine = GetVolumetricQuality() >= VolumetricQuality::Ultra;
+		const float glowScale = RayMarchScale(fine ? 1.0f : GLOW_RESOLUTION, adaptive);
 		if (starTarget != nullptr && starTarget->GetWidth() == width && starTarget->GetHeight() == height && targetGlowScale == glowScale)
 			return;
 		targetGlowScale = glowScale;
@@ -739,8 +754,16 @@ namespace SV
 		};
 		glowTarget = CreateTarget((size_t)std::ceil((float)width * glowScale), (size_t)std::ceil((float)height * glowScale));
 		starTarget = CreateTarget(width, height);
-		compositeGroup = DH::BindGroup::Create(compositeLayout, {
-			DH::BindGroupEntry::TextureSampler(0, glowTarget->GetAttachmentTexture(0), context.clampSampler),
+		compositeGroup = CreateCompositeGroup(glowTarget);
+		shownGroup = compositeGroup;
+		resolvedImages = {};
+		resolvedGroups = {};
+	}
+
+	sRef<DH::BindGroup> GalaxyRenderer::CreateCompositeGroup(const sRef<DH::Framebuffer>& glow) const
+	{
+		return DH::BindGroup::Create(compositeLayout, {
+			DH::BindGroupEntry::TextureSampler(0, glow->GetAttachmentTexture(0), context.clampSampler),
 			DH::BindGroupEntry::TextureSampler(1, starTarget->GetAttachmentTexture(0), context.clampSampler) });
 	}
 
@@ -755,8 +778,8 @@ namespace SV
 		cmd.BeginRenderPass(pass);
 		cmd.BindPipeline(*compositePipeline);
 		cmd.BindGroup(0, *context.frameGroup);
-		cmd.BindGroup(1, *compositeGroup);
-		cmd.PushConstants(CompositePushConstants{ glm::vec4(parameters.brightness, 0.0f, (float)GetDisplaySettings().toneMap, 0.0f) });
+		cmd.BindGroup(1, *shownGroup);
+		cmd.PushConstants(CompositePushConstants{ glm::vec4(parameters.brightness, 0.0f, 0.0f, 0.0f) });
 		cmd.Draw(3);
 		cmd.EndRenderPass();
 	}
@@ -777,7 +800,7 @@ namespace SV
 		}
 		cmd.BindPipeline(*addPipeline);
 		cmd.BindGroup(0, *context.frameGroup);
-		cmd.BindGroup(1, *compositeGroup);
+		cmd.BindGroup(1, *shownGroup);
 		cmd.PushConstants(CompositePushConstants{ glm::vec4(scale, 1.0f, 0.0f, 0.0f) });
 		cmd.Draw(3);
 	}
@@ -796,9 +819,9 @@ namespace SV
 			glm::vec4(p.discScaleLength, p.discScaleHeight, p.youngScaleHeight, p.dustScaleHeight),
 			glm::vec4(p.bulgeGlow, p.discGlow, p.armGlow, p.nebulaGlow),
 			glm::vec4(p.dustDepth, p.dustLaneOffset, p.bulgeRadius, 0.0f),
-			glm::vec4(BlackbodyColour(p.bulgeTemperature), 0.0f),
-			glm::vec4(BlackbodyColour(p.discTemperature), 0.0f),
-			glm::vec4(BlackbodyColour(p.youngTemperature), 0.0f),
+			glm::vec4(Vivid(BlackbodyColour(p.bulgeTemperature), 1.35f), 0.0f),
+			glm::vec4(Vivid(BlackbodyColour(p.discTemperature), 1.1f), 0.0f),
+			glm::vec4(Vivid(BlackbodyColour(p.youngTemperature), 1.5f), 0.0f),
 			glm::vec4(NEBULA_COLOUR / luminance, 0.0f),
 			glm::vec4(view.pixelAngle, p.starBrightness, p.nebulaGlow, view.fixedNebulae),
 			glm::vec4(p.minorArmStrength, p.barShare, 0.0f, p.peanut),
@@ -809,6 +832,7 @@ namespace SV
 			glm::vec4(p.spurWidth, arms.spurHalfLength, arms.spurSinPitch, 0.0f),
 			glm::vec4(p.warpAmplitude, p.warpStart, glm::radians(p.warpAngle), p.flareLength > 0.0f ? 1.0f / p.flareLength : 0.0f),
 			glm::vec4(p.noiseOffset, 0.0f),
+			glm::vec4(0.0f),
 			{}, {}, {}
 		};
 		const size_t companionCount = std::min(p.companions.size(), MAX_COMPANIONS);
@@ -822,6 +846,8 @@ namespace SV
 			const glm::vec3 colour = companion.kind == GalaxyCompanionKind::Gas ? NEBULA_COLOUR / luminance : BlackbodyColour(companion.temperature);
 			uniforms.companionColour[c] = glm::vec4(colour, companion.concentration);
 		}
+		if (view.frame != nullptr)
+			uniforms.jitter = accumulator.Begin(*view.frame, view.centre, Reprojection::Disc);
 		uniformBuffer->Update(&uniforms, sizeof(uniforms));
 
 		// What the galaxy and the camera were, for the glow's map of the sky and the stars' light through
@@ -831,6 +857,7 @@ namespace SV
 		{
 			GalaxyUniforms keyed = uniforms;
 			keyed.centre = glm::vec4(glm::vec3(0.0f), uniforms.centre.w);
+			keyed.jitter = glm::vec4(0.0f);
 			key.resize(sizeof(keyed));
 			std::memcpy(key.data(), &keyed, sizeof(keyed));
 		}
@@ -863,6 +890,25 @@ namespace SV
 		cmd.BindGroup(1, fromSky ? *skyGroup : *galaxyGroup);
 		cmd.Draw(3);
 		cmd.EndRenderPass();
+
+		// Added up over frames (its map of the sky is already whole)
+		shownGroup = compositeGroup;
+		if (view.frame != nullptr && !fromSky)
+		{
+			const sRef<DH::Framebuffer>& resolved = accumulator.Resolve(cmd, glowTarget, width, height, p.discRadius);
+			size_t image = 0;
+			while (image < resolvedImages.size() && resolvedImages[image] != resolved)
+				image++;
+			if (image == resolvedImages.size())
+			{
+				image = resolvedImages[0] == nullptr ? 0 : 1;
+				if (resolvedGroups[image] != nullptr)
+					DH::GPUContext::Get()->WaitIdle();
+				resolvedImages[image] = resolved;
+				resolvedGroups[image] = CreateCompositeGroup(resolved);
+			}
+			shownGroup = resolvedGroups[image];
+		}
 
 		// The stars
 		if (starBuffer != nullptr)

@@ -10,6 +10,7 @@ layout(location = 2) in vec4 aColour;  // rgb = colour (linear, luminance 1), w 
 
 layout(location = 0) out vec2 vCorner;
 layout(location = 1) flat out vec3 vRadiance;
+layout(location = 2) flat out vec3 vNebula; // A nebula's: x = how much of its shape shows (0 for a star or a small one), yz = its place in the noise
 
 // Each star is a point: a Gaussian this many pixels wide (one standard deviation), drawn out to
 // EXTENT_SIGMAS. Its peak is set so the light it adds up to is its flux, luminosity / distance^2,
@@ -43,6 +44,7 @@ void main()
     if (uGalaxy.hole.w > 0.0)
         vRadiance *= smoothstep(0.6 * uGalaxy.hole.w, uGalaxy.hole.w, length(aStar.xyz - uGalaxy.hole.xyz));
     vCorner = aCorner;
+    vNebula = vec3(radius > 0.0 ? smoothstep(2.0, 7.0, radius / (distance * uGalaxy.view.x)) : 0.0, fract(aStar.xz * 0.0137));
 
     // Facing the camera, spanning its right and up axes
     mat4 view = uFrame.view;

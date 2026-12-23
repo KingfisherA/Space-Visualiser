@@ -58,7 +58,7 @@ vec3 GlowAlong(vec3 from, vec3 direction, vec2 pixel, float pixelAngle)
     if (!ClipToGalaxy(from, direction, GalaxyHalfThickness(), tNear, tFar))
         return companionsInFront + companionsBehind;
 
-    float dither = Dither(pixel);
+    float dither = fract(Dither(pixel) + uGalaxy.jitter.z * 0.61803399);
     vec3 light = vec3(0.0);
     vec3 transmittance = vec3(1.0);
     float t = tNear;
@@ -73,6 +73,7 @@ vec3 GlowAlong(vec3 from, vec3 direction, vec2 pixel, float pixelAngle)
         dt = min(dt, tFar - t);
 
         vec3 p = from + direction * (t + dither * dt);
+        fineShown = FineShown((t + dither * dt) * pixelAngle);
         GalaxyPoint g = LocateInGalaxy(p);
         vec3 emission = GlowEmissionAt(p, g);
         float dust = abs(g.height) < DustHalfThickness() ? DustDensityAt(p, g) : 0.0;

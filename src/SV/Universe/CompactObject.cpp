@@ -61,6 +61,13 @@ namespace SV
 			// x = the curtains' brightness, y = their field lines' L (star radii), z = the corona's
 			// brightness, w = its size
 			glm::vec4 engine;
+			// The stream's gas at each point: x = density, y = temperature (of the stream's), z = its
+			// texture's place along it; and the spheres around each section of its points
+			std::array<glm::vec4, STREAM_POINTS> streamGas;
+			std::array<glm::vec4, STREAM_SECTIONS> streamSections;
+			glm::vec4 streamKind;   // x = its point count, y = 1 for a disrupted star's debris, z = the last of its points that has returned
+			glm::vec4 starStretch;  // xyz = the axis the first companion is drawn out along (unit), w = how much
+			glm::vec4 jitter;       // TemporalAccumulator::Begin's
 			std::array<glm::vec4, BLACKBODY_TABLE_SIZE> blackbody;
 		};
 
@@ -367,6 +374,7 @@ namespace SV
 			p.showStreamAcceleration = true;
 			p.showDiscShadow = true;
 			p.showNoseGlow = true;
+			p.lensFlare = p.type == CompactObjectType::BlackHole ? 1.0f : 0.0f;
 			// (A neutron star's field holds the disc off it: its gas reaches it on the curtains instead)
 			p.showCorona = p.type == CompactObjectType::BlackHole;
 		}
@@ -443,9 +451,9 @@ namespace SV
 				p.showJets = true;
 				p.jetBrightness = 0.5f;
 				p.jetLength = 40.0f;
-				p.companionSaturation = 1.0f;
+				p.companionSaturation = 1.8f;
 				CompanionStar donor = Donor("HDE 226868 (O9.7 Iab supergiant)", 41.0f, 31000.0f, 100.0f, 0.97f, 0.1f);
-				donor.brightness = 0.6f;
+				donor.brightness = 0.35f;
 				p.companions = { donor };
 				p.streamBrightness = 1.0f;
 				p.streamWidth = 2.5f;
@@ -467,6 +475,35 @@ namespace SV
 								 Star("Third star (F star)", 1.2f, 9.0f, 6300.0f, 380.0f, 0.2f, 25.0f, 2.0f) };
 				// (Its orbit takes hundreds of the inner one's: it is sped up to be seen moving)
 				Set(CompactSystemType::BlackHoleTriple, "Black hole in a triple (V404 Cygni)", p, 600.0f, 18.0f);
+			}
+
+			// A star like the Sun torn apart by a black hole of a hundred thousand suns or so: its debris
+			// streams out, falls back, strikes itself and settles into a disc that flares and fades
+			{
+				CompactObjectParameters p = GetBlackHolePreset();
+				p.mass = 1.0e5f;
+				p.tidalDisruption = true;
+				p.discModel = DiscModel::ThinSheet;
+				p.discOuterRadius = 27.0f;
+				p.discFalloff = 1.4f;
+				p.discOpacity = 0.9f;
+				p.discTemperature = 6200.0f;
+				p.discBrightness = 2.2f;
+				p.discSaturation = 2.2f;
+				p.discTurbulence = 0.7f;
+				p.dopplerBeaming = 0.6f;
+				p.showJets = true;
+				p.jetBrightness = 0.7f;
+				p.jetLength = 45.0f;
+				p.showCorona = true;
+				p.lensFlare = 1.4f;
+				p.streamBrightness = 1.5f;
+				p.streamTemperature = 5200.0f;
+				p.streamOpacity = 0.75f;
+				p.companionSaturation = 3.0f;
+				p.bloom = 0.35f;
+				p.bloomSpread = 0.2f;
+				Set(CompactSystemType::BlackHoleTidalDisruption, "Black hole tearing a star apart (tidal disruption)", p, 140.0f, 32.0f);
 			}
 
 			Set(CompactSystemType::XrayPulsar, "X-ray pulsar (feeding from a disc)", GetPulsarPreset(), 45.0f, 12.0f);
@@ -585,6 +622,7 @@ namespace SV
 		parameters(parametersIn),
 		context(contextIn),
 		compositor(contextIn),
+		accumulator(contextIn),
 		skyMap(SkyMap::Get())
 	{
 		const CompactObjectUniforms uniforms{};
@@ -617,6 +655,8 @@ namespace SV
 		spinAngle = std::fmod(spinAngle + TAU * deltaTime / std::max((double)parameters.spinPeriod, 1e-3), TAU);
 		// (Kept within a long time, so the orbits' angles stay precise)
 		orbitTime = std::fmod(orbitTime + deltaTime * (double)parameters.orbitTimeScale, 1e12);
+		if (parameters.tidalDisruption && !holdTidal)
+			tidalSeconds = std::fmod(tidalSeconds + deltaTime, TIDAL_STORY_LENGTH);
 	}
 
 	std::vector<glm::vec3> CompactObjectRenderer::GetCompanionPositions() const
@@ -691,9 +731,9 @@ namespace SV
 		for (size_t i = 1; i < path.size(); i++)
 			lengths[i] = lengths[i - 1] + glm::length(path[i] - path[i - 1]);
 		size_t j = 0;
-		for (size_t i = 0; i < STREAM_POINTS; i++)
+		for (size_t i = 0; i < DONOR_STREAM_POINTS; i++)
 		{
-			const double along = lengths.back() * (double)i / (double)(STREAM_POINTS - 1);
+			const double along = lengths.back() * (double)i / (double)(DONOR_STREAM_POINTS - 1);
 			while (j + 2 < path.size() && lengths[j + 1] < along)
 				j++;
 			const double span = std::max(lengths[j + 1] - lengths[j], 1e-12);
@@ -707,7 +747,23 @@ namespace SV
 		skyMap->Bake(cmd);
 		DH::Framebuffer& scene = compositor.GetSceneTarget(target.GetWidth(), target.GetHeight(), RayMarchScale(parameters.renderScale));
 
-		const CompactObjectParameters& p = parameters;
+		CompactObjectParameters p = parameters;
+		TidalState tidal;
+		if (p.tidalDisruption)
+		{
+			// The disc, its glow and its jets grow as the star's gas falls back, and fade as it runs out
+			tidal = GetTidalState(p.tidal, tidalSeconds);
+			p.companions.clear();
+			p.showDisc = tidal.disc > 0.01f;
+			p.discOuterRadius = glm::mix(p.discInnerRadius + 2.0f, p.discOuterRadius, tidal.disc);
+			p.discOpacity *= glm::smoothstep(0.0f, 0.5f, tidal.disc);
+			p.discBrightness *= tidal.fade * (0.25f * tidal.disc + 1.1f * tidal.flare);
+			p.discTemperature *= 0.75f + 0.45f * tidal.flare;
+			p.jetBrightness *= tidal.fade * tidal.flare;
+			p.coronaBrightness *= tidal.fade * tidal.flare;
+			p.lensFlare *= tidal.flare;
+			p.streamBrightness *= tidal.fade * tidal.streamDensity;
+		}
 		const bool isStar = p.type == CompactObjectType::NeutronStar;
 		const float pixelAngle = view.pixelAngle * (float)target.GetHeight() / (float)scene.GetHeight();
 		const float jetReach = p.showJets ? 2.0f * p.jetLength : 0.0f;
@@ -735,6 +791,8 @@ namespace SV
 					  std::max(p.companionSaturation, 0.0f)),
 			{}, {}, glm::vec4(0.0f), glm::vec4(0.0f), {}, glm::vec4(0.0f), glm::vec4(0.0f), glm::vec4(0.0f),
 			glm::vec4(0.0f), glm::vec4(0.0f), glm::vec4(0.0f), glm::vec4(0.0f), glm::vec4(0.0f),
+			{}, {}, glm::vec4(0.0f), glm::vec4(1.0f, 0.0f, 0.0f, 1.0f),
+			view.frame != nullptr ? accumulator.Begin(*view.frame, view.centre, Reprojection::Still) : glm::vec4(0.0f),
 			BlackbodyTable()
 		};
 
@@ -766,10 +824,10 @@ namespace SV
 			{
 				glm::vec3 low(1e9f), high(-1e9f);
 				float length = 0.0f, widest = 0.0f;
-				for (size_t i = 0; i < STREAM_POINTS; i++)
+				for (size_t i = 0; i < DONOR_STREAM_POINTS; i++)
 				{
 					const glm::vec2 q = roche.stream[i] * separation;
-					const float along01 = (float)i / (float)(STREAM_POINTS - 1);
+					const float along01 = (float)i / (float)(DONOR_STREAM_POINTS - 1);
 					// Funnelling from the donor's nose into a narrow neck just past L1, then
 					// spreading as it falls
 					const float funnel = STREAM_FUNNEL * std::exp(-along01 / STREAM_FUNNEL_LENGTH);
@@ -787,10 +845,48 @@ namespace SV
 				uniforms.streamLook = glm::vec4(p.streamBrightness, p.streamTemperature, std::clamp(p.streamOpacity, 0.0f, 0.99f),
 												 0.5f * glm::length(high - low) + reach);
 				uniforms.streamBounds = glm::vec4(0.5f * (low + high), length);
-				const glm::vec3 end(uniforms.stream[STREAM_POINTS - 1]);
+				const glm::vec3 end(uniforms.stream[DONOR_STREAM_POINTS - 1]);
 				if (p.showDisc)
 					uniforms.impact = glm::vec4(std::atan2(end.z, end.x), glm::length(glm::vec2(end.x, end.z)), 1.0f, 0.0f);
 			}
+		}
+		for (size_t i = 0; i < DONOR_STREAM_POINTS; i++)
+			uniforms.streamGas[i] = glm::vec4(1.0f, 1.0f, 0.0f, 0.0f);
+		uniforms.streamKind = glm::vec4((float)DONOR_STREAM_POINTS, 0.0f, 0.0f, 0.0f);
+		if (p.tidalDisruption)
+		{
+			if (tidal.starRadius > 0.0f)
+			{
+				uniforms.companion[0] = glm::vec4(tidal.star, tidal.starRadius * tidal.starStretch);
+				uniforms.companionLook[0] = glm::vec4(p.tidal.starTemperature, 0.45f * tidal.fade, 0.0f, 0.0f);
+				uniforms.starStretch = glm::vec4(tidal.starAxis, tidal.starStretch);
+			}
+			if (tidal.streamDensity > 0.0f)
+			{
+				uniforms.stream = tidal.stream;
+				uniforms.streamGas = tidal.gas;
+				uniforms.streamKind = glm::vec4((float)STREAM_POINTS, 1.0f, (float)tidal.returned, 0.0f);
+				float reach = 0.0f;
+				for (const glm::vec4& point : tidal.stream)
+					reach = std::max(reach, glm::length(glm::vec3(point)) + 3.0f * point.w);
+				uniforms.streamLook = glm::vec4(p.streamBrightness, p.streamTemperature, std::clamp(p.streamOpacity, 0.0f, 0.99f), reach);
+				uniforms.streamBounds = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+				uniforms.sky.w = std::max(uniforms.sky.w, ESCAPE_MARGIN * reach);
+			}
+		}
+		// Spheres around the stream's sections (each to its next section's first point), so that most of
+		// it can be passed over
+		const size_t streamCount = (size_t)uniforms.streamKind.x;
+		for (size_t section = 0; section * STREAM_SECTION < streamCount; section++)
+		{
+			const size_t first = section * STREAM_SECTION, last = std::min(first + STREAM_SECTION, streamCount - 1);
+			glm::vec3 low(1e9f), high(-1e9f);
+			for (size_t i = first; i <= last; i++)
+			{
+				low = glm::min(low, glm::vec3(uniforms.stream[i]));
+				high = glm::max(high, glm::vec3(uniforms.stream[i]));
+			}
+			uniforms.streamSections[section] = glm::vec4(0.5f * (low + high), 0.5f * glm::length(high - low));
 		}
 		// The feeding's details, each 0 where it is switched off or can't be seen
 		{
@@ -803,7 +899,8 @@ namespace SV
 			uniforms.discDepth = glm::vec4(disc && donor && p.showDiscSpirals ? p.discSpirals : 0.0f, p.discSpiralWinding, rimHeight, rimRadius);
 			uniforms.streamImpact = glm::vec4(disc && thin && struck && p.showStreamShock ? p.streamShock : 0.0f,
 											  disc && struck && p.showStreamOverflow ? p.streamOverflow : 0.0f,
-											  p.showStreamAcceleration ? std::max(p.streamAcceleration, 0.0f) : 0.0f, 0.0f);
+											  p.showStreamAcceleration ? std::max(p.streamAcceleration, 0.0f) : 0.0f,
+											  disc ? std::max(p.lensFlare, 0.0f) : 0.0f);
 			// The shadow is as tall as the rim, or (without one) as the disc's edge, which flares
 			const float shadowHeight = rimHeight > 0.0f ? rimHeight : (thin ? 0.03f : 2.0f * p.discThickness);
 			uniforms.donorLight = glm::vec4(disc && donor && p.showDiscShadow ? std::clamp(p.discShadow, 0.0f, 1.0f) : 0.0f, shadowHeight,
@@ -833,6 +930,9 @@ namespace SV
 		// The bloom's weight moves from its narrowest level to its widest as it spreads
 		const float spread = std::clamp(p.bloomSpread, 0.0f, 1.0f);
 		const BloomShape bloomShape{ glm::mix(glm::vec3(0.5f, 0.3f, 0.2f), glm::vec3(0.15f, 0.3f, 0.55f), spread), p.bloomTint };
-		compositor.Composite(cmd, target, p.brightness, p.bloom, compositeMode, opacity, bloomShape);
+		const sRef<DH::Framebuffer> resolved = view.frame != nullptr
+												   ? accumulator.Resolve(cmd, compositor.GetScene(), target.GetWidth(), target.GetHeight(), 1.0f)
+												   : nullptr;
+		compositor.Composite(cmd, target, p.brightness, p.bloom, compositeMode, opacity, bloomShape, resolved);
 	}
 }

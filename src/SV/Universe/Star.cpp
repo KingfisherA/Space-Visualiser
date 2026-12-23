@@ -29,7 +29,8 @@ namespace SV
 		{
 			glm::mat4 transform; // The star's model to world transform
 			glm::vec4 colour;    // rgb = photosphere (or stylised) colour, w = hydrogen emission intensity
-			glm::vec4 activity;  // x = flare activity, y = 1 for the stylised star (2 in helium light)
+			glm::vec4 activity;  // x = flare activity, y = 1 for the stylised star (2 in helium light), z = brightness, w = temperature (K)
+			glm::vec4 look;      // x = granules per stellar radius
 		};
 
 		// Mirrors Shaders/Include/FlarePushConstants.glsl
@@ -45,7 +46,7 @@ namespace SV
 
 		constexpr unsigned int SPHERE_SUBDIVISIONS = 20;
 		constexpr float STAR_NOISE_OCTAVES = 3.0f;
-		// Granules per stellar radius of the catalogue's stars close up (the Sun's)
+		// Granules per stellar radius of one of the catalogue's stars as large as the Sun, close up
 		constexpr float CLOSE_UP_GRANULATION = 460.0f;
 
 		// The flare fades in as the star's disc shrinks on screen from FLARE_START_RADIUS to
@@ -133,8 +134,9 @@ namespace SV
 	glm::vec3 StylisedStarColour(const float temperature)
 	{
 		static const glm::vec3 sun = BlackbodyColour(5772.0f);
-		const glm::vec3 ratio = glm::max(BlackbodyColour(temperature) / glm::max(sun, glm::vec3(1e-6f)), glm::vec3(1e-6f));
-		return glm::pow(ratio / std::max(std::max(ratio.r, ratio.g), ratio.b), glm::vec3(0.6f));
+		glm::vec3 ratio = glm::max(BlackbodyColour(temperature) / glm::max(sun, glm::vec3(1e-6f)), glm::vec3(1e-6f));
+		ratio /= std::max(std::max(ratio.r, ratio.g), ratio.b);
+		return glm::pow(ratio, glm::vec3(glm::mix(1.6f, 0.6f, glm::smoothstep(0.15f, 0.7f, ratio.b))));
 	}
 
 	glm::vec3 BlackbodyColour(const float temperature)
@@ -206,12 +208,14 @@ namespace SV
 		return IsStylised() ? StylisedStarColour(temperature) : BlackbodyColour(temperature);
 	}
 
-	void StarRenderer::DrawCorona(DH::CommandList& cmd, const glm::mat4& transform, const glm::vec3& colour, const float brightness) const
+	void StarRenderer::DrawCorona(DH::CommandList& cmd, const glm::mat4& transform, const glm::vec3& colour, const float temperature,
+								  const float granulation, const float brightness) const
 	{
 		const CoronaPushConstants pushConstants{
 			transform,
 			glm::vec4(colour, hydrogenEmission),
-			glm::vec4(solarFlares, surfaceView == StarSurfaceView::Helium ? 2.0f : IsStylised() ? 1.0f : 0.0f, brightness, 0.0f)
+			glm::vec4(solarFlares, surfaceView == StarSurfaceView::Helium ? 2.0f : IsStylised() ? 1.0f : 0.0f, brightness, temperature),
+			glm::vec4(granulation, 0.0f, 0.0f, 0.0f)
 		};
 		cmd.PushConstants(pushConstants);
 		quadMesh->Draw(cmd);
@@ -243,7 +247,7 @@ namespace SV
 		{
 			const Star& star = *stars[index];
 			const glm::vec3 colour = IsStylised() ? StylisedStarColour(star.starTemperature) : star.GetPhotosphereColour();
-			DrawCorona(cmd, star.transformationMatrix, colour, 1.0f);
+			DrawCorona(cmd, star.transformationMatrix, colour, star.starTemperature, star.granulation, 1.0f);
 		}
 
 		cmd.BindPipeline(starPipeline.Get(polygonMode));
@@ -255,13 +259,15 @@ namespace SV
 		}
 	}
 
-	void StarRenderer::RenderCloseUp(DH::CommandList& cmd, const glm::mat4& transform, const float temperature, const float brightness)
+	void StarRenderer::RenderCloseUp(DH::CommandList& cmd, const glm::mat4& transform, const float temperature, const float radius, const float brightness)
 	{
 		const glm::vec3 colour = GetSurfaceColour(temperature);
+		// Granules grow with a star's scale height, so with its size: only a few cover a supergiant
+		const float granulation = std::clamp(CLOSE_UP_GRANULATION * std::pow(std::max(radius, 0.01f), -0.85f), 1.8f, 800.0f);
 		cmd.BindPipeline(coronaPipeline.Get(DH::PolygonMode::Solid));
-		DrawCorona(cmd, transform, colour, brightness);
+		DrawCorona(cmd, transform, colour, temperature, granulation, brightness);
 		cmd.BindPipeline(starPipeline.Get(DH::PolygonMode::Solid));
-		DrawSurface(cmd, transform, colour, temperature, CLOSE_UP_GRANULATION, brightness);
+		DrawSurface(cmd, transform, colour, temperature, granulation, brightness);
 	}
 
 	float StarRenderer::GetFlareStrength(const glm::vec2& centre, const float radius, const float aspect, const float pixel) const

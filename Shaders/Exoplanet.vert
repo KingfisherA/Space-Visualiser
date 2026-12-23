@@ -18,8 +18,8 @@ void main()
     vec3 centre = uExoplanet.planet.xyz;
     float distance = max(length(uFrame.cameraPosition.xyz - centre), 1e-9);
     float pixel = 2.0 / (uFrame.projection[1][1] * uExoplanet.params.x) * distance;
-    // Facing the camera, a little larger than the sphere (so its edge is antialiased)
-    float halfSize = max(uExoplanet.planet.w * 1.05, MIN_PIXELS * pixel);
+    // Facing the camera, larger than the sphere by its atmosphere
+    float halfSize = max(uExoplanet.planet.w * 1.3, MIN_PIXELS * pixel);
     vec3 right = vec3(uFrame.view[0][0], uFrame.view[1][0], uFrame.view[2][0]);
     vec3 up = vec3(uFrame.view[0][1], uFrame.view[1][1], uFrame.view[2][1]);
     vPosition = centre + (right * aCorner.x + up * aCorner.y) * halfSize;

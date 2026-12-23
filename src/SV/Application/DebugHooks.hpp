@@ -13,9 +13,12 @@ namespace SV
 	//   SV_ZOOM=<distance>       The camera's distance: in the body's radii (SV_START), parsecs
 	//                            (SV_LANDMARK, SV_GALAXY) or Schwarzschild radii (SV_COMPACT)
 	//   SV_TURN=<pitch>,<yaw>    Turn the camera (degrees)
+	//   SV_SPIN=<degrees>        Keep turning the camera, this far a second
 	//   SV_LANDMARK=<name>       Go to the first landmark of the catalogues with this in its name
+	//   SV_EXOPLANET=<index>     With SV_LANDMARK at a planetary system: go on to this planet of it
 	//   SV_GALAXY=<index>        Start in the galaxy test with this preset
 	//   SV_COMPACT=<index>       Start in the black hole or pulsar test with this system
+	//   SV_NEBULA=<index>        Start in the nebula test with this preset
 	//   SV_STARS=<index>         Start in the star test with this system
 	//   SV_STAR_VIEW=<index>     Show the stars' surfaces this way (StarSurfaceView)
 	//   SV_SKY_GRID=<index>      Show the constellations and this sky grid (SkyGrid)
@@ -23,6 +26,8 @@ namespace SV
 	//                            developer, events, tonight, hidden, or search=<text>
 	//   SV_TOUR=<index>          Start playing this tour
 	//   SV_SCREENSHOT=<seconds>  Save a screenshot this long after loading
+	//   SV_TIME=<seconds>        Hold what is animated (surfaces, discs, orbits of the test scenes) at
+	//                            this long after its start, so that images can be compared
 	//   SV_PROFILE=<seconds>     Profile for this long after loading (and a second to settle), then
 	//                            print the timings as CSV
 	struct DebugHooks
@@ -33,9 +38,11 @@ namespace SV
 		std::optional<double> zoom;
 		std::optional<float> turnPitch, turnYaw;
 		std::optional<std::string> landmark;
-		std::optional<int> galaxy, compact, stars, starView, skyGrid, tour;
+		std::optional<int> galaxy, compact, nebula, exoplanet, stars, starView, skyGrid, tour;
 		std::optional<std::string> ui;
 		std::optional<double> screenshotAfter;
+		std::optional<double> spin;
+		std::optional<double> time;
 		std::optional<double> profileFor;
 
 		// Whether the interface list (SV_UI) has an entry

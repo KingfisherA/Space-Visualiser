@@ -22,6 +22,8 @@
 
 namespace SV
 {
+	// The glow added to the galaxy test (its renderer has none of its own)
+	constexpr float GALAXY_TEST_BLOOM = 0.06f;
 	constexpr float FOV = 45.0f;
 	// The solar system spans millions of units, so the near and far planes are
 	// fitted to the scene each frame: the near plane is this fraction of the

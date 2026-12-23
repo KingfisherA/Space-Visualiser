@@ -34,6 +34,7 @@ namespace SV
 			std::array<glm::vec4, MAX_BODIES> tint;     // rgb = tint, w = surface luminance (relative to the Sun's)
 			std::array<glm::vec4, MAX_BODIES> flare;    // xyz = where (in the body's turning frame), w = brightness
 			glm::vec4 display;                          // x = point star gain, y = 1 for stylised stars, z = 1 / exposure
+			glm::vec4 jitter;  // TemporalAccumulator::Begin's
 			std::array<glm::vec4, BLACKBODY_TABLE_SIZE> blackbody;
 		};
 
@@ -213,7 +214,8 @@ namespace SV
 
 	StarSystemRenderer::StarSystemRenderer(const SceneContext& contextIn, const StarSystemPreset& preset) :
 		context(contextIn),
-		compositor(contextIn)
+		compositor(contextIn),
+		accumulator(contextIn)
 	{
 		const StarSystemUniforms uniforms{};
 		uniformBuffer = DH::Buffer::Create({ sizeof(StarSystemUniforms), DH::BufferUsage::Uniform, DH::BufferMemory::Dynamic }, &uniforms);
@@ -375,6 +377,8 @@ namespace SV
 			}
 		}
 		uniforms.display = glm::vec4(pointGain, stylised ? 1.0f : 0.0f, 1.0f / std::max(brightness, 1e-6f), 0.0f);
+		if (view.frame != nullptr)
+			uniforms.jitter = accumulator.Begin(*view.frame, glm::vec3(0.0f), Reprojection::Still);
 		uniforms.blackbody = BlackbodyTable();
 		uniformBuffer->Update(&uniforms, sizeof(uniforms));
 
@@ -389,6 +393,9 @@ namespace SV
 		cmd.Draw(3);
 		cmd.EndRenderPass();
 
-		compositor.Composite(cmd, target, brightness, bloom);
+		const sRef<DH::Framebuffer> resolved = view.frame != nullptr
+												   ? accumulator.Resolve(cmd, compositor.GetScene(), target.GetWidth(), target.GetHeight(), 1.0f)
+												   : nullptr;
+		compositor.Composite(cmd, target, brightness, bloom, CompositeMode::Replace, 1.0f, {}, resolved);
 	}
 }

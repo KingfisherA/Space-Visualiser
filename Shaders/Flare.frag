@@ -3,7 +3,6 @@
 
 #include "Frame.glsl"
 #include "FlarePushConstants.glsl"
-#include "Dither.glsl"
 
 layout(location = 0) in vec2 vPosition;
 
@@ -19,7 +18,7 @@ layout(location = 0) out vec4 fragColour;
 // Diffraction spreads light in proportion to its wavelength, so the spikes and rays are evaluated
 // per channel, longest in red: their tips break into colour while the core stays white.
 //
-// Brightnesses are in "glare" units: ToneMap(glare * FLARE_RADIANCE) is about 0.8 at the default
+// Brightnesses are in "glare" units: the tone map of (glare * FLARE_RADIANCE) is about 0.8 at the default
 // exposure (10) for a glare of 1. Distances are in view units (half the viewport's height), times
 // the size scale for the glare, which shrinks as the star dims with distance.
 
@@ -185,5 +184,5 @@ void main()
     }
 
     vec3 radiance = (glare * strength + ghosts * ghostStrength) * FLARE_RADIANCE;
-    fragColour = DitherDisplay(vec4(ToneMap(max(radiance, 0.0)), 0.0));
+    fragColour = vec4(Exposed(radiance), 0.0);
 }

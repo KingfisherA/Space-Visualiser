@@ -57,6 +57,15 @@ float Dither(vec2 pixel)
 // The colour (luminance 1) of a star at a temperature (K): defined by the shader including this
 vec3 StarColour(float temperature);
 
+// A random number in [0, 1) for a star field's cell (Dave Hoskins' hash without sine: Hash's shows
+// as lines of stars where cells' coordinates are large)
+float StarHash(vec3 p)
+{
+    p = fract(p * 0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return fract((p.x + p.y) * p.z);
+}
+
 // The stars seen in a direction, each a Gaussian about a pixel (pixelAngle, radians) across: two
 // layers of stars, each star in a cell of a grid around the sky's sphere (only those near the
 // sphere, so the eight cells around the ray find all the stars near it). Most are faint, a few bright.
@@ -73,14 +82,14 @@ vec3 StarField(vec3 direction, float pixelAngle)
         for (int c = 0; c < 8; c++)
         {
             vec3 cell = base + vec3(c & 1, (c >> 1) & 1, c >> 2) + float(layer) * 211.0;
-            if (Hash(cell) > chance)
+            if (StarHash(cell) > chance)
                 continue;
-            vec3 star = cell - float(layer) * 211.0 + vec3(Hash(cell + 11.3), Hash(cell + 23.9), Hash(cell + 37.1));
+            vec3 star = cell - float(layer) * 211.0 + vec3(StarHash(cell + 11.3), StarHash(cell + 23.9), StarHash(cell + 37.1));
             if (abs(length(star) - cellsPerRadian) > 0.5)
                 continue;
             float distance = length(direction - normalize(star));
-            float brightness = 0.012 + 2.5 * pow(Hash(cell + 51.7), 18.0);
-            float temperature = mix(3200.0, 12000.0, Hash(cell + 63.3));
+            float brightness = 0.012 + 2.5 * pow(StarHash(cell + 51.7), 18.0);
+            float temperature = mix(3200.0, 12000.0, StarHash(cell + 63.3));
             colour += brightness * StarColour(temperature) * exp(-(distance * distance) / (width * width));
         }
     }

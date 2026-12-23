@@ -58,6 +58,8 @@ add_library(SVLib STATIC
   Graphics/SceneContext.hpp
   Graphics/ShaderSources.cpp
   Graphics/ShaderSources.hpp
+  Graphics/TemporalAccumulator.cpp
+  Graphics/TemporalAccumulator.hpp
   Platform/Trackpad.hpp
   Scene/Transformation.hpp
   Universe/Catalogue.cpp
@@ -112,6 +114,8 @@ add_library(SVLib STATIC
   Universe/Star.hpp
   Universe/StarSystem.cpp
   Universe/StarSystem.hpp
+  Universe/TidalDisruption.cpp
+  Universe/TidalDisruption.hpp
   Universe/UniverseRenderer.cpp
   Universe/UniverseRenderer.hpp
   Universe/Visibility.cpp
@@ -159,6 +163,7 @@ dahlia_compile_shaders(SVLib
     ${SV_SHADER_DIR}/CompactObject.frag
     ${SV_SHADER_DIR}/SkyBake.frag
     ${SV_SHADER_DIR}/Nebula.frag
+    ${SV_SHADER_DIR}/NebulaLight.frag
     ${SV_SHADER_DIR}/StarSystem.frag
     ${SV_SHADER_DIR}/BloomComposite.frag
     ${SV_SHADER_DIR}/BloomDownsample.frag
@@ -183,6 +188,7 @@ dahlia_compile_shaders(SVLib
     ${SV_SHADER_DIR}/SkyLines.vert
     ${SV_SHADER_DIR}/SkyLines.frag
     ${SV_SHADER_DIR}/ExposureMeter.frag
+    ${SV_SHADER_DIR}/Temporal.frag
     ${SV_SHADER_DIR}/Exoplanet.vert
     ${SV_SHADER_DIR}/Exoplanet.frag
     ${SV_SHADER_DIR}/Precompute/Fullscreen.vert

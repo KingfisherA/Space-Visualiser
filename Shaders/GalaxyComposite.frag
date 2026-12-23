@@ -5,13 +5,10 @@
 layout(set = 1, binding = 0) uniform sampler2D uGlow;
 layout(set = 1, binding = 1) uniform sampler2D uStars;
 
-#include "ToneMapping.glsl"
-
 // Mirrors CompositePushConstants in src/SV/Universe/Galaxy.cpp
 layout(push_constant) uniform CompositePushConstants
 {
-    vec4 params; // x = exposure, y = 1 to add the radiance (times the exposure) to an HDR target instead,
-                 // z = tone map operator (TONE_MAP_*)
+    vec4 params; // x = exposure, y = 1 to add to the target rather than replace it
 } uComposite;
 
 layout(location = 0) out vec4 fragColour;
@@ -44,24 +41,10 @@ vec3 SampleGlow(vec2 uv)
     return max(glow / weight, vec3(0.0));
 }
 
-// Interleaved gradient noise (Jimenez 2014), as in GalaxyGlow.frag
-float Dither(vec2 pixel)
-{
-    return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
-}
-
 void main()
 {
     vec2 uv = gl_FragCoord.xy / vec2(textureSize(uStars, 0));
     vec3 radiance = SampleGlow(uv) + texelFetch(uStars, ivec2(gl_FragCoord.xy), 0).rgb;
-    if (uComposite.params.y > 0.5)
-    {
-        fragColour = vec4(max(radiance, vec3(0.0)) * uComposite.params.x, 0.0);
-    }
-    else
-    {
-        vec3 colour = ApplyToneMap(radiance, uComposite.params.x, uComposite.params.z);
-        // Dithered by less than one level, so the halo's smooth falloff doesn't band in 8 bits
-        fragColour = vec4(colour + vec3((Dither(gl_FragCoord.xy) - 0.5) / 255.0), 1.0);
-    }
+    // (Tone mapped later, with the scene it is part of)
+    fragColour = vec4(max(radiance, vec3(0.0)) * uComposite.params.x, uComposite.params.y > 0.5 ? 0.0 : 1.0);
 }
