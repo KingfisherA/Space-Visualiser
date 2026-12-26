@@ -149,7 +149,7 @@ export DAHLIA_INSTALL_DIR
 
 # The textures and catalogues, unless SV_DATA_DIR and SV_CATALOGUE_DIR are already set. Read by
 # CMakeLists.txt as the defaults of its options of the same names.
-DATA_FILES="${HOME:-}/Space-Visualiser-Data-Files"
+DATA_FILES="${HOME:-}/dev/Space-Visualiser-Data-Files"
 if [ -z "${SV_DATA_DIR:-}" ] && [ -d "$DATA_FILES/Textures" ]; then
     export SV_DATA_DIR="$DATA_FILES/Textures"
 fi
