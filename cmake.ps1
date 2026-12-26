@@ -36,6 +36,12 @@
 #   DAHLIA_SOURCE_DIR   Dahlia's source checkout, for its scripts and vcpkg (default: the install's
 #                       parent folder)
 #   VCPKG_ROOT          a vcpkg checkout to use instead of Dahlia's
+#   SV_DATA_DIR         the planet textures (default: ..\Space-Visualiser-Data-Files\Textures when
+#                       it is there; otherwise CMake's default, Data Files\Textures)
+#   SV_CATALOGUE_DIR    the catalogues (default: ..\Space-Visualiser-Data-Files\Catalogues when it
+#                       is there; otherwise Data Files\Catalogues)
+#   CMakeLists.txt reads the two data folders when a build folder is first configured, and the
+#   installer includes them (SV_PACKAGE_DATA) when both are there.
 #
 # The calling shell's environment is restored afterwards.
 #
@@ -188,6 +194,19 @@ try {
     }
     $dahliaSource = if ($env:DAHLIA_SOURCE_DIR) { $env:DAHLIA_SOURCE_DIR } else { Split-Path $dahliaInstall }
     $dahliaSource = [System.IO.Path]::GetFullPath($dahliaSource)
+
+    # ---- Textures and catalogues ------------------------------------------------------------------
+    # Read by CMakeLists.txt as the defaults of SV_DATA_DIR and SV_CATALOGUE_DIR
+    $dataFiles = Join-Path (Split-Path $Root) 'Space-Visualiser-Data-Files'
+    foreach ($data in @(@{ Name = 'SV_DATA_DIR'; Folder = 'Textures' },
+                        @{ Name = 'SV_CATALOGUE_DIR'; Folder = 'Catalogues' })) {
+        if (-not (Get-Item "env:$($data.Name)" -ErrorAction SilentlyContinue)) {
+            $folder = Join-Path $dataFiles $data.Folder
+            if (Test-Path $folder -PathType Container) {
+                Set-Item "env:$($data.Name)" ([System.IO.Path]::GetFullPath($folder))
+            }
+        }
+    }
 
     # ---- vcpkg ------------------------------------------------------------------------------------
     $vcpkgRoot = if ($env:VCPKG_ROOT) { $env:VCPKG_ROOT } else { Join-Path $dahliaSource 'Libraries\vcpkg' }

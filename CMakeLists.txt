@@ -66,11 +66,24 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # ---- Options --------------------------------------------------------------------------------------
 set(SV_DAHLIA_INSTALL_DIR "$ENV{DAHLIA_INSTALL_DIR}" CACHE PATH "Path to the installed Dahlia graphics engine")
+# The data folders default to the SV_DATA_DIR and SV_CATALOGUE_DIR environment variables (cmake.ps1
+# sets them to ..\Space-Visualiser-Data-Files when it is there), otherwise to Data Files. They are
+# cached: a build folder keeps the folders it was first configured with unless -D is given.
+if(DEFINED ENV{SV_DATA_DIR} AND NOT "$ENV{SV_DATA_DIR}" STREQUAL "")
+  file(TO_CMAKE_PATH "$ENV{SV_DATA_DIR}" SV_DATA_DIR_DEFAULT)
+else()
+  set(SV_DATA_DIR_DEFAULT "${PROJECT_SOURCE_DIR}/Data Files/Textures")
+endif()
+if(DEFINED ENV{SV_CATALOGUE_DIR} AND NOT "$ENV{SV_CATALOGUE_DIR}" STREQUAL "")
+  file(TO_CMAKE_PATH "$ENV{SV_CATALOGUE_DIR}" SV_CATALOGUE_DIR_DEFAULT)
+else()
+  set(SV_CATALOGUE_DIR_DEFAULT "${PROJECT_SOURCE_DIR}/Data Files/Catalogues")
+endif()
 # Planet textures. Overridable at runtime with --data <dir>
-set(SV_DATA_DIR "${PROJECT_SOURCE_DIR}/Data Files/Textures" CACHE PATH "Directory containing the planet textures")
+set(SV_DATA_DIR "${SV_DATA_DIR_DEFAULT}" CACHE PATH "Directory containing the planet textures")
 # Star, galaxy, nebula and pulsar catalogues (Tools/Catalogues/download_catalogues.py). Overridable
 # at runtime with --catalogues <dir>
-set(SV_CATALOGUE_DIR "${PROJECT_SOURCE_DIR}/Data Files/Catalogues" CACHE PATH "Directory containing the astronomical catalogues")
+set(SV_CATALOGUE_DIR "${SV_CATALOGUE_DIR_DEFAULT}" CACHE PATH "Directory containing the astronomical catalogues")
 # macOS: copy the textures and catalogues into Space Visualiser.app (Contents/Resources), so the app
 # runs from anywhere without the data folders
 option(SV_BUNDLE_DATA "Copy the textures and catalogues into Space Visualiser.app" OFF)

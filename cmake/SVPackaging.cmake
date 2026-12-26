@@ -34,6 +34,12 @@ endif()
 option(SV_PACKAGE_DATA
   "Install the textures and catalogues (the space-visualiser-data package, the installer's data component)"
   ${SV_PACKAGE_DATA_DEFAULT})
+if(WIN32 AND NOT SV_PACKAGE_DATA)
+  message(WARNING "The installer will have no textures or catalogues: SV_PACKAGE_DATA is OFF "
+                  "(SV_DATA_DIR \"${SV_DATA_DIR}\", SV_CATALOGUE_DIR \"${SV_CATALOGUE_DIR}\"). Set "
+                  "the SV_DATA_DIR and SV_CATALOGUE_DIR environment variables before configuring a "
+                  "new build folder, or give -DSV_DATA_DIR=... -DSV_CATALOGUE_DIR=... -DSV_PACKAGE_DATA=ON.")
+endif()
 
 if(NOT CMAKE_BUILD_TYPE STREQUAL "Release")
   message(STATUS "Packages: this is a ${CMAKE_BUILD_TYPE} build; package from a Release build")
