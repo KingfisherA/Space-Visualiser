@@ -72,6 +72,22 @@ if(SV_PACKAGE_DATA)
       message(FATAL_ERROR "SV_PACKAGE_DATA: ${dir} (\"${${dir}}\") is not a folder. Set it, or "
                           "configure with -DSV_PACKAGE_DATA=OFF to leave the data out.")
     endif()
+    if(NOT WIN32)
+      # Now, and when installing or packaging (cpack runs the install rules): install(DIRECTORY)
+      # alone would make a data package with nothing in it from an empty folder
+      include(SVDataCheck)
+      sv_data_problem(problem ${dir} "${${dir}}")
+      if(problem)
+        message(FATAL_ERROR "SV_PACKAGE_DATA: ${problem} Set it, or configure with "
+                            "-DSV_PACKAGE_DATA=OFF to leave the data out.")
+      endif()
+      install(CODE "
+        include([[${PROJECT_SOURCE_DIR}/cmake/SVDataCheck.cmake]])
+        sv_data_problem(problem ${dir} [[${${dir}}]])
+        if(problem)
+          message(FATAL_ERROR \"Cannot package the textures and catalogues: \${problem}\")
+        endif()" COMPONENT Data)
+    endif()
   endforeach()
   # Leave out the folder metadata macOS and Windows Explorer leave behind
   set(SV_DATA_EXCLUDE

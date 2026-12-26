@@ -38,8 +38,12 @@ for tool in flatpak flatpak-builder; do
 done
 [ -f "$ROOT/../Dahlia/packaging/flatpak/dahlia.yml" ] || {
     echo "Dahlia's working copy is needed next to Space-Visualiser (../Dahlia)" >&2; exit 1; }
-[ -d "$ROOT/../Space-Visualiser-Data-Files/Data Files/Textures" ] || {
-    echo "The data is needed next to Space-Visualiser (../Space-Visualiser-Data-Files/Data Files)" >&2; exit 1; }
+for folder in Textures Catalogues; do
+    [ -n "$(find "$ROOT/../Space-Visualiser-Data-Files/Data Files/$folder/" -type f \
+            ! -name .DS_Store ! -name '._*' ! -name Thumbs.db ! -name desktop.ini 2>/dev/null | head -n 1)" ] || {
+        echo "The data is needed next to Space-Visualiser (../Space-Visualiser-Data-Files/Data Files):" \
+             "$folder is missing or empty" >&2; exit 1; }
+done
 VERSION=$(sed -n 's/^project(SpaceVisualiser VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt")
 mkdir -p "$OUT"
 

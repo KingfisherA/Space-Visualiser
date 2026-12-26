@@ -132,8 +132,10 @@ Dahlia after changing it; Space Visualiser's next build picks it up.
 
 ### Planet textures
 
-The textures are not in the repository. Space Visualiser loads them from `Data Files/Textures`
-by default. You can choose another folder with `-DSV_DATA_DIR=...` when configuring, or with
+The textures are not in the repository. `./cmake.sh` (macOS and Linux) uses
+`~/Space-Visualiser-Data-Files/Textures` when it exists, by setting the `SV_DATA_DIR` environment
+variable; otherwise Space Visualiser loads them from `Data Files/Textures`. A build folder keeps the
+folder it was first configured with. You can choose another folder with `-DSV_DATA_DIR=...` when configuring, or with
 `--data <dir>` when running. It expects the following files:
 
 ```
@@ -233,8 +235,8 @@ One black hole test scene (Developer > Black hole > System) tears a star apart: 
 in about a minute, from the star's approach to its debris falling back, striking itself and settling into a
 disc that flares and fades. Its moments can be scrubbed through or held.
 
-The catalogues aren't in the repository. Space Visualiser loads them from `Data Files/Catalogues`
-by default (choose another folder with `-DSV_CATALOGUE_DIR=...` or `--catalogues <dir>`).
+The catalogues aren't in the repository. `./cmake.sh` uses `~/Space-Visualiser-Data-Files/Catalogues`
+when it exists (`SV_CATALOGUE_DIR`); otherwise they are loaded from `Data Files/Catalogues` (choose another folder with `-DSV_CATALOGUE_DIR=...` or `--catalogues <dir>`).
 Download them with:
 
 ```sh
@@ -321,8 +323,9 @@ On a CPU renderer, the atmospheres are precomputed with single scattering only, 
 Debian packages: from a Release build, `cmake --build build-release --target package` (CPack,
 `cmake/SVPackaging.cmake`) makes `space-visualiser` (`/usr/bin/SV`, a desktop entry and the icon)
 and `space-visualiser-data` (the textures and catalogues, in `/usr/share/space-visualiser`, where
-the installed `SV` finds them). They need Dahlia's `libdahlia` package. `-DSV_PACKAGE_DATA=OFF`
-leaves the data out.
+the installed `SV` finds them). They need Dahlia's `libdahlia` package. Packaging
+fails if either data folder is missing or empty; `-DSV_PACKAGE_DATA=OFF` leaves the data out on
+purpose.
 
 x64 (AVX2): `./cmake.sh --arch x64` builds for x64 CPUs with AVX2 (`-march=x86-64-v3`, the same
 baseline as Windows' `/arch:AVX2`), as Dahlia's `./cmake.sh --arch x64` does, against
@@ -474,7 +477,8 @@ override either.
 
 It opens on a window showing `Space Visualiser.app` and a link to `Applications` to drag it onto,
 on a night sky background, with the app's icon as the disk's icon. The app always carries the
-textures and catalogues (whatever `SV_BUNDLE_DATA` is), so it is about 60 MB. The image is made by
+textures and catalogues (whatever `SV_BUNDLE_DATA` is), so it is about 60 MB, and the target
+fails if either data folder is missing or empty. The image is made by
 [dmgbuild](https://github.com/dmgbuild/dmgbuild), which needs no Finder, so it works over SSH and
 in CI too. A `dmgbuild` on `PATH` is used (or set `SV_DMGBUILD`). Otherwise the first `package`
 installs it into a Python virtual environment in `build-release/dmgbuild-venv`, which needs Python

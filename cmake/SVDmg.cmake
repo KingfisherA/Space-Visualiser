@@ -47,14 +47,19 @@ else()
   endif()
 endif()
 
-# What stops the package target, if anything
+# What stops the package target, if anything. SVMakeDmg.cmake checks the data again.
+include(SVDataCheck)
+sv_data_problem(SV_DMG_TEXTURES_PROBLEM SV_DATA_DIR "${SV_DATA_DIR}")
+sv_data_problem(SV_DMG_CATALOGUES_PROBLEM SV_CATALOGUE_DIR "${SV_CATALOGUE_DIR}")
 set(SV_DMG_PROBLEM "")
 if(NOT CMAKE_BUILD_TYPE STREQUAL "Release")
   set(SV_DMG_PROBLEM "the disk image is made from Release builds, and this is a ${CMAKE_BUILD_TYPE} build. Configure a build folder with -DCMAKE_BUILD_TYPE=Release.")
 elseif(NOT SV_DMGBUILD AND NOT Python3_Interpreter_FOUND)
   set(SV_DMG_PROBLEM "dmgbuild needs Python 3.11 or later, which was not found. Install it (brew install python) and configure again, or install dmgbuild and set SV_DMGBUILD to it.")
-elseif(NOT IS_DIRECTORY "${SV_DATA_DIR}" OR NOT IS_DIRECTORY "${SV_CATALOGUE_DIR}")
-  set(SV_DMG_PROBLEM "the disk image's app includes the textures and catalogues, but SV_DATA_DIR (\"${SV_DATA_DIR}\") or SV_CATALOGUE_DIR (\"${SV_CATALOGUE_DIR}\") is not a folder.")
+elseif(SV_DMG_TEXTURES_PROBLEM OR SV_DMG_CATALOGUES_PROBLEM)
+  string(JOIN " " SV_DMG_PROBLEM "the disk image's app includes the textures and catalogues, but"
+    ${SV_DMG_TEXTURES_PROBLEM} ${SV_DMG_CATALOGUES_PROBLEM}
+    "Configure again with -DSV_DATA_DIR=... and -DSV_CATALOGUE_DIR=... (a build folder keeps the folders it was first configured with).")
 endif()
 
 if(SV_DMG_PROBLEM)

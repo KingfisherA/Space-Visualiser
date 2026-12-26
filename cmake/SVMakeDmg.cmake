@@ -14,6 +14,15 @@ foreach(VAR IN ITEMS APP DATA_DIR CATALOGUE_DIR STAGE DMG VOLUME_NAME DMGBUILD S
   endif()
 endforeach()
 
+# Before anything is made: an image without the data must not be
+include("${CMAKE_CURRENT_LIST_DIR}/SVDataCheck.cmake")
+foreach(VAR IN ITEMS DATA_DIR CATALOGUE_DIR)
+  sv_data_problem(PROBLEM ${VAR} "${${VAR}}")
+  if(PROBLEM)
+    message(FATAL_ERROR "SVMakeDmg: the app needs the textures and catalogues, but ${PROBLEM}")
+  endif()
+endforeach()
+
 function(run)
   execute_process(COMMAND ${ARGN} RESULT_VARIABLE RESULT OUTPUT_VARIABLE OUTPUT ERROR_VARIABLE OUTPUT)
   if(NOT RESULT EQUAL 0)

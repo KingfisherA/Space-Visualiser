@@ -17,6 +17,14 @@
 #
 #   ./cmake.sh --arch x64 -S . -B build-x64 -G Ninja -DCMAKE_BUILD_TYPE=Release
 #   ./cmake.sh --build build-x64                  # the architecture is read from the build folder
+#
+# The textures and catalogues are looked for in ~/Space-Visualiser-Data-Files, through two environment
+# variables CMakeLists.txt reads when a build folder is first configured:
+#
+#   SV_DATA_DIR         the planet textures (default: ~/Space-Visualiser-Data-Files/Textures when it
+#                       is there; otherwise CMake's default, Data Files/Textures)
+#   SV_CATALOGUE_DIR    the catalogues (default: ~/Space-Visualiser-Data-Files/Catalogues when it is
+#                       there; otherwise Data Files/Catalogues)
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 
 # ---- --arch: taken out of the arguments -----------------------------------------------------------
@@ -138,6 +146,16 @@ if [ -z "$DAHLIA_INSTALL_DIR" ]; then
     fi
 fi
 export DAHLIA_INSTALL_DIR
+
+# The textures and catalogues, unless SV_DATA_DIR and SV_CATALOGUE_DIR are already set. Read by
+# CMakeLists.txt as the defaults of its options of the same names.
+DATA_FILES="${HOME:-}/Space-Visualiser-Data-Files"
+if [ -z "${SV_DATA_DIR:-}" ] && [ -d "$DATA_FILES/Textures" ]; then
+    export SV_DATA_DIR="$DATA_FILES/Textures"
+fi
+if [ -z "${SV_CATALOGUE_DIR:-}" ] && [ -d "$DATA_FILES/Catalogues" ]; then
+    export SV_CATALOGUE_DIR="$DATA_FILES/Catalogues"
+fi
 
 # Route compiles through ccache when it is installed; CMake reads these at configure time
 if command -v ccache >/dev/null 2>&1; then
