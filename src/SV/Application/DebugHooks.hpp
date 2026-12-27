@@ -22,6 +22,7 @@ namespace SV
 	//   SV_STARS=<index>         Start in the star test with this system
 	//   SV_STAR_VIEW=<index>     Show the stars' surfaces this way (StarSurfaceView)
 	//   SV_SKY_GRID=<index>      Show the constellations and this sky grid (SkyGrid)
+	//   SV_JUPITER=1             Draw Jupiter with its simulated clouds (0 without), whatever the settings
 	//   SV_UI=<list>             Open windows: a comma separated list of settings, help, browse,
 	//                            developer, events, tonight, hidden, or search=<text>
 	//   SV_TOUR=<index>          Start playing this tour
@@ -38,7 +39,7 @@ namespace SV
 		std::optional<double> zoom;
 		std::optional<float> turnPitch, turnYaw;
 		std::optional<std::string> landmark;
-		std::optional<int> galaxy, compact, nebula, exoplanet, stars, starView, skyGrid, tour;
+		std::optional<int> galaxy, compact, nebula, exoplanet, stars, starView, skyGrid, tour, jupiter;
 		std::optional<std::string> ui;
 		std::optional<double> screenshotAfter;
 		std::optional<double> spin;

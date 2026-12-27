@@ -82,6 +82,8 @@ add_library(SVLib STATIC
   Universe/Exoplanets.hpp
   Universe/Galaxy.cpp
   Universe/Galaxy.hpp
+  Universe/JupiterClouds.cpp
+  Universe/JupiterClouds.hpp
   Universe/Moon.cpp
   Universe/Moon.hpp
   Universe/MoonData.cpp
@@ -152,6 +154,10 @@ dahlia_compile_shaders(SVLib
     ${SV_SHADER_DIR}/Rings.frag
     ${SV_SHADER_DIR}/Planet.vert
     ${SV_SHADER_DIR}/Planet.frag
+    ${SV_SHADER_DIR}/JupiterWind.frag
+    ${SV_SHADER_DIR}/JupiterStep.frag
+    ${SV_SHADER_DIR}/JupiterColour.frag
+    ${SV_SHADER_DIR}/JupiterDownsample.frag
     ${SV_SHADER_DIR}/GalaxyGlow.vert
     ${SV_SHADER_DIR}/GalaxyGlow.frag
     ${SV_SHADER_DIR}/GalaxyGlowSky.frag

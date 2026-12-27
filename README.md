@@ -24,6 +24,9 @@ proper motions from the HYG database), and the constellations' lines with them. 
 - The Sun's photosphere in visible light (limb darkening and reddening from its temperature,
   granulation, sunspots and faculae), or its chromosphere in extreme ultraviolet, and its corona,
   with a lens flare when it is far away
+- Jupiter with moving clouds, if you turn them on (Settings > Planets > Moving clouds): a simulation on
+  the graphics card carries its clouds along its jets, eddies and vortices, sped up thousands of
+  times. The Great Red Spot turns, storms drift, merge and fade, and Juno's cyclones ring the blue poles
 - Earth's clouds and their shadows, the Sun's glint on its seas, and its city lights
 - Everything in one HDR scene, bloomed and tone mapped together (Settings > Planets > Glow)
 - Surface relief on the Moon, Mercury and Mars, from their elevation models, at the low sun angles
@@ -590,6 +593,7 @@ through the interface (`src/SV/Application/DebugHooks.hpp` has the details):
 | `SV_SPIN=<degrees>`                           | With the camera turning, this far a second         |
 | `SV_STAR_VIEW`, `SV_SKY_GRID=<index>` | With a star surface view, or the constellations and a sky grid |
 | `SV_UI=<list>`                     | With windows open (settings, help, browse, developer, events, tonight, hidden, search=<text>) |
+| `SV_JUPITER=1`                     | With Jupiter's moving clouds (0 without), whatever the settings |
 | `SV_TOUR=<index>`                  | Playing a tour                                                |
 | `SV_SCREENSHOT=<seconds>`          | Saving a screenshot this long after loading                   |
 | `SV_PROFILE=<seconds>`             | Profiling, printing the frame's times as CSV after this long  |

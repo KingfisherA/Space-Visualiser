@@ -13,6 +13,7 @@
 #include "SV/Graphics/AsyncTexture.hpp"
 #include "SV/Graphics/ModalPipeline.hpp"
 #include "CelestrialBody.hpp"
+#include "JupiterClouds.hpp"
 
 namespace DH
 {
@@ -24,8 +25,6 @@ namespace DH
 
 namespace SV
 {
-	struct SceneContext;
-
 #pragma region Planets
 
 	// A ring system's extent in the planet's equatorial plane, in equatorial radii (see
@@ -107,6 +106,8 @@ namespace SV
 		// Lit surfaces: whether the cloud tops are banded by zonal winds (Jupiter and Saturn), which
 		// adds fine streaks of cloud where the diffuse map is magnified
 		[[nodiscard]] bool HasBandedClouds() const noexcept { return bandedClouds; }
+		// Whether its clouds can be simulated in place of its diffuse map (Jupiter: see JupiterClouds)
+		[[nodiscard]] bool HasProceduralClouds() const noexcept { return proceduralClouds; }
 		// Faint bands of cloud (Venus, Uranus and Neptune), and bright, high clouds (Neptune), that their
 		// maps don't show: how strong each is (0 for none)
 		[[nodiscard]] float GetSoftBands() const noexcept { return softBands; }
@@ -138,6 +139,7 @@ namespace SV
 		double precessionRate = 0.0; // Degrees per day (0 for none)
 		bool litSurface = false;
 		bool bandedClouds = false;
+		bool proceduralClouds = false;
 		float softBands = 0.0f;
 		float highClouds = 0.0f;
 		float brightnessFilter = 1.0f;
@@ -245,6 +247,11 @@ namespace SV
 		// textures that have finished loading
 		void Prepare(DH::CommandList& cmd);
 
+		// Call each frame after Prepare, before the scene render pass: moves Jupiter's simulated clouds on
+		// by `seconds`, where it is large enough in view to see them move, or frees them if not `enabled`
+		// (proceduralJupiter, unless a debug hook has its say)
+		void UpdateClouds(DH::CommandList& cmd, const FrameUniforms& frame, float pixelAngle, double seconds, bool enabled);
+
 		// Planet maps that have finished loading (or failed to), and how many there are
 		struct MapLoadProgress
 		{
@@ -265,6 +272,11 @@ namespace SV
 		// and are hundreds of times fainter than Saturn's main rings; the default shows them as in
 		// long exposures such as Cassini's "The Day the Earth Smiled".
 		float diffuseRingGain = 300.0f;
+
+		// Draw Jupiter with simulated clouds, moving, rather than its photographed map, and how fast
+		// they move (1 for about 1.6 hours of Jupiter's a second)
+		bool proceduralJupiter = false;
+		float jupiterCloudSpeed = 1.0f;
 
 	private:
 		// GPU state of one planet
@@ -307,6 +319,10 @@ namespace SV
 
 		std::unordered_map<const Planet*, PlanetBindings> planetBindings;
 
+		// Jupiter's clouds, while they are on
+		uRef<JupiterClouds> jupiterClouds;
+		[[nodiscard]] bool HasSimulatedClouds(const Planet& planet) const;
+
 		// Bind groups shared by bodies with the same resources (Vulkan's descriptor pool holds 1024
 		// sets, and most moons share an atmosphere and a plain colour map): by atmosphere, and by
 		// the textures bound (with the map flags)
@@ -316,7 +332,7 @@ namespace SV
 			sRef<DH::BindGroup> ringShadow;
 		};
 		std::unordered_map<const SV::Atmosphere::AtmospherePrecomputer*, AtmosphereGroups> atmosphereGroups;
-		std::map<std::array<const void*, 7>, sRef<DH::BindGroup>> mapsGroups;
+		std::map<std::array<const void*, 8>, sRef<DH::BindGroup>> mapsGroups;
 		// By the uniforms' contents: most moons share one (no rings, aurorae or spin)
 		struct PlanetGroup
 		{

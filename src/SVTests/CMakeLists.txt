@@ -7,7 +7,7 @@
 # the search, the choice of texture files and the atmosphere cache's keys and
 # the satellites' orbits (SGP4) and
 # the rise, transit and set times of what is in the sky, and the adaptive quality's steps,
-# and the orbits of a disrupted star's debris.
+# and the orbits of a disrupted star's debris, and Jupiter's winds and vortices.
 
 add_executable(SVTests
   Test.hpp
@@ -17,6 +17,7 @@ add_executable(SVTests
   CatalogueTests.cpp
   DateTests.cpp
   EventTests.cpp
+  JupiterCloudsTests.cpp
   OrbitTests.cpp
   ResolutionTests.cpp
   SatelliteTests.cpp

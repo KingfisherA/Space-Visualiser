@@ -45,6 +45,18 @@ namespace
 	const uint32_t kPlanetFrag[] =
 #include "Planet.frag.inc"
 		;
+	const uint32_t kJupiterWindFrag[] =
+#include "JupiterWind.frag.inc"
+		;
+	const uint32_t kJupiterStepFrag[] =
+#include "JupiterStep.frag.inc"
+		;
+	const uint32_t kJupiterColourFrag[] =
+#include "JupiterColour.frag.inc"
+		;
+	const uint32_t kJupiterDownsampleFrag[] =
+#include "JupiterDownsample.frag.inc"
+		;
 	const uint32_t kGalaxyGlowVert[] =
 #include "GalaxyGlow.vert.inc"
 		;
@@ -197,6 +209,10 @@ namespace
 		{ "Rings.frag", kRingsFrag },
 		{ "Planet.vert", kPlanetVert },
 		{ "Planet.frag", kPlanetFrag },
+		{ "JupiterWind.frag", kJupiterWindFrag },
+		{ "JupiterStep.frag", kJupiterStepFrag },
+		{ "JupiterColour.frag", kJupiterColourFrag },
+		{ "JupiterDownsample.frag", kJupiterDownsampleFrag },
 		{ "GalaxyGlow.vert", kGalaxyGlowVert },
 		{ "GalaxyGlow.frag", kGalaxyGlowFrag },
 		{ "GalaxyGlowSky.frag", kGalaxyGlowSkyFrag },

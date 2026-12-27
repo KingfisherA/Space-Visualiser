@@ -844,6 +844,12 @@ namespace SV
 			const GpuScope scope(cmd, "Atmospheres and uploads");
 			planetRenderer->Prepare(cmd);
 		}
+		{
+			const GpuScope scope(cmd, "Jupiter's clouds");
+			const std::optional<int> hook = GetDebugHooks().jupiter;
+			planetRenderer->UpdateClouds(cmd, frame, GetPointAngle(glm::radians(FOV)), animationStep,
+										 hook ? *hook != 0 : planetRenderer->proceduralJupiter);
+		}
 		if (framesUntilAtmospheresReady > 0 && --framesUntilAtmospheresReady == 0)
 			LogLoadTime("Prepared the atmospheres");
 

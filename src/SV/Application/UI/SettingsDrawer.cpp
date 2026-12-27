@@ -274,6 +274,18 @@ namespace SV
 						  "(0 for none): ovals around their magnetic poles, on their "
 						  "night sides. Exaggerated: real aurorae are far too faint to "
 						  "see from space next to a sunlit planet.");
+			UI::SectionLabel("JUPITER");
+			UI::ToggleRow("Moving clouds", &planetRenderer->proceduralJupiter,
+						  "Draws Jupiter with simulated clouds, not Cassini's map:\n"
+						  "the Great Red Spot turns, and storms drift and merge.\n"
+						  "Uses more graphics memory, most at a Volumetric\n"
+						  "quality of High or above.");
+			ImGui::BeginDisabled(!planetRenderer->proceduralJupiter);
+			UI::SliderRow("Cloud speed", &planetRenderer->jupiterCloudSpeed, 0.0f, 10.0f,
+						  "%.1f", 0,
+						  "How fast Jupiter's clouds move, whatever the speed\n"
+						  "of time (0 stops them)");
+			ImGui::EndDisabled();
 			UI::SectionLabel("SMALL BODIES");
 			if (smallBodyRenderer != nullptr)
 			{
@@ -301,7 +313,8 @@ namespace SV
 			}
 			if (ResetButton())
 				ResetSettings({ "sceneBloom", "auroraBrightness", "asteroidBrightness", "cometGlow",
-								"faintRingGain" });
+								"faintRingGain", "planets.proceduralJupiter",
+								"planets.jupiterCloudSpeed" });
 			ImGui::EndChild();
 			ImGui::EndTabItem();
 		}

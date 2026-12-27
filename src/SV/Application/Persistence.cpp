@@ -162,7 +162,11 @@ namespace SV
 			Float("stars.flareIntensity", &stars.flareIntensity, 0.0f, 2.0f);
 		}
 		if (planetRenderer != nullptr)
+		{
 			Float("faintRingGain", &planetRenderer->diffuseRingGain, 0.0f, 3000.0f);
+			Bool("planets.proceduralJupiter", &planetRenderer->proceduralJupiter);
+			Float("planets.jupiterCloudSpeed", &planetRenderer->jupiterCloudSpeed, 0.0f, 10.0f);
+		}
 		if (cometRenderer != nullptr)
 			Float("cometGlow", &cometRenderer->brightness, 0.05f, 20.0f);
 		if (smallBodyRenderer != nullptr)

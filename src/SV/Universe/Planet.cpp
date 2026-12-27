@@ -135,6 +135,7 @@ namespace SV
 		polarRatio = 66854.0f / (float)RADIUS_KM;
 		litSurface = true;
 		bandedClouds = true;
+		proceduralClouds = true;
 		surfaceAlbedo = 0.6f;
 
 		// Jupiter's rings are all dust, knocked off its inner moons by micrometeoroids, and reddish.
@@ -402,8 +403,9 @@ namespace SV
 		{
 			glm::mat4 transform;
 			glm::vec4 axes[3];
+			glm::vec4 clouds; // xy = JupiterClouds::GetClock
 		};
-		static_assert(sizeof(PlanetPushConstants) == 112);
+		static_assert(sizeof(PlanetPushConstants) == 128);
 
 		// Mirrors Shaders/Include/PlanetUniforms.glsl (std140): what of a planet doesn't change from
 		// frame to frame
@@ -434,6 +436,7 @@ namespace SV
 		constexpr int PLANET_LIT_SURFACE = 16;
 		constexpr int PLANET_BANDED_CLOUDS = 32;
 		constexpr int PLANET_HAS_NORMAL = 64;
+		constexpr int PLANET_PROCEDURAL_CLOUDS = 128;
 
 		constexpr unsigned int SPHERE_SUBDIVISIONS = 50;
 
@@ -473,7 +476,8 @@ namespace SV
 			FragmentTexture(1),
 			FragmentTexture(2, true) });
 		mapsLayout = DH::BindGroupLayout::Create({
-			FragmentTexture(0), FragmentTexture(1), FragmentTexture(2), FragmentTexture(3), FragmentTexture(4), FragmentTexture(5) });
+			FragmentTexture(0), FragmentTexture(1), FragmentTexture(2), FragmentTexture(3), FragmentTexture(4), FragmentTexture(5),
+			FragmentTexture(6) });
 		planetLayout = DH::BindGroupLayout::Create({ { 0, DH::ShaderResourceType::UniformBuffer, DH::ShaderStage::Fragment } });
 		// The ring map, the dust map, and the planet's diffuse map (for the light the planet sheds on its rings)
 		ringLayout = DH::BindGroupLayout::Create({ FragmentTexture(0), FragmentTexture(1), FragmentTexture(2) });
@@ -543,7 +547,11 @@ namespace SV
 		};
 
 		using Entry = DH::BindGroupEntry;
-		const sRef<DH::Texture> diffuseMap = TextureOrBlack(planet.GetDiffuseMap(), 0);
+		const bool simulated = HasSimulatedClouds(planet);
+		if (simulated)
+			bindings.mapFlags |= PLANET_PROCEDURAL_CLOUDS;
+		const sRef<DH::Texture> diffuseMap = simulated ? sRef<DH::Texture>(jupiterClouds->GetColourMap()) : TextureOrBlack(planet.GetDiffuseMap(), 0);
+		const sRef<DH::Texture> windMap = simulated ? sRef<DH::Texture>(jupiterClouds->GetWindMap()) : sRef<DH::Texture>(context.blackTexture);
 		const sRef<DH::Texture> specularMap = TextureOrBlack(planet.GetSpecularMap(), PLANET_HAS_SPECULAR);
 		const sRef<DH::Texture> cloudsMap = TextureOrBlack(planet.GetCloudsMap(), PLANET_HAS_CLOUDS);
 		const sRef<DH::Texture> ringMap = TextureOrBlack(planet.GetRingMap(), PLANET_HAS_RINGS);
@@ -551,8 +559,8 @@ namespace SV
 		const sRef<DH::Texture> normalMap = TextureOrBlack(planet.HasLitSurface() ? planet.GetNormalMap() : nullptr, PLANET_HAS_NORMAL);
 
 		// Shared with any other body with the same maps
-		const std::array<const void*, 7> key = { diffuseMap.get(), specularMap.get(), cloudsMap.get(), ringMap.get(), nightMap.get(),
-												 normalMap.get(), reinterpret_cast<const void*>((uintptr_t)bindings.mapFlags) };
+		const std::array<const void*, 8> key = { diffuseMap.get(), specularMap.get(), cloudsMap.get(), ringMap.get(), nightMap.get(),
+												 normalMap.get(), windMap.get(), reinterpret_cast<const void*>((uintptr_t)bindings.mapFlags) };
 		sRef<DH::BindGroup>& mapsGroup = mapsGroups[key];
 		if (mapsGroup == nullptr)
 		{
@@ -562,7 +570,8 @@ namespace SV
 				Entry::TextureSampler(2, cloudsMap, context.mapSampler),
 				Entry::TextureSampler(3, ringMap, context.ringSampler),
 				Entry::TextureSampler(4, nightMap, context.mapSampler),
-				Entry::TextureSampler(5, normalMap, context.mapSampler) });
+				Entry::TextureSampler(5, normalMap, context.mapSampler),
+				Entry::TextureSampler(6, windMap, context.mapSampler) });
 		}
 		bindings.mapsGroup = mapsGroup;
 		// Drop groups no body uses any more (such as those for maps before they loaded)
@@ -720,6 +729,60 @@ namespace SV
 					  << " loaded from the cache\n";
 	}
 
+	bool PlanetRenderer::HasSimulatedClouds(const Planet& planet) const
+	{
+		return planet.HasProceduralClouds() && jupiterClouds != nullptr && jupiterClouds->IsReady();
+	}
+
+	void PlanetRenderer::UpdateClouds(DH::CommandList& cmd, const FrameUniforms& frame, const float pixelAngle, const double seconds,
+									  const bool enabled)
+	{
+		// The smallest disc whose clouds are kept moving (pixels of radius)
+		constexpr float MIN_MOVING_PIXELS = 12.0f;
+
+		const Planet* jupiter = nullptr;
+		for (const sRef<Planet>& planet : planets)
+		{
+			if (planet->HasProceduralClouds() && planetBindings.contains(planet.get()))
+				jupiter = planet.get();
+		}
+		if (jupiter == nullptr)
+			return;
+
+		// Made when turned on, or for another quality, and freed when turned off
+		const bool wasReady = HasSimulatedClouds(*jupiter);
+		const bool stale = jupiterClouds != nullptr && (!enabled || jupiterClouds->GetWidth() != JupiterClouds::ChooseWidth());
+		if (stale)
+		{
+			// (Frames being drawn may still use them)
+			DH::GPUContext::Get()->WaitIdle();
+			jupiterClouds = nullptr;
+			if (wasReady)
+				UpdateMapBindings(*jupiter, planetBindings[jupiter]);
+		}
+		if (!enabled)
+			return;
+		if (jupiterClouds == nullptr)
+			jupiterClouds = umake<JupiterClouds>(JupiterClouds::ChooseWidth());
+
+		const bool isReady = jupiterClouds->IsReady();
+		if (isReady)
+		{
+			// Too small to see them move, or out of view
+			const glm::vec3 offset = jupiter->GetTranslation() - glm::vec3(frame.cameraPosition);
+			const float distance = glm::length(offset), radius = GetUnitsPerRadius(*jupiter);
+			if (radius < MIN_MOVING_PIXELS * pixelAngle * distance)
+				return;
+			const glm::vec4 clip = frame.viewProjection * glm::vec4(jupiter->GetTranslation(), 1.0f);
+			const glm::vec2 margin = radius * glm::vec2(std::abs(frame.projection[0][0]), std::abs(frame.projection[1][1])) * 1.5f;
+			if (distance > 2.0f * radius && (clip.w < 0.0f || std::abs(clip.x) > clip.w + margin.x || std::abs(clip.y) > clip.w + margin.y))
+				return;
+		}
+		jupiterClouds->Update(cmd, seconds, jupiterCloudSpeed);
+		if (!isReady && jupiterClouds->IsReady())
+			UpdateMapBindings(*jupiter, planetBindings[jupiter]);
+	}
+
 	void PlanetRenderer::CreatePlanetGroup(const Planet& planet, PlanetBindings& bindings)
 	{
 		const PlanetRings& rings = planet.GetRings();
@@ -846,7 +909,8 @@ namespace SV
 				{ glm::vec4(rotation[0], planet.HasLitSurface() ? planet.GetSurfaceAlbedo()
 															  : planet.GetAtmosphere()->GetSurfaceAtmoIntensity()),
 				  glm::vec4(rotation[1], (float)bindings.mapFlags),
-				  glm::vec4(rotation[2], GetUnitsPerRadius(planet)) }
+				  glm::vec4(rotation[2], GetUnitsPerRadius(planet)) },
+				glm::vec4((bindings.mapFlags & PLANET_PROCEDURAL_CLOUDS) != 0 ? jupiterClouds->GetClock() : glm::vec2(0.0f), 0.0f, 0.0f)
 			};
 
 			cmd.BindGroup(1, *bindings.atmosphereGroup);

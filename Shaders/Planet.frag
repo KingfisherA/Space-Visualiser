@@ -21,6 +21,8 @@ layout(set = 2, binding = 2) uniform sampler2D uCloudsMap;
 layout(set = 2, binding = 3) uniform sampler2D uRingMap;
 layout(set = 2, binding = 4) uniform sampler2D uNightMap;
 layout(set = 2, binding = 5) uniform sampler2D uNormalMap;
+// Simulated clouds: xyz = their wind (planet space, radians an hour), w = how turbulent it is
+layout(set = 2, binding = 6) uniform sampler2D uWindMap;
 
 #define RING_MAP uRingMap
 #define TRANSMITTANCE_TEXTURE transmittanceTexture
@@ -146,6 +148,60 @@ float CloudStreaks(vec2 uv, float texelsPerPixel, float mapWidth, float time)
         amplitude *= 0.55;
     }
     return 1.0 + STRENGTH * magnified * streaks;
+}
+
+// Detail of the simulated clouds finer than their map, where it is magnified (as CloudStreaks), carried
+// by their winds: two layers take turns to start again, before the winds draw them out of shape.
+// Returns a factor on the albedo, 1 on average.
+float SimulatedStreaks(vec3 direction, vec4 wind, float texelsPerPixel, float mapWidth, float hours)
+{
+    const float STRENGTH = 0.15;
+    const float STRETCH = 2.6;
+    const float PERIOD = 24.0; // Hours (JupiterClouds::CLOCK_PERIOD is a multiple)
+
+    float magnified = 1.0 - smoothstep(0.45, 1.3, texelsPerPixel);
+    if (magnified <= 0.0)
+        return 1.0;
+    float pixelAngle = texelsPerPixel * 2.0 * PI / mapWidth;
+    float streaks = 0.0;
+    for (int layer = 0; layer < 2; layer++)
+    {
+        float turn = hours / PERIOD + 0.5 * float(layer);
+        float seed = 7.31 * mod(floor(turn), 512.0) + 3.7 * float(layer);
+        vec3 p = direction - wind.xyz * ((fract(turn) - 0.5) * PERIOD);
+        float frequency = mapWidth / (4.0 * PI) / STRETCH;
+        vec3 q = p * frequency * 0.7;
+        vec3 fold = vec3(snoise(vec4(q, seed)), snoise(vec4(q + 19.0, seed)), snoise(vec4(q + 43.0, seed)));
+        p += fold * (0.8 * clamp(wind.w, 0.3, 1.2) / frequency);
+        p.y *= STRETCH;
+        float amplitude = 0.5, sum = 0.0;
+        for (int i = 0; i < 4; i++)
+        {
+            float resolved = 1.0 - smoothstep(0.3, 0.8, frequency * STRETCH * pixelAngle);
+            float n = snoise(vec4(p * frequency, seed + 5.3 * float(i)));
+            sum += n * amplitude * resolved;
+            p += fold.zxy * (0.35 * n / frequency);
+            frequency *= 2.1;
+            amplitude *= 0.62;
+        }
+        streaks += sum * sin(PI * fract(turn));
+    }
+    return 1.0 + STRENGTH * magnified * streaks;
+}
+
+// The normal of the simulated clouds' tops, tilted by the slope of their height (their map's alpha)
+vec3 CloudTopNormal(vec3 normal, vec3 direction, vec2 uvDx, vec2 uvDy)
+{
+    const float RELIEF = 0.1;
+    vec2 size = vec2(textureSize(uDiffuseMap, 0));
+    float reach = 1.5 * max(2.0 * PI / size.x, PI * max(length(uvDx * size), length(uvDy * size)) / size.y);
+    vec3 east = normalize(vec3(direction.z, 0.0, -direction.x) + vec3(1e-6, 0.0, 0.0));
+    vec3 north = cross(direction, east);
+    float slopeEast = textureGrad(uDiffuseMap, MapCoordinates(normalize(direction + east * reach)), uvDx, uvDy).a -
+                      textureGrad(uDiffuseMap, MapCoordinates(normalize(direction - east * reach)), uvDx, uvDy).a;
+    float slopeNorth = textureGrad(uDiffuseMap, MapCoordinates(normalize(direction + north * reach)), uvDx, uvDy).a -
+                       textureGrad(uDiffuseMap, MapCoordinates(normalize(direction - north * reach)), uvDx, uvDy).a;
+    return normalize(normal - RELIEF * (slopeEast * east + slopeNorth * north));
 }
 
 // The faint bands and bright, high clouds of planets whose maps show little (Venus, Uranus and
@@ -418,6 +474,17 @@ void ShadePlanet()
             }
             litNormal = normalize(mix(normal, litNormal, smoothstep(-0.1, 0.05, dot(normal, toSun))));
         }
+        // Simulated clouds: where on their map those here now were when it was last moved on
+        bool simulated = (flags & PLANET_PROCEDURAL_CLOUDS) != 0;
+        vec2 cloudsUv = uv;
+        vec4 wind = vec4(0.0);
+        if (simulated)
+        {
+            wind = textureLod(uWindMap, uv, 0.0);
+            vec3 carried = normalize(groundDirection - wind.xyz * uPlanet.clouds.y);
+            cloudsUv = MapCoordinates(carried);
+            litNormal = normalize(mix(normal, CloudTopNormal(normal, carried, uvDx, uvDy), smoothstep(-0.1, 0.05, dot(normal, toSun))));
+        }
         vec3 beam = atmosphere.solar_irradiance *
                     GetTransmittanceToSun(atmosphere, transmittanceTexture, r, dot(groundS, sunDirectionS) / r) * shadow;
         vec3 sunlight = beam * max(dot(litNormal, toSun), 0.0);
@@ -430,12 +497,13 @@ void ShadePlanet()
 
         // The diffuse map is a display image normalised to its brightest point: scale it to the
         // planet's reflectance
-        vec3 albedo = pow(SampleDiffuse(uv, uvDx, uvDy), vec3(2.2)) * uPlanet.axes[0].w * fineAlbedo;
+        vec3 albedo = pow(SampleDiffuse(cloudsUv, uvDx, uvDy), vec3(2.2)) * uPlanet.axes[0].w * fineAlbedo;
         if ((flags & PLANET_BANDED_CLOUDS) != 0)
         {
             vec2 mapSize = vec2(textureSize(uDiffuseMap, 0));
             float texelsPerPixel = max(length(uvDx * mapSize), length(uvDy * mapSize));
-            albedo *= CloudStreaks(uv, texelsPerPixel, mapSize.x, uFrame.times.x);
+            albedo *= simulated ? SimulatedStreaks(groundDirection, wind, texelsPerPixel, mapSize.x, uPlanet.clouds.x)
+                                : CloudStreaks(uv, texelsPerPixel, mapSize.x, uFrame.times.x);
         }
         if (uPlanetUniforms.shape.w > 0.0 || uPlanetUniforms.mesh.y > 0.0)
             albedo *= SoftBands(uv, uPlanetUniforms.shape.w, uPlanetUniforms.mesh.y, pixelAngle * viewDistance, uFrame.times.x);
