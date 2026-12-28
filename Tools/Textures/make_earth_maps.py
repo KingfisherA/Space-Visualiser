@@ -1,8 +1,8 @@
-"""Builds 8192x4096 maps of Earth (day, night, water and clouds), Jupiter's map (4096x2048) and Earth's
-relief (4096x2048), from NASA's and NOAA's global images (about 330 MB is fetched in all), as BC7 DDS
+"""Builds 8192x4096 maps of Earth (day, night, water and clouds) and its relief
+(4096x2048), from NASA's and NOAA's global images (about 330 MB is fetched in all), as BC7 DDS
 files (see encode_bc7.py, whose encoder this needs).
 
-usage: make_earth_maps.py <cache dir> <texture dir> [day] [night] [relief] [clouds] [jupiter]
+usage: make_earth_maps.py <cache dir> <texture dir> [day] [night] [relief] [clouds]
 
 They are written beside the 1536x768 maps, which Space Visualiser falls back to without them:
 equirectangular, east-positive and centred on longitude 0, the layout Shaders/Planet.frag expects.
@@ -17,8 +17,6 @@ Sources:
            make_normal_maps.py's, and what is water (its specular map)
   clouds:  Blue Marble: Clouds, 2001 (NASA Goddard Space Flight Center, Reto Stockli), from the Internet
            Archive, as NASA no longer has it online
-  jupiter: Cassini's map of Jupiter, December 2000 (NASA/JPL/Space Science Institute, PIA07782): 3601
-           pixels wide, so a larger map would show no more
 """
 import base64
 import hashlib
@@ -37,14 +35,13 @@ BMNG = 'https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/'
 DAY = BMNG + 'bmng-base/july/world.200407.3x21600x10800.jpg'
 SEA = BMNG + 'bmng-topography-bathymetry/july/world.topo.bathy.200407.3x21600x10800.jpg'
 NIGHT = 'https://assets.science.nasa.gov/content/dam/science/esd/eo/images/imagerecords/144000/144898/BlackMarble_2016_3km.jpg'
-JUPITER = 'https://assets.science.nasa.gov/content/dam/science/psd/photojournal/pia/pia07/pia07782/PIA07782.jpg'
 ELEVATION = 'https://coastwatch.pfeg.noaa.gov/erddap/griddap/etopo180.nc?altitude%5B(-90.0):2:(90.0)%5D%5B(-180.0):2:(180.0)%5D'
 CLOUDS = 'https://web.archive.org/web/20231213022202id_/https://eoimages.gsfc.nasa.gov/images/imagerecords/57000/57747/cloud_combined_8192.tif'
 # (SHA-1, the same in every whole copy the archive has; it sometimes sends the file cut short)
 CLOUDS_DIGEST = 'K7EFQ6TC6OUBAZZZMVA23FRS4UPSO5VE'
 
 SIZE = (8192, 4096)
-RELIEF_SIZE = JUPITER_SIZE = (4096, 2048)
+RELIEF_SIZE = (4096, 2048)
 RADIUS = 6371000.0
 # As make_normal_maps.py's, but steeper: Earth's relief is gentle for its size
 EXAGGERATION = 8.0
@@ -152,34 +149,7 @@ def make_clouds(cache, out_dir):
     save(np.asarray(image.resize(SIZE, Image.LANCZOS)), out_dir, 'Earth/NASA/8192x4096/Earth Clouds.dds', 'mask')
 
 
-def zonal(image):
-    """The mean colour at each latitude, blurred a little"""
-    from scipy.ndimage import gaussian_filter1d
-    return gaussian_filter1d(image.mean(axis=1, keepdims=True), 8, axis=0, mode='nearest')
-
-
-def make_jupiter(cache, out_dir):
-    new = np.asarray(load(JUPITER, cache, JUPITER_SIZE), dtype=np.float64)
-    old = np.asarray(Image.open(os.path.join(out_dir, 'Solar System/Jupiter/Jupiter Cassini 1536x768.jpg')).convert('RGB'), dtype=np.float64)
-    # Turned to the old map's longitudes, whichever way they differ (the peak of their correlation)
-    small = np.asarray(Image.fromarray(new.astype(np.uint8)).resize((1536, 768), Image.LANCZOS), dtype=np.float64).mean(axis=2)
-    a = np.fft.rfft(small - small.mean(axis=1, keepdims=True), axis=1)
-    b = np.fft.rfft(old.mean(axis=2) - old.mean(axis=2).mean(axis=1, keepdims=True), axis=1)
-    correlation = np.fft.irfft((np.conj(a) * b).sum(axis=0), n=1536)
-    shift = int(np.argmax(correlation))
-    score = correlation.max() / np.sqrt((np.abs(a) ** 2).sum() * (np.abs(b) ** 2).sum()) * 1536 / 2
-    print(f'Jupiter: turned by {shift * 360 / 1536:.1f} degrees, correlation {score:.2f}')
-    new = np.roll(new, round(shift * JUPITER_SIZE[0] / 1536), axis=1)
-    # With the old map's colours at each latitude, and with its poles, which this one smears
-    old = np.asarray(Image.fromarray(old.astype(np.uint8)).resize(JUPITER_SIZE, Image.BICUBIC), dtype=np.float64)
-    new = new * (zonal(old) + 1.0) / (zonal(new) + 1.0)
-    latitude = np.abs(90.0 - (np.arange(JUPITER_SIZE[1]) + 0.5) * 180.0 / JUPITER_SIZE[1])
-    polar = np.clip((latitude - 48.0) / 10.0, 0, 1)[:, None, None]
-    new = np.clip(new * (1 - polar) + old * polar, 0, 255)
-    save(new.astype(np.uint8), out_dir, 'Jupiter/Jupiter Cassini 4096x2048.dds', 'colour')
-
-
-MAKERS = {'day': make_day, 'night': make_night, 'relief': make_relief, 'clouds': make_clouds, 'jupiter': make_jupiter}
+MAKERS = {'day': make_day, 'night': make_night, 'relief': make_relief, 'clouds': make_clouds}
 
 
 def main():

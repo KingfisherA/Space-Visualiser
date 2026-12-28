@@ -152,7 +152,7 @@ Solar System/Earth/NASA/1536x768/Earth Specular Map.jpg
 Solar System/Earth/NASA/1536x768/Earth Clouds.jpg
 Solar System/Earth/NASA/1536x768/Earth Night.jpg
 Solar System/Mars/Mars 1536x768.jpg
-Solar System/Jupiter/Jupiter Cassini 1536x768.jpg
+Solar System/Jupiter/Jupiter Cassini Juno 1536x768.jpg
 Solar System/Saturn/Saturn Cassini ISS 1536x768.png
 Solar System/Saturn/Saturn Rings 8192x4.png
 Solar System/Uranus/Uranus 1536x768.jpg
@@ -181,7 +181,7 @@ Solar System/Earth/NASA/8192x4096/{Earth,Earth Night,Earth Specular Map,Earth Cl
 Solar System/Earth/NASA/Earth Normal 4096x2048.dds
 Solar System/Earth/Moons/Moon 8192x4096.dds
 Solar System/Earth/Moons/Moon Normal 4096x2048.dds
-Solar System/Jupiter/Jupiter Cassini 4096x2048.dds
+Solar System/Jupiter/Jupiter Cassini Juno 8192x4096.dds
 Solar System/Jupiter/Moons/{Europa,Ganymede,Callisto} 8192x4096.dds
 ```
 
@@ -201,8 +201,11 @@ on the CPU instead. Packages leave out the JPEGs and PNGs that a DDS file replac
   (MESSENGER) and Mars (MGS MOLA) from their elevation models. Both read only the rows they need
   from the multi-gigabyte mosaics (`remote_tiff.py`), about 2.6 GB in all.
 - `make_earth_maps.py` builds the 8192x4096 maps of Earth (NASA Earth Observatory's Blue Marble and
-  Black Marble), its relief and seas (NOAA's ETOPO1) and Jupiter (Cassini, NASA/JPL/Space Science
-  Institute) from about 330 MB of downloads. It needs the 1536x768 maps beside them.
+  Black Marble) and its relief and seas (NOAA's ETOPO1) from about 330 MB of downloads. It needs the
+  1536x768 maps beside them.
+- `make_jupiter_map.py` builds Jupiter's 8192x4096 map from the
+  [merged Cassini and Juno map](https://www.planetary.org/space-images/merged-cassini-and-juno)
+  (NASA / JPL-Caltech / SSI / SwRI / MSSS / ASI / INAF / JIRAM / Björn Jónsson, CC BY 3.0).
 - `encode_bc7.py` compresses an image to a DDS file. With `--all` it compresses the best version of
   every map that has no DDS file yet.
 - `make_saturn_map.py` builds the Saturn map from Cassini data, and `downscale_texture.py` resizes
@@ -214,6 +217,7 @@ python3 Tools/Textures/make_moon_maps.py <download cache> "Data Files/Textures" 
 python3 Tools/Textures/make_planet_maps.py <download cache> "Data Files/Textures"
 python3 Tools/Textures/make_normal_maps.py <download cache> "Data Files/Textures"
 python3 Tools/Textures/make_earth_maps.py <download cache> "Data Files/Textures"
+python3 Tools/Textures/make_jupiter_map.py <download cache> "Data Files/Textures"
 python3 Tools/Textures/encode_bc7.py --all "Data Files/Textures"
 ```
 

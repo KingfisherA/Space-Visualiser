@@ -128,8 +128,8 @@ namespace SV
 
 	Jupiter::Jupiter() : Planet(1.89819E27, make<SV::Atmosphere::JupiterAtmosphere>())
 	{
-		// Cassini ISS global map
-		diffuseMap = make<AsyncTexture>("Solar System/Jupiter/Jupiter Cassini 1536x768.jpg");
+		// Cassini's global map of December 2000, with JunoCam's views of the poles
+		diffuseMap = make<AsyncTexture>("Solar System/Jupiter/Jupiter Cassini Juno 1536x768.jpg");
 		// 1 bar radii (km): 71492 equatorial, 66854 polar
 		constexpr double RADIUS_KM = 71492.0;
 		polarRatio = 66854.0f / (float)RADIUS_KM;
