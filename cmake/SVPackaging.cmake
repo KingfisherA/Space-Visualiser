@@ -93,8 +93,11 @@ if(SV_PACKAGE_DATA)
   set(SV_DATA_EXCLUDE
     PATTERN ".DS_Store" EXCLUDE PATTERN "._*" EXCLUDE
     PATTERN "Thumbs.db" EXCLUDE PATTERN "desktop.ini" EXCLUDE)
-  install(DIRECTORY "${SV_DATA_DIR}/"
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/space-visualiser/Textures COMPONENT Data ${SV_DATA_EXCLUDE})
+  # Without the images there are compressed (DDS) versions of
+  install(CODE "
+    include([[${PROJECT_SOURCE_DIR}/cmake/SVCopyTextures.cmake]])
+    sv_copy_textures([[${SV_DATA_DIR}]]
+                     \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_DATADIR}/space-visualiser/Textures\")" COMPONENT Data)
   install(DIRECTORY "${SV_CATALOGUE_DIR}/"
     DESTINATION ${CMAKE_INSTALL_DATADIR}/space-visualiser/Catalogues COMPONENT Data ${SV_DATA_EXCLUDE})
 endif()

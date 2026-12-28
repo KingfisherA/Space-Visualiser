@@ -1316,6 +1316,18 @@ namespace SV
 					splashScreen->Dismiss();
 					loadStage = LoadStage::Loaded;
 					LogLoadTime(maps.loaded == maps.total ? "Loaded the textures" : "Stopped waiting for the textures");
+					// Most pipelines have been made by now: kept however this run ends
+					if (!DH::GPUContext::GetPipelineCacheDirectory().empty())
+					{
+						DH::GPUContext* gpu = DH::GPUContext::Get();
+						const DH::PipelineCacheStats& stats = gpu->GetPipelineCacheStats();
+						// (Not every driver has a cache, or says what came from it)
+						if (stats.compiled + stats.loaded > 0)
+							std::cout << "[SV] Pipelines: " << stats.compiled << " compiled, " << stats.loaded
+									  << " loaded from the cache\n";
+						if (gpu->SavePipelineCache())
+							LogLoadTime("Saved the compiled pipelines");
+					}
 				}
 				break;
 			}

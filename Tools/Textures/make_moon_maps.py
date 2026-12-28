@@ -2,13 +2,13 @@
 
 usage: make_moon_maps.py <cache dir> <texture dir> [--size WxH] [names...]
 
---size writes the named maps at that size (such as 4096x2048) instead of the sizes in MAPS. Space
+--size writes the named maps at that size (such as 8192x4096) instead of the sizes in MAPS. Space
 Visualiser loads the largest map of a body that fits its texture budget, so larger maps can sit
 beside the defaults.
 
 Sources are downloaded into the cache directory (about 1.5 GB; files already there are reused).
-Each map is written to <texture dir>/Solar System/<Planet>/Moons/<Moon> <W>x<H>.jpg as an
-equirectangular, east-positive map centred on longitude 0 (the longitude facing the planet), the
+Each map is written to <texture dir>/Solar System/<Planet>/Moons/<Moon> <W>x<H>.dds (BC7: see
+encode_bc7.py, whose encoder this needs) as an equirectangular, east-positive map centred on longitude 0 (the longitude facing the planet), the
 layout Shaders/Planet.frag expects. Areas the spacecraft never imaged (the poles of the Galilean
 moons, the northern hemispheres of Triton and the Uranian moons) are filled smoothly from the
 surrounding surface. Greyscale mosaics are tinted with the moon's colour.
@@ -25,7 +25,7 @@ Sources:
     Triton (Voyager 2), and the dwarf planet Pluto and its moon Charon (New Horizons LORRI and
     MVIC, 2017)
 
-Pluto's map is written to <texture dir>/Solar System/Pluto/Pluto <W>x<H>.jpg, as it is not a moon.
+Pluto's map is written to <texture dir>/Solar System/Pluto/Pluto <W>x<H>.dds, as it is not a moon.
 """
 import os
 import struct
@@ -36,6 +36,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from PIL import Image
+
+from encode_bc7 import save_bc7
 
 Image.MAX_IMAGE_PIXELS = None
 
@@ -116,9 +118,9 @@ def read_tiff(path):
 
 
 def lro_wac(cache):
-    """The LRO WAC global mosaic (303 pixels per degree, 6 GB): 2048 of its rows, fetched by range
-    request, box filtered across to 4096 columns"""
-    path = os.path.join(cache, 'moon_wac_4096x2048.npy')
+    """The LRO WAC global mosaic (303 pixels per degree, 6 GB): 4096 of its rows, fetched by range
+    request, box filtered across to 8192 columns"""
+    path = os.path.join(cache, 'moon_wac_8192x4096.npy')
     if os.path.exists(path):
         return np.load(path)
     url = USGS + 'LRO_WAC_Mosaic_Global_303ppd.tif'
@@ -126,18 +128,18 @@ def lro_wac(cache):
     assert struct.unpack('<H', head[2:4])[0] == 43, 'expected a BigTIFF'
     width, height, strip_offsets = 109164, 54582, 437008
     offsets = struct.unpack('<%dQ' % height, head[strip_offsets:strip_offsets + 8 * height])
-    rows = [int((i + 0.5) * height / 2048) for i in range(2048)]
+    rows = [int((i + 0.5) * height / 4096) for i in range(4096)]
 
     def fetch(row):
         start = offsets[row]
         request = urllib.request.Request(url, headers={'Range': f'bytes={start}-{start + width - 1}'})
         return np.frombuffer(urllib.request.urlopen(request, timeout=120).read(), np.uint8)
 
-    print('downloading 2048 rows of', url, flush=True)
+    print('downloading 4096 rows of', url, flush=True)
     with ThreadPoolExecutor(16) as pool:
         image = np.stack(list(pool.map(fetch, rows)))
-    edges = np.linspace(0, width, 4097).astype(int)
-    sums = np.concatenate([np.zeros((2048, 1)), np.cumsum(image, axis=1, dtype=np.float64)], axis=1)
+    edges = np.linspace(0, width, 8193).astype(int)
+    sums = np.concatenate([np.zeros((4096, 1)), np.cumsum(image, axis=1, dtype=np.float64)], axis=1)
     columns = ((sums[:, edges[1:]] - sums[:, edges[:-1]]) / np.diff(edges)).astype(np.float32)
     os.makedirs(cache, exist_ok=True)
     np.save(path, columns)
@@ -178,8 +180,8 @@ def reduce(image, mask, width):
     factor = max(1, image.shape[1] // width)
     h, w = image.shape[0] // factor, image.shape[1] // factor
     channels = 1 if image.ndim == 2 else image.shape[2]
-    total = np.zeros((h, w, channels), np.float64)
-    count = np.zeros((h, w), np.float64)
+    total = np.zeros((h, w, channels), np.float32)
+    count = np.zeros((h, w), np.float32)
     for y in range(h):  # Row by row, to bound memory
         rows = slice(y * factor, (y + 1) * factor)
         block = image[rows, :w * factor].reshape(factor, w, factor, channels).astype(np.float64)
@@ -227,10 +229,11 @@ def make(name, cache, out_dir, size_override=None, save=True):
         from PIL import ImageFilter
         coverage = np.asarray(Image.fromarray(coverage.astype(np.float32)).filter(ImageFilter.MinFilter(ERODE[name])))
     if coverage.min() < 0.999:
-        # Filled with the map repeated either side, so the fill wraps around in longitude (without
-        # a seam where the map's edges meet)
-        w = image.shape[1]
-        image = fill(np.concatenate([image] * 3, axis=1), np.concatenate([coverage] * 3, axis=1))[:, w:2 * w]
+        # Filled with a quarter of the map repeated either side, so the fill wraps around in longitude
+        # (without a seam where the map's edges meet)
+        w, side = image.shape[1], image.shape[1] // 4
+        around = np.arange(-side, w + side) % w
+        image = fill(image[:, around], coverage[:, around])[:, side:side + w]
     # East-positive, centred on longitude 0
     image = np.roll(image, int(round(-centre / 360.0 * image.shape[1])), axis=1)
     image = np.clip(resize(image, size), 0.0, 1.0)
@@ -275,12 +278,11 @@ def make(name, cache, out_dir, size_override=None, save=True):
         brightest = mean_albedo / (linear @ np.array([0.2126, 0.7152, 0.0722])).mean()
     if not save:
         return brightest
-    out = Image.fromarray((linear ** (1 / 2.2) * 255 + 0.5).astype(np.uint8))
+    out = (linear ** (1 / 2.2) * 255 + 0.5).astype(np.uint8)
     folder = os.path.join(out_dir, 'Solar System', planet) if name == planet else os.path.join(out_dir, 'Solar System', planet, 'Moons')
-    path = os.path.join(folder, f'{name} {size[0]}x{size[1]}.jpg')
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    out.save(path, quality=92)
-    print(f'{name:10s} {path}  albedo scale {brightest:.3f}', flush=True)
+    path = os.path.join(folder, f'{name} {size[0]}x{size[1]}.dds')
+    save_bc7(out, path)
+    print(f'{name:10s} albedo scale {brightest:.3f}', flush=True)
     return brightest
 
 

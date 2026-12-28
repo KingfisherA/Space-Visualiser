@@ -4,12 +4,13 @@
 usage: make_normal_maps.py <cache dir> <texture dir> [names...]
 
 Each map is written beside the body's surface map, as
-<texture dir>/Solar System/<Planet>/[Moons/]<Body> Normal 2048x1024.png: equirectangular,
+<texture dir>/Solar System/<Planet>/[Moons/]<Body> Normal 4096x2048.dds (BC7:
+see encode_bc7.py, whose encoder this needs): equirectangular,
 east-positive and centred on longitude 0 (as the surface maps), holding the surface normal in the
 local east, north, up frame as RGB = (normal + 1) / 2, with slopes steepened by EXAGGERATION so that
 gentle ones survive 8-bit storage and show at the low sun angles near the terminator.
 
-Sources (asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/), about 650 MB read in all:
+Sources (asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/), about 1.3 GB read in all:
   Moon:    LRO LOLA global elevation model, 118 m per pixel (2014)
   Mars:    MGS MOLA global elevation model, 463 m per pixel
   Mercury: MESSENGER global elevation model, 665 m per pixel (USGS, v2)
@@ -18,12 +19,12 @@ import os
 import sys
 
 import numpy as np
-from PIL import Image
 
+from encode_bc7 import save_bc7
 from remote_tiff import read_reduced
 
 USGS = 'https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/'
-SIZE = (2048, 1024)
+SIZE = (4096, 2048)
 EXAGGERATION = 3.0
 
 # name: (folder under Solar System, source, metres per stored unit, radius (m))
@@ -64,10 +65,9 @@ def make(name, cache, out_dir):
     normal = np.stack([-d_east * EXAGGERATION, -d_north * EXAGGERATION, np.ones_like(height)], axis=2)
     normal /= np.linalg.norm(normal, axis=2, keepdims=True)
     out = ((normal * 0.5 + 0.5) * 255.0 + 0.5).astype(np.uint8)
-    path = os.path.join(out_dir, 'Solar System', folder, f'{name} Normal {w}x{h}.png')
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    Image.fromarray(out).save(path, optimize=True)
-    print(f'{name:8s} {path}  steepest slope {np.degrees(np.arccos(normal[..., 2].min())):.1f} degrees '
+    path = os.path.join(out_dir, 'Solar System', folder, f'{name} Normal {w}x{h}.dds')
+    save_bc7(out, path, 'relief')
+    print(f'{name:8s} steepest slope {np.degrees(np.arccos(normal[..., 2].min())):.1f} degrees '
           f'(exaggerated {EXAGGERATION}x)', flush=True)
 
 

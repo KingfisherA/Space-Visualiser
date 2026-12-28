@@ -810,23 +810,29 @@ namespace SV
 						mViewportFramebuffer->GetHeight());
 			ImGui::Checkbox("ImGui metrics", &showImGuiMetrics);
 
-			// The precomputed atmospheres, kept between runs: emptied, they are
-			// precomputed again at the next start
+			// The precomputed atmospheres and compiled shaders, kept between runs:
+			// emptied, they are made again at the next start
 			const std::filesystem::path& cache = Atmosphere::GetCacheDirectory();
 			if (cache.empty())
 			{
-				ImGui::TextDisabled("Atmosphere cache: off");
+				ImGui::TextDisabled("Atmosphere and shader caches: off");
 			}
 			else
 			{
-				ImGui::TextWrapped("Atmosphere cache: %s", cache.string().c_str());
-				if (ImGui::Button("Clear the cache"))
+				ImGui::TextWrapped("Atmosphere and shader caches: %s",
+								   cache.parent_path().string().c_str());
+				const DH::PipelineCacheStats& pipelines =
+					DH::GPUContext::Get()->GetPipelineCacheStats();
+				ImGui::Text("Pipelines: %u loaded, %u compiled", pipelines.loaded,
+							pipelines.compiled);
+				if (ImGui::Button("Clear the caches"))
 				{
 					std::error_code error;
 					std::filesystem::remove_all(cache, error);
-					ShowToast(error ? "Couldn't clear the cache: " + error.message()
-									: "Cleared the cache: the atmospheres will be "
-									  "precomputed at the next start");
+					const bool cleared = DH::GPUContext::ClearPipelineCache() && !error;
+					ShowToast(cleared ? "Cleared the caches: the atmospheres and shaders "
+										"will be made again at the next start"
+									  : "Couldn't clear all of the caches");
 				}
 			}
 		}

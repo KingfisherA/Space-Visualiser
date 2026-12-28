@@ -34,6 +34,7 @@ namespace SV
 			hooks.start = Text("SV_START");
 			hooks.date = Text("SV_DATE");
 			hooks.pause = Text("SV_PAUSE").has_value();
+			hooks.noBC7 = Text("SV_NO_BC7").has_value();
 			hooks.zoom = Number("SV_ZOOM");
 			if (const std::optional<std::string> turn = Text("SV_TURN"))
 			{

@@ -25,8 +25,9 @@ namespace
 		std::cout << "Usage: " << program << " [--opengl | --metal | --vulkan] [--data <texture directory>] [--catalogues <catalogue directory>] [--no-cache]\n";
 	}
 
-	// Where what is worked out once and kept between runs (the precomputed atmospheres) goes: the
-	// system's folder for caches, which can be emptied at any time. Empty if there is none.
+	// Where what is worked out once and kept between runs (the precomputed atmospheres and the
+	// compiled shaders) goes: the system's folder for caches, which can be emptied at any time. Empty
+	// if there is none.
 	std::filesystem::path GetCacheDirectory()
 	{
 		auto FromEnvironment = [](const char* name) -> std::filesystem::path
@@ -161,7 +162,10 @@ int main(int argc, char** argv)
 	}
 
 	if (const std::filesystem::path cache = GetCacheDirectory(); useCache && !cache.empty())
+	{
 		SV::Atmosphere::SetCacheDirectory(cache / "Atmospheres");
+		DH::GPUContext::SetPipelineCacheDirectory(cache / "Shaders");
+	}
 
 	try
 	{

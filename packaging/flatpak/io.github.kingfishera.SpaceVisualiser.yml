@@ -73,7 +73,11 @@ modules:
     buildsystem: simple
     build-commands:
       - install -d ${FLATPAK_DEST}/share/space-visualiser
-      - cp -r Textures Catalogues ${FLATPAK_DEST}/share/space-visualiser/
+      # (Without the images there are compressed versions of)
+      - cmake -DFROM=Textures -DTO=${FLATPAK_DEST}/share/space-visualiser/Textures -P SVCopyTextures.cmake
+      - cp -r Catalogues ${FLATPAK_DEST}/share/space-visualiser/
     sources:
       - type: dir
         path: ../../../Space-Visualiser-Data-Files/Data Files
+      - type: file
+        path: ../../cmake/SVCopyTextures.cmake

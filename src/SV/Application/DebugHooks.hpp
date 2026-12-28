@@ -23,6 +23,8 @@ namespace SV
 	//   SV_STAR_VIEW=<index>     Show the stars' surfaces this way (StarSurfaceView)
 	//   SV_SKY_GRID=<index>      Show the constellations and this sky grid (SkyGrid)
 	//   SV_JUPITER=1             Draw Jupiter with its simulated clouds (0 without), whatever the settings
+	//   SV_NO_BC7=1              Decode compressed textures on the CPU, as where the graphics device
+	//                            doesn't have them
 	//   SV_UI=<list>             Open windows: a comma separated list of settings, help, browse,
 	//                            developer, events, tonight, hidden, or search=<text>
 	//   SV_TOUR=<index>          Start playing this tour
@@ -36,6 +38,7 @@ namespace SV
 		std::optional<std::string> start;
 		std::optional<std::string> date;
 		bool pause = false;
+		bool noBC7 = false;
 		std::optional<double> zoom;
 		std::optional<float> turnPitch, turnYaw;
 		std::optional<std::string> landmark;

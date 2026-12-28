@@ -359,7 +359,9 @@ if(APPLE)
   if(SV_BUNDLE_DATA)
     # Found at runtime by main.cpp (UseBundledData)
     set(SV_BUNDLE_DATA_COMMANDS
-      COMMAND ${CMAKE_COMMAND} -E copy_directory ${SV_DATA_DIR} ${SV_BUNDLE_RESOURCES}/Textures
+      # (Without the images there are compressed versions of)
+      COMMAND ${CMAKE_COMMAND} -DFROM=${SV_DATA_DIR} -DTO=${SV_BUNDLE_RESOURCES}/Textures
+              -P ${PROJECT_SOURCE_DIR}/cmake/SVCopyTextures.cmake
       COMMAND ${CMAKE_COMMAND} -E copy_directory ${SV_CATALOGUE_DIR} ${SV_BUNDLE_RESOURCES}/Catalogues)
   endif()
   add_custom_command(TARGET SVApp POST_BUILD

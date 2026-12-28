@@ -1,11 +1,11 @@
-"""Builds 4096x2048 maps of Mercury and Mars from the USGS Astrogeology global mosaics made for NASA's
+"""Builds 8192x4096 maps of Mercury and Mars from the USGS Astrogeology global mosaics made for NASA's
 Planetary Data System, reading only the rows needed (remote_tiff.py) rather than the whole
-multi-gigabyte files (about 650 MB is fetched in all).
+multi-gigabyte files (about 1.3 GB is fetched in all).
 
 usage: make_planet_maps.py <cache dir> <texture dir> [names...]
 
-Each map is written to <texture dir>/Solar System/<Planet>/<Planet> 4096x2048.jpg as an
-equirectangular, east-positive map centred on longitude 0, the layout Shaders/Planet.frag expects.
+Each map is written to <texture dir>/Solar System/<Planet>/<Planet> 8192x4096.dds (BC7: see
+encode_bc7.py, whose encoder this needs) as an equirectangular, east-positive map centred on longitude 0, the layout Shaders/Planet.frag expects.
 Space Visualiser loads the largest map that fits its texture budget, so the 1536x768 maps can stay
 beside these as a fallback.
 
@@ -20,12 +20,12 @@ import os
 import sys
 
 import numpy as np
-from PIL import Image
 
+from encode_bc7 import save_bc7
 from remote_tiff import read_reduced
 
 USGS = 'https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/'
-SIZE = (4096, 2048)
+SIZE = (8192, 4096)
 
 # Mars' colour (linear RGB, scaled by luminance) by the percentile of a point's brightness: the dark
 # regions brownish grey, the bright deserts orange. From the colours of the 1536x768 map at each
@@ -91,7 +91,7 @@ def fill_gaps(image):
 def make(name, cache, out_dir):
     source, tint, mean = MAPS[name]
     # (0 is no data)
-    image = fill_gaps(read_reduced(USGS + source, SIZE[0], SIZE[1], cache, nodata=0)) / 255.0
+    image = fill_gaps(read_reduced(USGS + source, SIZE[0], SIZE[1], cache, nodata=0).astype(np.float32)) / 255.0
     if image.shape[2] == 1:
         # A greyscale display image: tinted in linear light
         linear = to_linear(image[..., 0])[..., None] * np.array(tint)[None, None, :]
@@ -106,10 +106,7 @@ def make(name, cache, out_dir):
         luminance = linear @ np.array([0.2126, 0.7152, 0.0722])
         linear = np.clip(linear * mean / ((luminance * weight).sum() / (weight.sum() * linear.shape[1])), 0.0, 1.0)
     out = (to_srgb(linear) * 255.0 + 0.5).astype(np.uint8)
-    path = os.path.join(out_dir, 'Solar System', name, f'{name} {SIZE[0]}x{SIZE[1]}.jpg')
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    Image.fromarray(out).save(path, quality=92)
-    print(name, path, flush=True)
+    save_bc7(out, os.path.join(out_dir, 'Solar System', name, f'{name} {SIZE[0]}x{SIZE[1]}.dds'))
 
 
 def main():

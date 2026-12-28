@@ -88,6 +88,9 @@ Windows, `~/.cache/space-visualiser` on Linux, about 85 MB), so later starts loa
 They are precomputed again whenever an atmosphere or the shaders that precompute it change. Run with
 `--no-cache` to precompute them every time, or empty the cache from Developer > Renderer.
 
+The graphics card's compiled shaders are kept there too (a few MB), and used again by the same device
+and driver. OpenGL drivers needn't support this, and macOS's doesn't.
+
 Rendering is done by [Dahlia](https://github.com/KingfisherA/GraphicsEngine), which provides Metal,
 Vulkan and OpenGL 4.1 backends. Metal is the default on macOS, and OpenGL 4.1 elsewhere.
 
@@ -164,44 +167,54 @@ Solar System/Uranus/Moons/{Miranda,Ariel,Umbriel,Titania,Oberon} 1024x512.jpg
 Solar System/Neptune/Moons/Triton 1536x768.jpg
 ```
 
-If a texture is missing, that surface is drawn black. A larger version of a map beside it is loaded
-instead, up to 4096x2048 (the 32 MB decoded texture budget): `Mars 4096x2048.jpg` beside
-`Mars 1536x768.jpg`, or `Earth/NASA/4096x2048/Earth.jpg` beside `Earth/NASA/1536x768/Earth.jpg`.
-These are optional, as are the relief maps:
+If a texture is missing, that surface is drawn black. The best version of a map beside it is loaded
+instead: `Mars 8192x4096.dds` beside `Mars 1536x768.jpg`, or `Earth/NASA/8192x4096/Earth.dds` beside
+`Earth/NASA/1536x768/Earth.jpg`. The largest within 32 MB is chosen: up to 8192x4096 for DDS files,
+which are BC7 compressed, and 4096x2048 for JPEGs and PNGs, which take four times the memory. DDS
+files are preferred at the same size, and replace the files above (the others can be missing). These
+are the larger maps, and the relief maps, all optional:
 
 ```
-Solar System/{Mercury,Mars}/{Mercury,Mars} 4096x2048.jpg
-Solar System/Earth/NASA/4096x2048/{Earth,Earth Night,Earth Specular Map}.jpg
-Solar System/Earth/NASA/Earth Normal 2048x1024.png
-Solar System/Jupiter/Jupiter Cassini 4096x2048.jpg
-Solar System/Earth/Moons/Moon 4096x2048.jpg
-Solar System/Jupiter/Moons/{Europa,Ganymede,Callisto} 4096x2048.jpg
-Solar System/{Mercury,Mars}/{Mercury,Mars} Normal 2048x1024.png
-Solar System/Earth/Moons/Moon Normal 2048x1024.png
+Solar System/{Mercury,Mars}/{Mercury,Mars} 8192x4096.dds
+Solar System/{Mercury,Mars}/{Mercury,Mars} Normal 4096x2048.dds
+Solar System/Earth/NASA/8192x4096/{Earth,Earth Night,Earth Specular Map,Earth Clouds}.dds
+Solar System/Earth/NASA/Earth Normal 4096x2048.dds
+Solar System/Earth/Moons/Moon 8192x4096.dds
+Solar System/Earth/Moons/Moon Normal 4096x2048.dds
+Solar System/Jupiter/Jupiter Cassini 4096x2048.dds
+Solar System/Jupiter/Moons/{Europa,Ganymede,Callisto} 8192x4096.dds
 ```
 
-`Tools/Textures/` has the Python scripts used to prepare the textures (they need numpy and Pillow, and
-`make_earth_maps.py` SciPy):
+DDS files hold their own mip maps, and go to the graphics card as they are. Where it has no BC7
+textures (an extension in OpenGL 4.1, which macOS's OpenGL lacks), their 4096x2048 level is decoded
+on the CPU instead. Packages leave out the JPEGs and PNGs that a DDS file replaces.
+
+`Tools/Textures/` has the Python scripts used to prepare the textures (they need numpy and Pillow,
+`make_earth_maps.py` SciPy, and all but `downscale_texture.py` and `make_saturn_map.py` the encoder
+`bc7enc`: `encode_bc7.py` says how to build it):
 
 - `make_moon_maps.py` downloads and builds the moon maps from NASA's 3D Resources and the USGS
   Astrogeology global mosaics made for NASA's Planetary Data System (about 1.5 GB of downloads).
-  `--size 4096x2048` writes the larger maps of the moons named after it.
-- `make_planet_maps.py` builds the 4096x2048 maps of Mercury (MESSENGER) and Mars (Viking) from the
+  `--size 8192x4096` writes the larger maps of the moons named after it.
+- `make_planet_maps.py` builds the 8192x4096 maps of Mercury (MESSENGER) and Mars (Viking) from the
   USGS mosaics, and `make_normal_maps.py` the relief maps of the Moon (LRO LOLA), Mercury
   (MESSENGER) and Mars (MGS MOLA) from their elevation models. Both read only the rows they need
-  from the multi-gigabyte mosaics (`remote_tiff.py`), about 1.3 GB in all.
-- `make_earth_maps.py` builds the 4096x2048 maps of Earth (NASA Earth Observatory's Blue Marble and
+  from the multi-gigabyte mosaics (`remote_tiff.py`), about 2.6 GB in all.
+- `make_earth_maps.py` builds the 8192x4096 maps of Earth (NASA Earth Observatory's Blue Marble and
   Black Marble), its relief and seas (NOAA's ETOPO1) and Jupiter (Cassini, NASA/JPL/Space Science
-  Institute) from about 30 MB of downloads. It needs the 1536x768 maps beside them.
+  Institute) from about 330 MB of downloads. It needs the 1536x768 maps beside them.
+- `encode_bc7.py` compresses an image to a DDS file. With `--all` it compresses the best version of
+  every map that has no DDS file yet.
 - `make_saturn_map.py` builds the Saturn map from Cassini data, and `downscale_texture.py` resizes
   a texture.
 
 ```sh
 python3 Tools/Textures/make_moon_maps.py <download cache> "Data Files/Textures"
-python3 Tools/Textures/make_moon_maps.py <download cache> "Data Files/Textures" --size 4096x2048 Moon Europa Ganymede Callisto
+python3 Tools/Textures/make_moon_maps.py <download cache> "Data Files/Textures" --size 8192x4096 Moon Europa Ganymede Callisto
 python3 Tools/Textures/make_planet_maps.py <download cache> "Data Files/Textures"
 python3 Tools/Textures/make_normal_maps.py <download cache> "Data Files/Textures"
 python3 Tools/Textures/make_earth_maps.py <download cache> "Data Files/Textures"
+python3 Tools/Textures/encode_bc7.py --all "Data Files/Textures"
 ```
 
 The other 435 moons have only been seen as points of light, and are drawn in plain colours.
@@ -450,7 +463,8 @@ The tests cover what needs no window or graphics device: the planets' orbits and
 known dates (equinoxes, solstices, JPL Horizons positions), the gravity simulation, the stars'
 proper motions, the spacecraft's paths (Voyager 2 at Neptune), SGP4 against Vallado's test case, rises, sets, twilight and satellite passes against PyEphem, the event finder (eclipses and
 transits on their dates), the calendar, the settings file, the search, the choice of texture
-files and the atmosphere cache's keys. Configure with `-DSV_BUILD_TESTS=OFF` to leave them out.
+files, the compressed images, the atmosphere cache's keys and the shader cache's files. Configure
+with `-DSV_BUILD_TESTS=OFF` to leave them out.
 
 ### macOS app bundle
 
@@ -584,6 +598,7 @@ through the interface (`src/SV/Application/DebugHooks.hpp` has the details):
 | `SV_START=<body>`                  | At a body of the solar system                                 |
 | `SV_DATE="YYYY-MM-DD HH:MM"`       | At a date (UTC)                                               |
 | `SV_PAUSE=1`                       | With time paused                                              |
+| `SV_NO_BC7=1`                      | Decoding compressed textures on the CPU                       |
 | `SV_ZOOM=<distance>`               | At a distance: the body's radii, parsecs, or Schwarzschild radii |
 | `SV_TURN=<pitch>,<yaw>`            | With the camera turned (degrees)                              |
 | `SV_LANDMARK=<name>`               | At a landmark of the catalogues                               |
@@ -615,7 +630,7 @@ Shaders/                Shaders (Vulkan GLSL, compiled to SPIR-V and embedded at
 Icons/                  Space Visualiser icon (SVG source, generated .icns, .png and .ico)
 Fonts/                  The interface's fonts (subsets of Inter and Lucide, with their licences)
 Scripts/                Helper scripts (icon, font and installer image generation)
-Tools/Textures/         Texture preparation scripts (maps, larger maps, relief maps)
+Tools/Textures/         Texture preparation scripts (maps, larger maps, relief maps, compression)
 Tools/Catalogues/       Catalogue download script
 Tools/Moons/            Moon orbit generator (src/SV/Universe/MoonData.cpp)
 Tools/Spacecraft/       Spacecraft path generator (src/SV/Universe/SpacecraftData.cpp)
