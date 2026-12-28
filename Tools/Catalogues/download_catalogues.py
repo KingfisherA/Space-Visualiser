@@ -1,9 +1,10 @@
 """Downloads the astronomical catalogues the universe view is built from.
 
-usage: download_catalogues.py [--satellites] [output dir]    (default: Data Files/Catalogues)
+usage: download_catalogues.py [--satellites] [--missing] [output dir]    (default: Data Files/Catalogues)
 
 --satellites downloads only satellites.tle: its orbits are good for a few weeks either side of when
 they were fitted, so refresh them often.
+--missing downloads only the files that aren't there yet.
 
 The files are saved as published (VizieR tables as tab-separated text, with only the columns used),
 and Space Visualiser parses them when it starts (src/SV/Universe/Catalogue.cpp):
@@ -50,6 +51,7 @@ import io
 import os
 import sys
 import tarfile
+import time
 import urllib.parse
 import urllib.request
 
@@ -92,6 +94,7 @@ CELESTRAK_GP_URL = 'https://celestrak.org/NORAD/elements/gp.php'
 SATELLITE_GROUPS = ('stations', 'visual')
 
 TIMEOUT = 120  # Seconds
+RETRY_WAITS = (5, 20)  # Seconds before each further attempt at a file
 
 
 def fetch(url):
@@ -182,49 +185,65 @@ def fetch_exoplanets():
 
 def save(directory, name, data):
     path = os.path.join(directory, name)
-    with open(path, 'wb') as file:
+    with open(path + '.part', 'wb') as file:
         file.write(data)
+    os.replace(path + '.part', path)
     rows = data.count(b'\n')
-    print(f'  {name}: {len(data) / 1e6:.1f} MB, {rows} lines')
+    print(f'  {name}: {len(data) / 1e6:.1f} MB, {rows} lines', flush=True)
+
+
+def fetch_pulsars():
+    with tarfile.open(fileobj=io.BytesIO(fetch(PSRCAT_URL)), mode='r:gz') as archive:
+        member = next(m for m in archive.getmembers() if m.name.endswith('/psrcat.db'))
+        return archive.extractfile(member).read()
+
+
+# Output file: (what it is, what fetches it)
+CATALOGUES = {
+    'satellites.tle': ('CelesTrak satellites', fetch_satellites),
+    'hygdata_v41.csv': ('HYG stars', lambda: fetch(HYG_URL)),
+    'psrcat.db': ('ATNF pulsars', fetch_pulsars),
+    'NGC.csv': ('OpenNGC', lambda: fetch(OPENNGC_URL)),
+    'constellations.tsv': ('Constellations', fetch_constellations),
+    'exoplanets.csv': ('NASA Exoplanet Archive', fetch_exoplanets),
+    'smallbodies.csv': ('JPL small bodies', fetch_small_bodies),
+    **{name: (f'VizieR {table}', lambda table=table, columns=columns: fetch_vizier(table, columns))
+       for name, (table, columns) in VIZIER_TABLES.items()},
+}
+
+
+def download(directory, name):
+    """Whether it was downloaded, trying again after a while if a server doesn't answer"""
+    title, fetch_catalogue = CATALOGUES[name]
+    print(title, flush=True)
+    for wait in (*RETRY_WAITS, None):
+        try:
+            save(directory, name, fetch_catalogue())
+            return True
+        except Exception as error:
+            print(f'  failed: {error}', flush=True)
+        if wait is not None:
+            print(f'  trying again in {wait} seconds', flush=True)
+            time.sleep(wait)
+    return False
 
 
 def main():
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     arguments = sys.argv[1:]
-    satellites_only = '--satellites' in arguments
-    arguments = [argument for argument in arguments if argument != '--satellites']
+    options = [argument for argument in arguments if argument in ('--satellites', '--missing')]
+    arguments = [argument for argument in arguments if argument not in options]
     directory = arguments[0] if arguments else os.path.join(root, 'Data Files', 'Catalogues')
     os.makedirs(directory, exist_ok=True)
     print(f'Downloading catalogues to "{directory}"')
 
-    print('CelesTrak satellites')
-    save(directory, 'satellites.tle', fetch_satellites())
-    if satellites_only:
-        return
-
-    print('HYG stars')
-    save(directory, 'hygdata_v41.csv', fetch(HYG_URL))
-
-    print('ATNF pulsars')
-    with tarfile.open(fileobj=io.BytesIO(fetch(PSRCAT_URL)), mode='r:gz') as archive:
-        member = next(m for m in archive.getmembers() if m.name.endswith('/psrcat.db'))
-        save(directory, 'psrcat.db', archive.extractfile(member).read())
-
-    print('OpenNGC')
-    save(directory, 'NGC.csv', fetch(OPENNGC_URL))
-
-    print('Constellations')
-    save(directory, 'constellations.tsv', fetch_constellations())
-
-    print('NASA Exoplanet Archive')
-    save(directory, 'exoplanets.csv', fetch_exoplanets())
-
-    print('JPL small bodies')
-    save(directory, 'smallbodies.csv', fetch_small_bodies())
-
-    for name, (table, columns) in VIZIER_TABLES.items():
-        print(f'VizieR {table}')
-        save(directory, name, fetch_vizier(table, columns))
+    names = ['satellites.tle'] if '--satellites' in options else list(CATALOGUES)
+    if '--missing' in options:
+        there = lambda path: os.path.isfile(path) and os.path.getsize(path) > 0
+        names = [name for name in names if not there(os.path.join(directory, name))]
+    failed = [name for name in names if not download(directory, name)]
+    if failed:
+        sys.exit('Not downloaded: ' + ', '.join(failed) + ' (--missing tries only these again)')
     print('Done')
 
 

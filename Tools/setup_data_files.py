@@ -77,10 +77,9 @@ def is_file(path):
 def catalogue_steps(directory, force):
     script = 'Catalogues/download_catalogues.py'
     sys.path.insert(0, os.path.join(TOOLS, 'Catalogues'))
-    from download_catalogues import VIZIER_TABLES
-    names = ['satellites.tle', 'hygdata_v41.csv', 'psrcat.db', 'NGC.csv', 'constellations.tsv', 'exoplanets.csv',
-             'smallbodies.csv', *VIZIER_TABLES]
-    everything = Step('Catalogues', script, [directory], [os.path.join(directory, name) for name in names])
+    from download_catalogues import CATALOGUES
+    everything = Step('Catalogues', script, [*([] if force else ['--missing']), directory],
+                      [os.path.join(directory, name) for name in CATALOGUES])
     satellites = os.path.join(directory, 'satellites.tle')
     # (CelesTrak refuses to send the same orbits again within hours)
     if not force and everything.is_done() and time.time() - os.path.getmtime(satellites) > SATELLITES_MAX_AGE:
