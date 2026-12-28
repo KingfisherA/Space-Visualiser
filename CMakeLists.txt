@@ -67,7 +67,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # ---- Options --------------------------------------------------------------------------------------
 set(SV_DAHLIA_INSTALL_DIR "$ENV{DAHLIA_INSTALL_DIR}" CACHE PATH "Path to the installed Dahlia graphics engine")
 # The data folders default to the SV_DATA_DIR and SV_CATALOGUE_DIR environment variables (cmake.sh
-# sets them to ~/Space-Visualiser-Data-Files, and cmake.ps1 to ..\Space-Visualiser-Data-Files, when
+# sets them to ~/dev/Space-Visualiser-Data-Files, and cmake.ps1 to ..\Space-Visualiser-Data-Files, when
 # it is there), otherwise to Data Files. They are cached: a build folder keeps the folders it was
 # first configured with unless -D is given.
 if(DEFINED ENV{SV_DATA_DIR} AND NOT "$ENV{SV_DATA_DIR}" STREQUAL "")

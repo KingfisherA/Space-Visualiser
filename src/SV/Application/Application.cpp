@@ -298,6 +298,7 @@ namespace SV
 		// GPU resources must be released before Dahlia destroys the device
 		DH::GPUContext::Get()->WaitIdle();
 		splashScreen.reset();
+		aboutIcon.reset();
 		if (pendingCatalogue.valid())
 			pendingCatalogue.wait();
 		universeRenderer.reset();

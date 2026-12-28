@@ -136,10 +136,26 @@ Space Visualiser finds it through the `DAHLIA_INSTALL_DIR` environment variable,
 `-DSV_DAHLIA_INSTALL_DIR=...` when configuring, and otherwise in `../Dahlia/install`. Reinstall
 Dahlia after changing it; Space Visualiser's next build picks it up.
 
+### Textures and catalogues
+
+The textures and catalogues are not in the repository. This downloads and builds them, in
+`~/dev/Space-Visualiser-Data-Files`, where `./cmake.sh` looks for them (on Windows, give the folder
+`cmake.ps1` looks in: `..\Space-Visualiser-Data-Files`):
+
+```sh
+python3 -m pip install numpy pillow scipy
+python3 Tools/setup_data_files.py            # --list says what it would do; --help, its options
+```
+
+It fetches several gigabytes, and needs git and a C++ compiler to build the texture encoder. It only
+makes what is missing, so run it again if a download fails, or to refresh the satellites' orbits.
+
+The next two sections describe the files, and the scripts it runs.
+
 ### Planet textures
 
-The textures are not in the repository. `./cmake.sh` (macOS and Linux) uses
-`~/Space-Visualiser-Data-Files/Textures` when it exists, by setting the `SV_DATA_DIR` environment
+`./cmake.sh` (macOS and Linux) uses
+`~/dev/Space-Visualiser-Data-Files/Textures` when it exists, by setting the `SV_DATA_DIR` environment
 variable; otherwise Space Visualiser loads them from `Data Files/Textures`. A build folder keeps the
 folder it was first configured with. You can choose another folder with `-DSV_DATA_DIR=...` when configuring, or with
 `--data <dir>` when running. It expects the following files:
@@ -193,6 +209,9 @@ on the CPU instead. Packages leave out the JPEGs and PNGs that a DDS file replac
 `make_earth_maps.py` SciPy, and all but `downscale_texture.py` and `make_saturn_map.py` the encoder
 `bc7enc`: `encode_bc7.py` says how to build it):
 
+- `make_base_maps.py` makes the maps of Venus, Uranus and Neptune, Saturn's rings and Earth's water from
+  [Solar System Scope](https://www.solarsystemscope.com/textures/)'s (CC BY 4.0), and the small day and
+  night maps of Earth from NASA's. `make_earth_maps.py` starts from its maps of Earth.
 - `make_moon_maps.py` downloads and builds the moon maps from NASA's 3D Resources and the USGS
   Astrogeology global mosaics made for NASA's Planetary Data System (about 1.5 GB of downloads).
   `--size 8192x4096` writes the larger maps of the moons named after it.
@@ -212,6 +231,7 @@ on the CPU instead. Packages leave out the JPEGs and PNGs that a DDS file replac
   a texture.
 
 ```sh
+python3 Tools/Textures/make_base_maps.py <download cache> "Data Files/Textures"
 python3 Tools/Textures/make_moon_maps.py <download cache> "Data Files/Textures"
 python3 Tools/Textures/make_moon_maps.py <download cache> "Data Files/Textures" --size 8192x4096 Moon Europa Ganymede Callisto
 python3 Tools/Textures/make_planet_maps.py <download cache> "Data Files/Textures"
@@ -255,7 +275,7 @@ One black hole test scene (Developer > Black hole > System) tears a star apart: 
 in about a minute, from the star's approach to its debris falling back, striking itself and settling into a
 disc that flares and fades. Its moments can be scrubbed through or held.
 
-The catalogues aren't in the repository. `./cmake.sh` uses `~/Space-Visualiser-Data-Files/Catalogues`
+`./cmake.sh` uses `~/dev/Space-Visualiser-Data-Files/Catalogues`
 when it exists (`SV_CATALOGUE_DIR`); otherwise they are loaded from `Data Files/Catalogues` (choose another folder with `-DSV_CATALOGUE_DIR=...` or `--catalogues <dir>`).
 Download them with:
 
@@ -611,7 +631,7 @@ through the interface (`src/SV/Application/DebugHooks.hpp` has the details):
 | `SV_TIME=<seconds>`                           | With what is animated held at this moment          |
 | `SV_SPIN=<degrees>`                           | With the camera turning, this far a second         |
 | `SV_STAR_VIEW`, `SV_SKY_GRID=<index>` | With a star surface view, or the constellations and a sky grid |
-| `SV_UI=<list>`                     | With windows open (settings, help, browse, developer, events, tonight, hidden, search=<text>) |
+| `SV_UI=<list>`                     | With windows open (settings, help, about, browse, developer, events, tonight, hidden, search=<text>) |
 | `SV_JUPITER=1`                     | With Jupiter's moving clouds (0 without), whatever the settings |
 | `SV_TOUR=<index>`                  | Playing a tour                                                |
 | `SV_SCREENSHOT=<seconds>`          | Saving a screenshot this long after loading                   |
@@ -632,6 +652,8 @@ src/SV/                 Space Visualiser sources and CMakeLists.txt
 src/SVTests/            The tests
 Shaders/                Shaders (Vulkan GLSL, compiled to SPIR-V and embedded at build time)
 Icons/                  Space Visualiser icon (SVG source, generated .icns, .png and .ico)
+credits.txt             The credits the About window shows (menu > About and credits), embedded in the
+                        executable: add whatever new maps, data or libraries need crediting
 Fonts/                  The interface's fonts (subsets of Inter and Lucide, with their licences)
 Scripts/                Helper scripts (icon, font and installer image generation)
 Tools/Textures/         Texture preparation scripts (maps, larger maps, relief maps, compression)

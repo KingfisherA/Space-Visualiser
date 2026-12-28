@@ -19,6 +19,7 @@ add_library(SVLib STATIC
   Application/StartupHooks.cpp
   Application/Persistence.cpp
   Application/Scenes/TestScenes.cpp
+  Application/UI/About.cpp
   Application/UI/Browse.cpp
   Application/UI/Developer.cpp
   Application/UI/Events.cpp
@@ -207,12 +208,13 @@ dahlia_compile_shaders(SVLib
 )
 
 # The splash screen's icon (see Application/SplashScreen.cpp), and the interface's fonts (see
-# UI/Theme.cpp; Scripts/MakeFonts.sh makes them)
+# UI/Theme.cpp; Scripts/MakeFonts.sh makes them), and the credits (see Application/UI/About.cpp)
 sv_embed_files(SVLib
   "${SV_ICON_DIR}/SpaceVisualiser Icon.png"
   "${SV_FONT_DIR}/Inter-Regular.ttf"
   "${SV_FONT_DIR}/Inter-SemiBold.ttf"
   "${SV_FONT_DIR}/Lucide.ttf"
+  "${PROJECT_SOURCE_DIR}/credits.txt"
 )
 
 target_include_directories(SVLib PUBLIC ${PROJECT_SOURCE_DIR}/src)

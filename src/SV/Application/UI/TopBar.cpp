@@ -230,6 +230,7 @@ namespace SV
 		ActionMenuItem("screenshot");
 		ActionMenuItem("settings");
 		ActionMenuItem("help");
+		ActionMenuItem("about");
 		ImGui::Separator();
 		if (ImGui::BeginMenu(ICON_DEVELOPER "  Developer"))
 		{

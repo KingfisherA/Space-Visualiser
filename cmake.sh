@@ -18,12 +18,12 @@
 #   ./cmake.sh --arch x64 -S . -B build-x64 -G Ninja -DCMAKE_BUILD_TYPE=Release
 #   ./cmake.sh --build build-x64                  # the architecture is read from the build folder
 #
-# The textures and catalogues are looked for in ~/Space-Visualiser-Data-Files, through two environment
+# The textures and catalogues are looked for in ~/dev/Space-Visualiser-Data-Files, through two environment
 # variables CMakeLists.txt reads when a build folder is first configured:
 #
-#   SV_DATA_DIR         the planet textures (default: ~/Space-Visualiser-Data-Files/Textures when it
+#   SV_DATA_DIR         the planet textures (default: ~/dev/Space-Visualiser-Data-Files/Textures when it
 #                       is there; otherwise CMake's default, Data Files/Textures)
-#   SV_CATALOGUE_DIR    the catalogues (default: ~/Space-Visualiser-Data-Files/Catalogues when it is
+#   SV_CATALOGUE_DIR    the catalogues (default: ~/dev/Space-Visualiser-Data-Files/Catalogues when it is
 #                       there; otherwise Data Files/Catalogues)
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 

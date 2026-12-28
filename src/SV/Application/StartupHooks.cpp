@@ -61,6 +61,7 @@ namespace SV
 		{
 			showSettings = hooks.HasUi("settings");
 			showHelp = hooks.HasUi("help");
+			showAbout = hooks.HasUi("about");
 			showBrowse = hooks.HasUi("browse") || hooks.HasUi("events") || hooks.HasUi("tonight");
 			if (hooks.HasUi("events"))
 				browseTabRequest = BROWSE_TAB_EVENTS;

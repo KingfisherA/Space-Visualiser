@@ -25,8 +25,8 @@ namespace SV
 	//   SV_JUPITER=1             Draw Jupiter with its simulated clouds (0 without), whatever the settings
 	//   SV_NO_BC7=1              Decode compressed textures on the CPU, as where the graphics device
 	//                            doesn't have them
-	//   SV_UI=<list>             Open windows: a comma separated list of settings, help, browse,
-	//                            developer, events, tonight, hidden, or search=<text>
+	//   SV_UI=<list>             Open windows: a comma separated list of settings, help, about,
+	//                            browse, developer, events, tonight, hidden, or search=<text>
 	//   SV_TOUR=<index>          Start playing this tour
 	//   SV_SCREENSHOT=<seconds>  Save a screenshot this long after loading
 	//   SV_TIME=<seconds>        Hold what is animated (surfaces, discs, orbits of the test scenes) at

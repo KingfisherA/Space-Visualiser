@@ -10,6 +10,10 @@ namespace DH
 
 namespace SV
 {
+	// The Space Visualiser icon (embedded in the executable), or null if it can't be decoded. Needs the
+	// GPU context.
+	[[nodiscard]] sRef<DH::Texture2D> LoadAppIcon();
+
 	// The Space Visualiser icon, name and loading progress over the whole window while the scene
 	// loads. It takes keyboard focus and mouse input until dismissed, then fades out.
 	class SplashScreen

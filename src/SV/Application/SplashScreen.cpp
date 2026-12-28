@@ -71,18 +71,21 @@ namespace SV
 		}
 	}
 
-	SplashScreen::SplashScreen()
+	sRef<DH::Texture2D> LoadAppIcon()
 	{
 		int width = 0, height = 0, channels = 0;
 		stbi_uc* pixels = stbi_load_from_memory(kIconPng, (int)sizeof(kIconPng), &width, &height, &channels, 4);
 		if (pixels == nullptr)
 		{
-			std::cerr << "[SV::SplashScreen] Failed to decode the icon: " << stbi_failure_reason() << '\n';
-			return;
+			std::cerr << "[SV::LoadAppIcon] Failed to decode the icon: " << stbi_failure_reason() << '\n';
+			return nullptr;
 		}
-		icon = DH::Texture2D::Create({ (size_t)width, (size_t)height }, pixels, DH::Format::RGBA8);
+		sRef<DH::Texture2D> icon = DH::Texture2D::Create({ (size_t)width, (size_t)height }, pixels, DH::Format::RGBA8);
 		stbi_image_free(pixels);
+		return icon;
 	}
+
+	SplashScreen::SplashScreen() : icon(LoadAppIcon()) {}
 
 	SplashScreen::~SplashScreen() = default;
 

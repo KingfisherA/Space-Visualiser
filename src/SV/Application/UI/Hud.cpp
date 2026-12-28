@@ -229,6 +229,11 @@ namespace SV
 				{ showHelp = !showHelp; });
 		actions.back().isOn = [this]
 		{ return showHelp; };
+		Command("about", "About and credits", ICON_INFO, DH::KeyCode::UNKNOWN, false,
+				nullptr, [this]
+				{ showAbout = !showAbout; });
+		actions.back().isOn = [this]
+		{ return showAbout; };
 		Command("developer", "Developer tools", ICON_DEVELOPER,
 				DH::KeyCode::K_GRAVE_ACCENT, false, "`",
 				[this]
@@ -328,7 +333,9 @@ namespace SV
 		{
 			if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
 				return false;
-			if (showHelp)
+			if (showAbout)
+				showAbout = false;
+			else if (showHelp)
 				showHelp = false;
 			else if (searchOpen)
 				searchOpen = false;
@@ -361,7 +368,8 @@ namespace SV
 
 		for (const Action& action : actions)
 		{
-			if (action.key != key || action.command != command)
+			// (Some have no key, and keys GLFW doesn't know are UNKNOWN too)
+			if (action.key == DH::KeyCode::UNKNOWN || action.key != key || action.command != command)
 				continue;
 			if (action.available && !action.available())
 				continue;
@@ -650,6 +658,7 @@ namespace SV
 		RenderSettingsDrawer();
 		RenderDeveloperWindow();
 		RenderHelpWindow();
+		RenderAboutWindow();
 		if (showImGuiMetrics)
 			ImGui::ShowMetricsWindow(&showImGuiMetrics);
 

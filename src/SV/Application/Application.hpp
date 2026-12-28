@@ -280,6 +280,7 @@ namespace SV
 		void RenderTourCaption();
 		void RenderSettingsDrawer();
 		void RenderHelpWindow();
+		void RenderAboutWindow();
 		void RenderDeveloperWindow();
 		void RenderCameraReadout();
 		// Selects a body or landmark (showing its info card)
@@ -628,6 +629,8 @@ namespace SV
 		bool showSettings = false;
 		float settingsSlide = 0.0f;    // The drawer's slide in, 0 to 1
 		bool showHelp = false;
+		bool showAbout = false;
+		sRef<DH::Texture2D> aboutIcon; // Loaded when the About window is first opened
 		bool showBrowse = false;
 		bool showDeveloper = false;
 		bool showImGuiMetrics = false;
