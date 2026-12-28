@@ -308,9 +308,11 @@ namespace SV
 		nebulaRenderer.reset();
 		starSystemRenderer.reset();
 		namedBodies.clear();
-		// The bodies the camera follows or travels to keep their meshes and textures alive
+		// The bodies the camera follows or travels to, in this scene and those left, keep their
+		// meshes and textures alive
 		followBody.reset();
 		travelBody.reset();
+		sceneCameras = {};
 		lightSource.reset();
 		solarSystem.reset();
 		planetRenderer.reset();
@@ -320,6 +322,7 @@ namespace SV
 		cometRenderer.reset();
 		spacecraftRenderer.reset();
 		skyLines.reset();
+		finalCompositor.reset();
 		gridPipeline.reset();
 		gridMesh.reset();
 		sceneContext = SceneContext{};
